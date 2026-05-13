@@ -125,7 +125,7 @@
 				</annotations>
 				<attributes>
 					<property name="name" type="tl.core:String" mandatory="true"/>
-					<property name="accountType" type="finanzen:AccountType" mandatory="true"/>
+					<reference name="accountType" type="finanzen:AccountType" mandatory="true"/>
 
 					<!-- Tree-Hierarchie. Null = Wurzelknoten. -->
 					<reference name="parent" type="Account"/>
@@ -153,7 +153,7 @@
 					<main-properties properties="kind,value,validFrom,validUntil"/>
 				</annotations>
 				<attributes>
-					<property name="kind" type="finanzen:IdentifierKind" mandatory="true"/>
+					<reference name="kind" type="finanzen:IdentifierKind" mandatory="true"/>
 					<property name="value" type="tl.core:String" mandatory="true"/>
 					<property name="validFrom" type="tl.core:Date"/>
 					<property name="validUntil" type="tl.core:Date"/>
@@ -174,7 +174,7 @@
 					<property name="isin" type="tl.core:String" mandatory="true"/>
 					<property name="wkn" type="tl.core:String"/>
 					<property name="name" type="tl.core:String" mandatory="true"/>
-					<property name="kind" type="finanzen:InstrumentKind"/>
+					<reference name="kind" type="finanzen:InstrumentKind"/>
 				</attributes>
 			</class>
 
@@ -195,13 +195,13 @@
 					<property name="originalFile" type="tl.core:Binary"/>
 					<property name="mimeType" type="tl.core:String"/>
 
-					<property name="category" type="finanzen:DocumentCategory" mandatory="true"/>
+					<reference name="category" type="finanzen:DocumentCategory" mandatory="true"/>
 					<!-- Z. B. "ING:Wertpapierabrechnung", "ING:CSV-Umsatzanzeige".
 					     String, damit neue Typen ohne Modelländerung dazukommen. -->
 					<property name="documentType" type="tl.core:String"/>
 					<property name="parserVersion" type="tl.core:String"/>
 
-					<property name="parseStatus" type="finanzen:ParseStatus" mandatory="true"/>
+					<reference name="parseStatus" type="finanzen:ParseStatus" mandatory="true"/>
 					<property name="parseError" type="tl.core:String"/>
 					<!-- Roh extrahierte Felder als JSON-Blob (Diagnose / Audit). -->
 					<property name="extractedJson" type="tl.core:Text"/>
@@ -238,8 +238,8 @@
 					<property name="valueDate" type="tl.core:Date"/>
 
 					<property name="description" type="tl.core:String"/>
-					<property name="kind" type="finanzen:TransactionKind"/>
-					<property name="balanceStatus" type="finanzen:BalanceStatus" mandatory="true"/>
+					<reference name="kind" type="finanzen:TransactionKind"/>
+					<reference name="balanceStatus" type="finanzen:BalanceStatus" mandatory="true"/>
 
 					<reference name="postings" type="Posting"
 						composite="true" kind="forwards" multiple="true" ordered="true"/>
