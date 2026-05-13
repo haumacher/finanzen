@@ -212,8 +212,9 @@ Drei Designentscheidungen, die das Verhalten prägen:
 
 ## Tech-Stack (Zielbild)
 
-- **JVM**: Java (TopLogic als Plattform plausibel — passt zu Bausteine-als-
-  Konfig und Komposition über TL-Script).
+- **Plattform**: [TopLogic](https://github.com/top-logic/tl-engine) (Java/JVM, dynamisches
+  Datenmodell als XML, deklarative Layouts, TL-Script für derived attributes —
+  passt zu Bausteine-als-Konfig und Komposition).
 - **PDF**: Apache PDFBox (Default-Stripper liefert deutlich saubereren Text
   als Python-Alternativen; `PDFTextStripperByArea` für regionsbasierte
   Extraktion; eigene Stripper-Subklasse für Glyph-Positionen).
@@ -225,8 +226,9 @@ Drei Designentscheidungen, die das Verhalten prägen:
 
 | Bereich | Stand |
 |---|---|
-| TopLogic-App-Skelett | initialisiert (`tl-archetype-app` 7.10.2) |
+| TopLogic-App | startet mit Datenmodell; Default-Layouts, noch keine eigenen UI-Layouts (`tl-archetype-app` 7.10.2) |
 | Datenmodell | erste Iteration als `finanzen.model.xml` (Account-Hierarchie, Transaction+Posting, Snapshot) |
+| I18N | Labels und Tooltips für jeden Type/Attribut/Classifier in `messages_en` und `messages_de` |
 | Parser-Bausteine Java | `PageText`, `Region`, Anker-Suche, Region-Text-Rekonstruktion |
 | Parser ING-Wertpapierabrechnung (Java) | funktioniert für 2 Layout-Varianten (Kauf) |
 | Parser ING-Bestandsdetails (Python) | funktioniert für 1 Beispiel |
@@ -244,6 +246,9 @@ finanzen/
 ├── pom.xml                         # TopLogic-App (tl-parent-app)
 ├── src/main/webapp/WEB-INF/
 │   ├── model/finanzen.model.xml      # Datenmodell (Account, Transaction, …)
+│   ├── conf/resources/               # I18N-Bundles (Labels + Tooltips)
+│   │   ├── model.finanzen.messages_en.properties
+│   │   └── model.finanzen.messages_de.properties
 │   ├── autoconf/                     # Service-Konfiguration
 │   └── layouts/                      # UI-Layouts (noch leer)
 ├── fixtures/                       # Beispiel-PDFs / CSVs (gitignored)
@@ -312,3 +317,6 @@ finanzen/
   wenigen, gut getesteten Funktionen.
 - **Konfig statt Code.** Parser sind Daten, nicht Compile-Units. Damit
   versionierbar, teilbar, durch LLM einmalig generierbar.
+- **Englische Bezeichner, lokalisierte Labels.** Klassen, Attribute und
+  Enum-Classifier im Modell sind durchgehend Englisch; Anzeigetexte und
+  Tooltips kommen aus den `messages_<lang>.properties`-Bundles.
