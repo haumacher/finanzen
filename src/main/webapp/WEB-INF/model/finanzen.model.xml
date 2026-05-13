@@ -10,25 +10,311 @@
 		</annotations>
 		<types>
 
-			<!-- Put your application types here, for example: -->
-			<!-- 
-			<class name="A">
+			<!-- ==================================================== -->
+			<!-- Enums                                                -->
+			<!-- ==================================================== -->
+
+			<!-- Bilanzielle Konto-Kategorie. Bestimmt das Vorzeichen-Regime
+			     im Saldo (Asset/Expense: Soll-positiv; Liability/Income/Equity:
+			     Haben-positiv) und gruppiert die Konten in der Hierarchie-Ansicht. -->
+			<enum name="AccountType">
+				<classifier name="Asset"/>       <!-- Vermögen: Bankkonto, Depot, Wertpapierposition -->
+				<classifier name="Liability"/>   <!-- Verbindlichkeit: Kredit, Kreditkartensaldo -->
+				<classifier name="Income"/>      <!-- Einkommen: Gehalt, Dividenden, Zinsen -->
+				<classifier name="Expense"/>     <!-- Aufwand: Auto, Strom, Lebensmittel — virtuelle "Kategorien" -->
+				<classifier name="Equity"/>      <!-- Eigenkapital: Eröffnungssalden, Korrekturen -->
+			</enum>
+
+			<enum name="IdentifierKind">
+				<classifier name="KontoNr"/>
+				<classifier name="IBAN"/>
+				<classifier name="DepotNr"/>
+			</enum>
+
+			<enum name="InstrumentKind">
+				<classifier name="Aktie"/>
+				<classifier name="Fonds"/>
+				<classifier name="ETF"/>
+				<classifier name="Anleihe"/>
+				<classifier name="Zertifikat"/>
+				<classifier name="Sonstiges"/>
+			</enum>
+
+			<enum name="DocumentCategory">
+				<!-- Erzeugt Transactions oder einen Snapshot. -->
+				<classifier name="Quelldokument"/>
+				<!-- Wird an Transactions/Postings angehängt (z. B. Rechnung, Quittung). -->
+				<classifier name="Beleg"/>
+			</enum>
+
+			<enum name="ParseStatus">
+				<classifier name="Pending"/>
+				<classifier name="Parsed"/>
+				<classifier name="Inkonsistent"/>
+				<classifier name="Fehler"/>
+				<classifier name="Ignoriert"/>
+				<classifier name="NichtAnwendbar"/>
+			</enum>
+
+			<!-- Buchungsart — Hinweis für UI/Filterung, nicht semantisch enforct.
+			     Die "Wahrheit" über eine Transaction liegt in ihren Postings. -->
+			<enum name="TransactionKind">
+				<!-- Eröffnungsbuchung (z. B. aus Jahresdepotauszug). -->
+				<classifier name="Eröffnung"/>
+				<!-- Wertpapier-Bewegungen -->
+				<classifier name="Kauf"/>
+				<classifier name="Verkauf"/>
+				<classifier name="Ausschüttung"/>
+				<classifier name="Dividende"/>
+				<classifier name="Thesaurierung"/>
+				<classifier name="Split"/>
+				<!-- Geld-Bewegungen -->
+				<classifier name="Gutschrift"/>
+				<classifier name="Lastschrift"/>
+				<classifier name="Überweisung"/>
+				<classifier name="Dauerauftrag"/>
+				<classifier name="Gehalt"/>
+				<classifier name="Bargeld"/>
+				<classifier name="Gebühr"/>
+				<classifier name="Zinsen"/>
+				<classifier name="Steuer"/>
+				<!-- Manueller Korrekturposten. -->
+				<classifier name="Korrektur"/>
+			</enum>
+
+			<!-- Status einer Transaction in Bezug auf doppelte Buchführung. -->
+			<enum name="BalanceStatus">
+				<!-- Alle Postings vorhanden und Σ value = 0. -->
+				<classifier name="Balanced"/>
+				<!-- Halb-fertig: ein Posting bekannt (z. B. CSV-Zeile), Gegenseite
+				     fehlt — Nutzer muss kategorisieren. -->
+				<classifier name="Unbalanced"/>
+				<!-- Beide Seiten vorhanden, aber Σ value ≠ 0 (Parser-Fehler). -->
+				<classifier name="Inkonsistent"/>
+			</enum>
+
+			<!-- ==================================================== -->
+			<!-- Konto / Depot / Kategorie                            -->
+			<!-- ==================================================== -->
+
+			<!--
+				Account modelliert sowohl reale Bank-Konten als auch virtuelle
+				Kategorien (Auto, Strom, ...) und Wertpapier-Positionen. Die
+				Bilanzkategorie steckt in accountType.
+
+				Hierarchie über parent (single-Ref). Beispiel:
+
+					Vermögen (Asset, root)
+					├─ Giro (Asset)
+					├─ Sparkonto (Asset)
+					└─ Depot ING (Asset)
+					   ├─ DWS US Growth  (Asset, instrument=DE0008490897)
+					   └─ DWS Technology (Asset, instrument=DE0008474149)
+
+					Aufwand (Expense, root)
+					├─ Auto (Expense)
+					│  ├─ Sprit (Expense)
+					│  └─ Versicherung (Expense)
+					└─ Wohnen (Expense)
+					   └─ Strom (Expense)
+			-->
+			<class name="Account">
+				<annotations>
+					<id-column value="name"/>
+					<main-properties properties="name,accountType,parent,instrument"/>
+				</annotations>
 				<attributes>
 					<property name="name" type="tl.core:String" mandatory="true"/>
+					<property name="accountType" type="finanzen:AccountType" mandatory="true"/>
+
+					<!-- Tree-Hierarchie. Null = Wurzelknoten. -->
+					<reference name="parent" type="Account"/>
+
+					<!-- Wertpapier-Positions-Konto: instrument verweist auf die
+					     gehaltene ISIN. Bei Cash-Konten und Kategorien null. -->
+					<reference name="instrument" type="Instrument"/>
+
+					<!-- Bank-vergebene Identifier (nur für reale Bankkonten/Depots). -->
+					<reference name="identifiers" type="AccountIdentifier"
+						composite="true" kind="forwards" multiple="true" ordered="true"/>
+
+					<!-- Konto-Inhaber. System-Nutzer aus tl.accounts:Person. -->
+					<reference name="holders" type="tl.accounts:Person"
+						multiple="true" ordered="true"/>
+
+					<property name="openedAt" type="tl.core:Date"/>
+					<property name="closedAt" type="tl.core:Date"/>
 				</attributes>
 			</class>
-			
-			<class name="B">
-				<generalizations>
-					<generalization type="A"/>
-				</generalizations>
-				
+
+			<class name="AccountIdentifier">
+				<annotations>
+					<id-column value="value"/>
+					<main-properties properties="kind,value,validFrom,validUntil"/>
+				</annotations>
 				<attributes>
-					<property name="x" type="tl.core:Integer"/>
-					<reference name="others" type="A" multiple="true"/>
+					<property name="kind" type="finanzen:IdentifierKind" mandatory="true"/>
+					<property name="value" type="tl.core:String" mandatory="true"/>
+					<property name="validFrom" type="tl.core:Date"/>
+					<property name="validUntil" type="tl.core:Date"/>
 				</attributes>
 			</class>
-		 -->
+
+			<!-- ==================================================== -->
+			<!-- Wertpapier                                           -->
+			<!-- ==================================================== -->
+
+			<class name="Instrument">
+				<annotations>
+					<id-column value="name"/>
+					<main-properties properties="name,isin,wkn,kind"/>
+				</annotations>
+				<attributes>
+					<!-- ISIN: stabile ID über Banken/Dokumente. -->
+					<property name="isin" type="tl.core:String" mandatory="true"/>
+					<property name="wkn" type="tl.core:String"/>
+					<property name="name" type="tl.core:String" mandatory="true"/>
+					<property name="kind" type="finanzen:InstrumentKind"/>
+				</attributes>
+			</class>
+
+			<!-- ==================================================== -->
+			<!-- Dokument                                             -->
+			<!-- ==================================================== -->
+
+			<class name="Document">
+				<annotations>
+					<id-column value="fileName"/>
+					<main-properties properties="fileName,category,documentType,parseStatus,uploadedAt"/>
+				</annotations>
+				<attributes>
+					<property name="fileName" type="tl.core:String" mandatory="true"/>
+					<property name="uploadedAt" type="tl.core:DateTime" mandatory="true"/>
+					<!-- Hash über File-Inhalt für Doc-Level-Dedup. -->
+					<property name="contentHash" type="tl.core:String" mandatory="true"/>
+					<property name="originalFile" type="tl.core:Binary"/>
+					<property name="mimeType" type="tl.core:String"/>
+
+					<property name="category" type="finanzen:DocumentCategory" mandatory="true"/>
+					<!-- Z. B. "ING:Wertpapierabrechnung", "ING:CSV-Umsatzanzeige".
+					     String, damit neue Typen ohne Modelländerung dazukommen. -->
+					<property name="documentType" type="tl.core:String"/>
+					<property name="parserVersion" type="tl.core:String"/>
+
+					<property name="parseStatus" type="finanzen:ParseStatus" mandatory="true"/>
+					<property name="parseError" type="tl.core:String"/>
+					<!-- Roh extrahierte Felder als JSON-Blob (Diagnose / Audit). -->
+					<property name="extractedJson" type="tl.core:Text"/>
+
+					<property name="notes" type="tl.core:String"/>
+				</attributes>
+			</class>
+
+			<!-- ==================================================== -->
+			<!-- Transaction + Posting (Doppelte Buchführung)         -->
+			<!-- ==================================================== -->
+
+			<!--
+				Transaction ist die Buchung; ihre Wahrheit liegt in den Postings.
+				Σ value aller Postings muss 0 sein (Plausibilitätscheck).
+
+				Beispiel Lastschrift Stadtwerke 87,50 EUR:
+					postings:
+					  - Giro            amount=-87.50  value=-87.50
+					  - Wohnen:Strom    amount=+87.50  value=+87.50
+
+				Beispiel Wertpapierkauf vom Giro:
+					postings:
+					  - Giro                          amount=-4683.90  value=-4683.90
+					  - Depot:DWS-US-Growth           amount=+20.0     value=+4676.03   (Stück)
+					  - Aufwand:Wertpapiergebühren    amount=+7.87     value=+7.87
+			-->
+			<class name="Transaction">
+				<annotations>
+					<main-properties properties="executedAt,description,kind,balanceStatus"/>
+				</annotations>
+				<attributes>
+					<property name="executedAt" type="tl.core:Date" mandatory="true"/>
+					<property name="valueDate" type="tl.core:Date"/>
+
+					<property name="description" type="tl.core:String"/>
+					<property name="kind" type="finanzen:TransactionKind"/>
+					<property name="balanceStatus" type="finanzen:BalanceStatus" mandatory="true"/>
+
+					<reference name="postings" type="Posting"
+						composite="true" kind="forwards" multiple="true" ordered="true"/>
+
+					<!-- Quelldokument der Buchung (PDF-Abrechnung, CSV-Zeile, manuell). -->
+					<reference name="sourceDocument" type="Document"/>
+					<!-- CSV-Dedup-Key: Hash über Datum+Betrag+Empfänger+Zweck. Bei
+					     PDF-Quellen (Wertpapierabrechnung) null, dort läuft Dedup
+					     über sourceDocument.contentHash + Ordernummer. -->
+					<property name="sourceLineHash" type="tl.core:String"/>
+
+					<property name="notes" type="tl.core:Text"/>
+
+					<!-- Belege, die der Nutzer der gesamten Buchung anhängt. -->
+					<reference name="attachedDocuments" type="Document"
+						multiple="true" ordered="true"/>
+				</attributes>
+			</class>
+
+			<!--
+				Posting ist ein einzelner Eintrag auf einem Konto. amount ist die
+				Veränderung in der Commodity des Kontos (EUR oder Stück); value
+				ist die Bewertung in EUR zum Buchungszeitpunkt (für Bilanz-Check).
+
+				Bei reinen EUR-Konten: amount == value.
+				Bei Wertpapier-Konten: amount = Stückzahl-Delta, value = Anschaffungswert in EUR.
+			-->
+			<class name="Posting">
+				<annotations>
+					<main-properties properties="account,amount,value,memo"/>
+				</annotations>
+				<attributes>
+					<reference name="account" type="Account" mandatory="true"/>
+					<property name="amount" type="tl.core:Double" mandatory="true"/>
+					<property name="value" type="tl.core:Double" mandatory="true"/>
+					<property name="memo" type="tl.core:String"/>
+				</attributes>
+			</class>
+
+			<!-- ==================================================== -->
+			<!-- Snapshot — Stichtagsbestand zur Validierung          -->
+			<!-- ==================================================== -->
+
+			<class name="Snapshot">
+				<annotations>
+					<main-properties properties="account,snapshotDate,totalValue"/>
+				</annotations>
+				<attributes>
+					<reference name="account" type="Account" mandatory="true"/>
+					<property name="snapshotDate" type="tl.core:Date" mandatory="true"/>
+
+					<!-- Bei Cash-Konto: Saldo. Bei Depot: Gesamtkurswert über
+					     alle Positionen. -->
+					<property name="totalValue" type="tl.core:Double"/>
+
+					<!-- Für Depot-Snapshots: Liste der Wertpapier-Positionen am
+					     Stichtag. Bei Cash-Konten leer. -->
+					<reference name="positions" type="SnapshotPosition"
+						composite="true" kind="forwards" multiple="true" ordered="true"/>
+
+					<reference name="sourceDocument" type="Document" mandatory="true"/>
+				</attributes>
+			</class>
+
+			<class name="SnapshotPosition">
+				<annotations>
+					<main-properties properties="instrument,quantity,price,value"/>
+				</annotations>
+				<attributes>
+					<reference name="instrument" type="Instrument" mandatory="true"/>
+					<property name="quantity" type="tl.core:Double" mandatory="true"/>
+					<property name="price" type="tl.core:Double"/>
+					<property name="value" type="tl.core:Double"/>
+				</attributes>
+			</class>
 
 		</types>
 	</module>

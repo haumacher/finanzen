@@ -14,31 +14,50 @@ Broker ohnehin liefern. Die App:
 2. **extrahiert** strukturierte Daten daraus (Käufe, Verkäufe, Dividenden,
    Saldi, …),
 3. **rekonstruiert** Konten und Depots als Aggregat über die extrahierten
-   Events,
+   Buchungen,
 4. **verifiziert** das Aggregat gegen periodische Snapshot-Dokumente
    (Bestandsauszüge, Kontoauszüge).
 
-Wenn die Aggregation aus Events nicht zum Snapshot passt, fehlt ein Dokument
-oder ein Parser ist kaputt — beides muss sichtbar gemacht werden, nicht
-stillschweigend übergehen.
+Wenn die Aggregation aus den Buchungen nicht zum Snapshot passt, fehlt ein
+Dokument oder ein Parser ist kaputt — beides muss sichtbar gemacht werden,
+nicht stillschweigend übergehen.
 
 ## Kernarchitektur
 
-### Event Sourcing als Datenfundament
+### Doppelte Buchführung als Datenfundament
 
-Jedes Quelldokument liefert ein oder mehrere **kanonische Events**:
+Jede Bewegung ist eine **Transaction** mit mindestens zwei **Postings**. Σ
+der Posting-Bewertungen einer Transaction muss 0 ergeben (Bilanz-Check).
+Konten sind hierarchisch organisiert und tragen einen bilanziellen Typ —
+Asset, Liability, Income, Expense, Equity. "Aufwand:Auto:Sprit" oder
+"Aufwand:Wohnen:Strom" sind virtuelle Konten, in denen Geld "landet", wenn
+es vom Girokonto abfließt — das macht nachvollziehbar, wo das Geld
+hingegangen ist.
 
-| Dokumenttyp | Event(s) |
+Wertpapier-Positionen sind eigene Konten mit Wertpapier-Commodity
+(Einheit: Stück). Ein Posting auf so ein Konto trägt zwei Zahlen:
+`amount` (Stückzahl-Delta) und `value` (EUR-Bewertung zum Buchungszeit).
+Bei reinen EUR-Konten sind `amount` und `value` identisch.
+
+Beispiele aus den vier wichtigsten Dokumenttypen:
+
+| Dokumenttyp | Postings (Beispiel) |
 |---|---|
-| Wertpapierabrechnung Kauf | `+Stück, −Geld` |
-| Wertpapierabrechnung Verkauf | `−Stück, +Geld` (ggf. mit Steuer-Events) |
-| Ausschüttung / Dividende | `+Geld` (oder `+Stück` bei Thesaurierung) |
-| Bestandsdetails | **Snapshot zur Validierung** (kein Event) |
-| Kontoauszug Giro | Geldfluss zur Verprobung der Abrechnungs-IBAN |
+| Wertpapierabrechnung Kauf (vom Giro) | `Giro −4683.90 EUR` / `Depot:DWS-US-Growth +20 Stück, value 4676.03` / `Aufwand:Gebühr +7.87` |
+| Wertpapierabrechnung Verkauf | spiegelbildlich; Steuer-Postings auf `Aufwand:KapSt`, `Aufwand:Soli` |
+| Dividende / Ausschüttung | `Einkommen:Dividenden −X` / `Giro +X` |
+| Kontoauszug-CSV (Lastschrift Stadtwerke) | `Giro −87.50` / `Aufwand:Wohnen:Strom +87.50` *(Gegenseite vom Nutzer kategorisiert)* |
+| Konto-zu-Konto-Überweisung | `Giro −1000` / `Sparkonto +1000` |
+| Bestandsdetails / Jahresdepotauszug | **Snapshot zur Validierung** — keine Buchung |
 
-Konten- und Depotstände sind zu jedem Zeitpunkt das Aggregat über die Events
-bis zu diesem Zeitpunkt. Snapshots sind reine Konsistenzanker:
-`Σ Events bis Stichtag ≟ Snapshot`.
+CSV-Importe liefern nur die Bank-Seite einer Buchung; die Gegenseite
+(Kategorie) muss der Nutzer zuordnen → `BalanceStatus = Unbalanced` bis
+zur Kategorisierung. Wertpapier-PDFs sind self-contained — der Parser
+kennt beide Seiten.
+
+Konto- und Depotstand zum Stichtag = Summe der Posting-Werte auf dem Konto
+bis zum Stichtag. Snapshots sind Konsistenzanker:
+`Σ Postings bis Stichtag ≟ Snapshot`.
 
 ### Parser als Komposition aus Bausteinen
 
@@ -69,7 +88,7 @@ PDF ──► Glyphen + Positionen
    Validation   (Σ Felder erfüllen Plausibilitätsausdruck)
         │
         ▼
-   Kanonisches Event
+   Transaction mit Postings
 ```
 
 Ein konkreter Parser ist dann eine Konfiguration — versionierbar,
@@ -96,7 +115,7 @@ Zur Laufzeit werden **keine LLMs** für technisch erzeugte (nicht-OCR)
 Dokumente eingesetzt. Stattdessen:
 
 - **Standardfall**: das Dokument wird vom passenden Konfig-Parser zerlegt,
-  Plausibilität geprüft, Events erzeugt.
+  Plausibilität geprüft, Transaction(s) und/oder Snapshot erzeugt.
 - **Fehlerfall** (kein Parser passt oder Plausibilität bricht): ein LLM
   bekommt das Dokument plus den Bausteinkatalog und schlägt vor:
     - eine **neue Parser-Konfig** für einen unbekannten Dokumenttyp, oder
@@ -117,49 +136,79 @@ neue Versionen rein, nicht als App-Releases.
 
 ## Plausibilität als Sicherheitsnetz
 
-Jeder extrahierte Datensatz wird gegen Plausibilitätsausdrücke geprüft. Für
-eine Wertpapierabrechnung z.B.:
+Zwei Ebenen von Checks, beide hart:
+
+**Parser-Plausibilität** — pro extrahiertem Datensatz. Beispiel
+Wertpapierabrechnung:
 
 - `quantity × price ≈ grossValue` (mit Toleranz wegen Rundung)
 - `grossValue + Σ adjustments == netTotal`
 - Datums-Konsistenz: `executionDate ≤ valueDate`
 
-Schlägt eine Plausibilität fehl, gilt das Dokument als **unparsed**. Es geht
-in eine Inbox-Queue, nicht stillschweigend in den Event-Stream. Das gilt
+**Bilanz-Plausibilität** — pro Transaction:
+
+- `Σ value` aller Postings einer Transaction = 0
+- Beim Snapshot-Abgleich: `Σ Postings auf Konto bis Stichtag ≟ Snapshot.totalValue`
+
+Schlägt einer der Checks fehl, geht das Dokument bzw. die Buchung in eine
+Inbox-Queue, nicht stillschweigend in den Buchungs-Stream. Das gilt
 gleichermaßen für regel- und LLM-basierte Extraktion.
 
-## Datenmodell (Skizze)
+## Datenmodell
+
+Definiert als TopLogic dynamisches Modell in
+[`src/main/webapp/WEB-INF/model/finanzen.model.xml`](src/main/webapp/WEB-INF/model/finanzen.model.xml).
+Überblick:
 
 ```
-Document
-  ├─ source (ING, DKB, …)
-  ├─ type (Wertpapierabrechnung Kauf, Bestandsdetails, …)
-  ├─ originalFile (Hash, Pfad)
-  ├─ parsedAt
-  ├─ parserConfig (Referenz auf Konfig-Version)
-  └─ extracted: StructuredFields
+Account                       hierarchisch (parent → Account)
+  accountType  enum            Asset | Liability | Income | Expense | Equity
+  instrument   Instrument?     gesetzt bei Wertpapier-Positions-Konten
+  identifiers  AccountIdentifier[] (KontoNr | IBAN | DepotNr, mit Gültigkeitszeitraum)
+  holders      tl.accounts:Person[]
 
-Event   (abgeleitet aus Document)
-  ├─ kind: Buy | Sell | Cash | Dividend | Fee | Tax
-  ├─ at: date
-  ├─ account: AccountId
-  ├─ instrument: InstrumentId (für Wertpapier-Events)
-  ├─ qtyDelta, cashDelta
-  └─ sourceDocument: DocumentId
+Instrument                    ISIN-keyed
+  isin, wkn, name, kind (Aktie | Fonds | ETF | Anleihe | Zertifikat | Sonstiges)
 
-Account
-  ├─ kind: Giro | Depot | …
-  ├─ id (z.B. IBAN, Depot-Nr.)
-  ├─ owners: List<Person>
-  └─ events: Stream<Event>
+Document                      Quelldokument oder Beleg
+  category     enum            Quelldokument | Beleg
+  documentType string          z. B. "ING:Wertpapierabrechnung"
+  parseStatus  enum            Pending | Parsed | Inkonsistent | Fehler | Ignoriert | NichtAnwendbar
+  contentHash  string          für Doc-Level-Dedup
+  originalFile binary
+  extractedJson text           Audit-Trail der Parser-Extraktion
 
-Snapshot (zur Validierung)
-  ├─ at: date
-  ├─ account: AccountId
-  ├─ holdings: Map<InstrumentId, Quantity>
-  ├─ totalValue
-  └─ sourceDocument: DocumentId
+Transaction                   eine Buchung mit ≥2 Postings
+  executedAt, valueDate
+  kind          enum           Kauf | Verkauf | Gutschrift | … (Hinweis, nicht semantisch)
+  balanceStatus enum           Balanced | Unbalanced | Inkonsistent
+  postings      Posting[]      composite, Σ value muss 0 sein
+  sourceDocument Document?
+  sourceLineHash string?       CSV-Dedup-Key
+  attachedDocuments Document[]
+
+Posting                       Eintrag auf einem Konto
+  account                     Konto-Ref
+  amount    Double            in der Commodity des Kontos (EUR oder Stück)
+  value     Double            Bewertung in EUR (für Balance-Check)
+  memo      String?
+
+Snapshot                      Stichtagsbestand zur Validierung
+  account, snapshotDate, totalValue, sourceDocument
+  positions  SnapshotPosition[]   nur bei Depot-Snapshots befüllt
+
+SnapshotPosition
+  instrument, quantity, price?, value?
 ```
+
+Drei Designentscheidungen, die das Verhalten prägen:
+
+- **Doppelte Buchführung**: keine "single-sided Events". Σ Posting-Values
+  einer Transaction = 0 ist invariant.
+- **Multi-Commodity**: Wertpapier-Positions-Konten halten Stück; Cash-Konten
+  EUR. Posting trägt beides (`amount` + `value`).
+- **`Document.documentType` ist String**, kein Enum — damit neue Bank-/
+  Dokumenttyp-Kombinationen ohne Modelländerung dazukommen können.
 
 ## Tech-Stack (Zielbild)
 
@@ -176,37 +225,42 @@ Snapshot (zur Validierung)
 
 | Bereich | Stand |
 |---|---|
-| Datenmodell-Skizze | erste Iteration (siehe oben) |
+| TopLogic-App-Skelett | initialisiert (`tl-archetype-app` 7.10.2) |
+| Datenmodell | erste Iteration als `finanzen.model.xml` (Account-Hierarchie, Transaction+Posting, Snapshot) |
 | Parser-Bausteine Java | `PageText`, `Region`, Anker-Suche, Region-Text-Rekonstruktion |
-| Parser ING-Wertpapierabrechnung (Java) | funktioniert für 2 Layout-Varianten |
+| Parser ING-Wertpapierabrechnung (Java) | funktioniert für 2 Layout-Varianten (Kauf) |
 | Parser ING-Bestandsdetails (Python) | funktioniert für 1 Beispiel |
-| Plausibilitätsprüfung | Basis-Checks in beiden Parsern |
-| Deklarative Konfig (XML/JSON) | noch nicht angefangen |
-| Event-Store | noch nicht angefangen |
-| App-Skelett | noch nicht angefangen |
+| Plausibilitätsprüfung Parser | Basis-Checks in beiden Parsern |
+| Bilanz-Plausibilität / Snapshot-Abgleich | noch nicht angefangen |
+| Deklarative Parser-Konfig (XML/JSON) | noch nicht angefangen |
+| Buchungs-Store + Aggregation | Datenmodell steht, Pipeline noch offen |
+| UI (Layouts) | noch nicht angefangen |
 
 ### Repo-Struktur
 
 ```
 finanzen/
 ├── README.md                       # dieses Dokument
-├── fixtures/                       # Beispiel-PDFs (gitignored)
+├── pom.xml                         # TopLogic-App (tl-parent-app)
+├── src/main/webapp/WEB-INF/
+│   ├── model/finanzen.model.xml      # Datenmodell (Account, Transaction, …)
+│   ├── autoconf/                     # Service-Konfiguration
+│   └── layouts/                      # UI-Layouts (noch leer)
+├── fixtures/                       # Beispiel-PDFs / CSVs (gitignored)
 │   ├── bestandsdetails.pdf
-│   ├── kauf.pdf
-│   └── kauf2.pdf
+│   ├── kauf.pdf, kauf2.pdf
+│   ├── Direkt_Depot.pdf              # Jahresdepotauszug
+│   └── Umsatzanzeige.csv             # Giro-Kontoauszug
 ├── parse_ing_bestand.py            # Python-Spike Bestandsdetails
 ├── parse_ing_kauf.py               # Python-Spike Wertpapierabrechnung
 ├── inspect_pdf.py                  # pdfplumber-Inspektor
-├── .venv/                          # Python-Umgebung (gitignored)
-└── java-spike/                     # JVM-Implementierung
+└── java-spike/                     # JVM-Parser-Spike (eigenständig)
     ├── pom.xml
     └── src/main/java/de/haumacher/finanzen/
-        ├── IngKaufParser.java        # Wertpapierabrechnungs-Parser
-        ├── PdfTextSpike.java         # Strategie-Vergleich (Default vs. Tuned vs. Custom)
-        ├── PageLayoutDump.java       # Glyph-Positionen ausgeben (Diagnose)
-        └── parser/
-            ├── PageText.java         # TextRuns, Anker-Suche, Region-Text
-            └── Region.java           # fluent Region-Builder
+        ├── IngKaufParser.java
+        ├── PdfTextSpike.java
+        ├── PageLayoutDump.java
+        └── parser/{PageText,Region}.java
 ```
 
 ## Roadmap
@@ -228,12 +282,13 @@ finanzen/
 - [ ] Mindestens eine zweite Bank (DKB / Comdirect) zur Validierung der
   Bausteinabstraktion
 
-### Phase 3 — Event-Store + Aggregation
-- [ ] Datenmodell finalisiert (Account, Event, Snapshot, Document)
-- [ ] Storage-Schicht (DB-Schema + Dokumenten-Ablage)
-- [ ] Aggregator: aus Events Depot-/Kontostand zum Stichtag berechnen
-- [ ] Snapshot-Validierung: `Σ Events ≟ Snapshot`-Pipeline
+### Phase 3 — Buchungs-Store + Aggregation
+- [x] Datenmodell (Account-Hierarchie, Transaction+Posting, Snapshot, Document)
+- [ ] Parser-Output → Transactions+Postings (Java-Pipeline)
+- [ ] Aggregator: Konto-/Depotsaldo zum Stichtag aus Postings berechnen
+- [ ] Snapshot-Validierung: `Σ Postings ≟ Snapshot`-Pipeline
 - [ ] Inbox für unparsed/inkonsistente Dokumente
+- [ ] Kategorisierungs-Workflow für CSV-Importe (Unbalanced → Balanced)
 
 ### Phase 4 — UI + Tooling
 - [ ] Document-Upload + Erkennungs-Pipeline
@@ -246,9 +301,11 @@ finanzen/
 ## Designprinzipien
 
 - **Quelle der Wahrheit ist das Dokument.** Aggregierte Zahlen werden
-  jederzeit aus den Events neu berechnet.
+  jederzeit aus den Buchungen neu berechnet.
+- **Doppelte Buchführung statt single-sided Events.** Jede Bewegung hat
+  zwei Seiten — wo das Geld herkommt, wo es hingeht.
 - **Deterministisch im Hot Path.** Kein LLM, kein Online-Service zwischen
-  Upload und Event-Store.
+  Upload und Buchungs-Store.
 - **Stop-the-Line bei Plausibilitätsfehlern.** Lieber unparsed in einer Inbox
   als stillschweigend falsche Zahlen.
 - **Bausteine vor Monolithen.** Jeder Parser ist eine Komposition aus
