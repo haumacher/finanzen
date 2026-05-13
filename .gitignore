@@ -1,0 +1,7 @@
+.venv/
+__pycache__/
+*.pyc
+java-spike/target/
+*.iml
+.idea/
+fixtures/
