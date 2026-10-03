@@ -164,28 +164,34 @@ Definiert als TopLogic dynamisches Modell in
 Account                       hierarchisch (parent → Account)
   accountType  enum            Asset | Liability | Income | Expense | Equity
   instrument   Instrument?     gesetzt bei Wertpapier-Positions-Konten
-  identifiers  AccountIdentifier[] (KontoNr | IBAN | DepotNr, mit Gültigkeitszeitraum)
+  identifiers  AccountIdentifier[] (AccountNumber | IBAN | DepotNumber, mit Gültigkeitszeitraum)
   holders      tl.accounts:Person[]
+  openedAt, closedAt
 
 Instrument                    ISIN-keyed
-  isin, wkn, name, kind (Aktie | Fonds | ETF | Anleihe | Zertifikat | Sonstiges)
+  isin, wkn, name, kind (Stock | Fund | ETF | Bond | Certificate | Other)
 
 Document                      Quelldokument oder Beleg
-  category     enum            Quelldokument | Beleg
+  fileName, uploadedAt, mimeType
+  category     enum            Source | Receipt
   documentType string          z. B. "ING:Wertpapierabrechnung"
-  parseStatus  enum            Pending | Parsed | Inkonsistent | Fehler | Ignoriert | NichtAnwendbar
+  parserVersion string
+  parseStatus  enum            Pending | Parsed | Inconsistent | Failed | Ignored | NotApplicable
+  parseError   string?
   contentHash  string          für Doc-Level-Dedup
   originalFile binary
   extractedJson text           Audit-Trail der Parser-Extraktion
+  notes        string?
 
 Transaction                   eine Buchung mit ≥2 Postings
-  executedAt, valueDate
-  kind          enum           Kauf | Verkauf | Gutschrift | … (Hinweis, nicht semantisch)
-  balanceStatus enum           Balanced | Unbalanced | Inkonsistent
+  executedAt, valueDate, description
+  kind          enum           Buy | Sell | Dividend | Credit | Transfer | … (Hinweis, nicht semantisch)
+  balanceStatus enum           Balanced | Unbalanced | Inconsistent
   postings      Posting[]      composite, Σ value muss 0 sein
   sourceDocument Document?
   sourceLineHash string?       CSV-Dedup-Key
   attachedDocuments Document[]
+  notes         text?
 
 Posting                       Eintrag auf einem Konto
   account                     Konto-Ref
@@ -210,7 +216,7 @@ Drei Designentscheidungen, die das Verhalten prägen:
 - **`Document.documentType` ist String**, kein Enum — damit neue Bank-/
   Dokumenttyp-Kombinationen ohne Modelländerung dazukommen können.
 
-## Tech-Stack (Zielbild)
+## Tech-Stack
 
 - **Plattform**: [TopLogic](https://github.com/top-logic/tl-engine) (Java/JVM, dynamisches
   Datenmodell als XML, deklarative Layouts, TL-Script für derived attributes —
@@ -218,9 +224,9 @@ Drei Designentscheidungen, die das Verhalten prägen:
 - **PDF**: Apache PDFBox (Default-Stripper liefert deutlich saubereren Text
   als Python-Alternativen; `PDFTextStripperByArea` für regionsbasierte
   Extraktion; eigene Stripper-Subklasse für Glyph-Positionen).
-- **Storage**: noch offen (relationale DB für Aggregate, Dateisystem für
-  Original-Dokumente, Event-Stream als Append-Only-Tabelle).
-- **UI**: noch offen.
+- **Storage**: TopLogic-Knowledge-Base auf relationaler DB (lokal H2);
+  Original-Dokumente als Binary-Attribut `Document.originalFile`.
+- **UI**: TopLogic-Layouts (`WEB-INF/layouts/finanzen/`, noch leer).
 
 ## Status
 
@@ -243,7 +249,9 @@ Drei Designentscheidungen, die das Verhalten prägen:
 ```
 finanzen/
 ├── README.md                       # dieses Dokument
+├── CLAUDE.md                       # Hinweise für Claude Code
 ├── pom.xml                         # TopLogic-App (tl-parent-app)
+├── bin/launch/                     # Eclipse-Launches (Start, Generate, Test, …)
 ├── src/main/webapp/WEB-INF/
 │   ├── model/finanzen.model.xml      # Datenmodell (Account, Transaction, …)
 │   ├── conf/resources/               # I18N-Bundles (Labels + Tooltips)
