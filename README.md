@@ -227,12 +227,23 @@ Drei Designentscheidungen, die das Verhalten prägen:
 - **Storage**: TopLogic-Knowledge-Base auf relationaler DB (lokal H2);
   Original-Dokumente als Binary-Attribut `Document.originalFile`.
 - **UI**: TopLogic-Layouts (`WEB-INF/layouts/finanzen/`, noch leer).
+- **Engine-Version**: TopLogic 8.0.0-alpha13 auf Java 21 (Releases aus dem
+  TopLogic-Nexus, im `pom.xml` als Repository eingetragen). Hochgezogen von
+  7.10.2 entlang der Migrationsguides
+  `https://dev.top-logic.com/tl/content/releases/TL_<neu>/migration-<alt>-to-<neu>.md`
+  (7.10.0→8.0.0-alpha1 bis alpha12→alpha13). Angewendet wurden: Resource-Bundles
+  auf UTF-8 (#29286), `tl_operation_mode=development` statt `tl_developerMode`
+  in den Launch-Konfigs (#29400), Zugriffsrechte für das Modell (#29088, siehe
+  Status), Java 21 inkl. Eclipse-Settings und Docker-Basisimage (#29905),
+  `devel-secrets.xml` für die lokale H2 (#29948). Eigene Datenmigrationen waren
+  nicht nötig; die Engine-Migrationen liefen auf der 7.10.2-Entwicklungs-DB fehlerfrei.
 
 ## Status
 
 | Bereich | Stand |
 |---|---|
-| TopLogic-App | startet mit Datenmodell; Default-Layouts, noch keine eigenen UI-Layouts (`tl-archetype-app` 7.10.2) |
+| TopLogic-App | startet mit Datenmodell; Default-Layouts, noch keine eigenen UI-Layouts (TopLogic 8.0.0-alpha13) |
+| Zugriffsrechte | Gruppe `user` (Rolle `SecurityStructure.user` am Security-Root) darf alle `finanzen`-Typen lesen/ändern/anlegen/löschen; Konfiguration in `conf/finanzen.conf.config.xml` |
 | Datenmodell | erste Iteration als `finanzen.model.xml` (Account-Hierarchie, Transaction+Posting, Snapshot) |
 | I18N | Labels und Tooltips für jeden Type/Attribut/Classifier in `messages_en` und `messages_de` |
 | Parser-Bausteine Java | `PageText`, `Region`, Anker-Suche, Region-Text-Rekonstruktion |

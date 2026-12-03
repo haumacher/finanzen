@@ -17,6 +17,48 @@
 				</modules>
 			</instance>
 		</config>
+
+		<!--
+			Access rights of the finanzen model: every member of the group "user" (default group of
+			new accounts, role SecurityStructure.user on the security root) may read and edit all
+			bookkeeping data. The composition parts (AccountIdentifier, Posting, SnapshotPosition)
+			follow the decision of their container.
+		-->
+		<config service-class="com.top_logic.model.security.SecurityConfigurationService">
+			<instance>
+				<security-config>
+					<module name="finanzen">
+						<grant operation="Read" roles="SecurityStructure.user" inherit="true"/>
+						<grant operation="Write" roles="SecurityStructure.user" inherit="true"/>
+						<grant operation="Create" roles="SecurityStructure.user" inherit="true"/>
+						<grant operation="Delete" roles="SecurityStructure.user" inherit="true"/>
+					</module>
+				</security-config>
+			</instance>
+		</config>
+
+		<!-- The top-level types of the finanzen model inherit the roles held on the security root. -->
+		<config service-class="com.top_logic.tool.boundsec.manager.AccessManager">
+			<instance>
+				<security-parents>
+					<rule id="finanzen.SecRootForAccount" meta-element="finanzen:Account">
+						<singleton module="SecurityStructure"/>
+					</rule>
+					<rule id="finanzen.SecRootForInstrument" meta-element="finanzen:Instrument">
+						<singleton module="SecurityStructure"/>
+					</rule>
+					<rule id="finanzen.SecRootForDocument" meta-element="finanzen:Document">
+						<singleton module="SecurityStructure"/>
+					</rule>
+					<rule id="finanzen.SecRootForTransaction" meta-element="finanzen:Transaction">
+						<singleton module="SecurityStructure"/>
+					</rule>
+					<rule id="finanzen.SecRootForSnapshot" meta-element="finanzen:Snapshot">
+						<singleton module="SecurityStructure"/>
+					</rule>
+				</security-parents>
+			</instance>
+		</config>
 	</services>
 
 	<configs>
