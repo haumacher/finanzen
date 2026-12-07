@@ -138,14 +138,51 @@ or swallowed shows as a difference.
 ## Completing a transaction
 
 A line of an account statement is booked on your account only and is *Unbalanced*; a PayPal line
-with a fee already has the fee as a posting of its own, and the gross amount is open. Open it in
-*Transactions*, add a posting on the other side (an expense or income account, or another account
-of yours for a transfer) with the opposite value and save. When the values sum to zero, the
-transaction is *Balanced* and leaves the inbox.
+with a fee already has the fee as a posting of its own, and the gross amount is open. The other
+side is the **counter account**: an expense or income category, cash, or another account of yours.
+You assign it in the *Inbox*, without opening each line:
+
+- **Many lines at once.** Tick the lines that belong to the same account and choose *Assign counter
+  account…*. Each line gets one counter posting that balances it; either all of them are assigned
+  or none. You may add a kind and a memo. *New account…* in the dialog creates a missing account.
+- **One line.** Choose the account directly in the column *Counter account* of the line. It is
+  balanced at once.
+- **Suggestions.** The column *Suggestion* names the account the application proposes and why: a
+  rule by its name, or *as before* - the account you used most often for earlier lines of the same
+  counterparty on this account. *Apply suggestions* takes them over for the ticked lines, or for
+  all lines when none is ticked (it asks first and names the number).
+
+A balanced line leaves the inbox. A line that belongs to several accounts is split in
+*Transactions*: add a posting per account there. For an account holding money you only enter the
+amount, the value follows.
 
 The description is a title you may change freely: the import fills it once from counterparty and
 purpose and never overwrites it. What the bank states is shown with the posting of your account
 and cannot be edited.
+
+### Rules for recurring lines
+
+A cash withdrawal, the rent, a present from the same person: tick *Remember as rule* when you
+assign the account, and the application creates a rule from the line - its counterparty as
+condition, the account as counter account. The page *Rules* lists the rules. A rule can ask for a
+text in the counterparty, the purpose or the booking text (case, umlauts and punctuation do not
+count), for incoming or outgoing lines, an amount range and the account of the line; all
+conditions it states must hold. If several rules match, the one with the smallest priority number
+decides. The tab *Matching open lines* shows which open lines a rule matches.
+
+A rule only proposes. With *Automatic at import* it balances matching lines as soon as they are
+imported. Nothing is assigned invisibly: the transaction names the rule, the filters *Assigned
+automatically* and *Assigned* in *Transactions* list such transactions, and *Undo assignment*
+there removes the counter posting again - the line is back in the inbox. A rule acts only when a
+line is booked for the first time, so a line you took back stays open.
+
+### Transfers between your own accounts
+
+A transfer appears in the statements of both accounts. Assign the other account as counter
+account of the line: if its statement is already imported, the application finds the other half
+(the opposite amount within three days), lists it in the dialog and makes one transaction of the
+two. If the statement of the other account arrives later, the import recognizes the line and adds
+nothing. Either way the transfer is one transaction and both balances stay right.
 
 ## Accounts
 
@@ -158,6 +195,13 @@ An account can name its **institution** (the bank or broker, kept under *Institu
 account tree and every list of accounts then show it together with the end of the IBAN or number,
 so that accounts with similar names can be told apart. The positions of a depot show the
 institution of their depot without an entry of their own.
+
+An account has **holders**: the users it belongs to, several for a joint account (*Master data*).
+Sub-accounts need no entry of their own, they show the holders of the account above them. The
+account tree and the depots list show the holders; the filter *My accounts* (*My depots*) keeps
+your own, the filter of the column *Holders* those of another person. When an account is created
+from a document that names its holders, the users of these names are proposed. Everybody still
+sees all accounts.
 
 ## Asking Albert or an external agent
 

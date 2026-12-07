@@ -8,7 +8,9 @@
 	counterparty, purpose, amount, value; on a phone date, counterparty, amount); the column selection
 	of the table offers the rest, among them the balance the bank states after a line and the
 	documents stating the posting. The tree names the institution of an account (its own or the one
-	of the nearest account above it) and its main identifier, both computed attributes of the model.
+	of the nearest account above it), its main identifier and its holders (its own or those of the
+	nearest account above it that has some), all computed attributes of the model; the filter "My
+	accounts" keeps the accounts of the user, the filter of the column "Holders" those of a person.
 	The tab "Documents" lists the documents of the account and uploads into it
 	(account-documents.view.xml).
 -->
@@ -134,12 +136,29 @@
 					observed-types="finanzen:Account, finanzen:Institution"
 					parents="if($node.instanceOf(`finanzen:Account`), if($node.get(`finanzen:Account#parent`) == null, 'accounts', $node.get(`finanzen:Account#parent`)), null)"
 					root="'accounts'"
+					personalization-key="finanzen-accounts"
 					selection="selectedAccount"
 					types="finanzen:Account"
 				>
+					<presets>
+						<preset name="mine">
+							<label>
+								<en>My accounts</en>
+								<de>Meine Konten</de>
+							</label>
+							<criterion
+								column="effectiveHolders"
+								expr="currentUser()"
+							/>
+						</preset>
+					</presets>
 					<columns>
 						<column attribute="name"/>
 						<column attribute="effectiveInstitution"/>
+						<column
+							attribute="effectiveHolders"
+							hide-when-compact="true"
+						/>
 						<column
 							attribute="mainIdentifier"
 							hide-when-compact="true"
@@ -256,6 +275,10 @@
 									/>
 									<column
 										attribute="memo"
+										visible="false"
+									/>
+									<column
+										attribute="assignedBy"
 										visible="false"
 									/>
 									<column

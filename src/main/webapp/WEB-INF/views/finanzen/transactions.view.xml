@@ -11,6 +11,10 @@
 	balance status is not set by this view: the model computes it in every commit that changes the
 	postings (haumacher.de.finanzen.ledger.BalanceStatusRule), so that an unbalanced transaction is
 	never shown as balanced and appears in the inbox.
+	A transaction balanced by an assignment (the command of the inbox, a suggestion taken over, a rule
+	at import) says so: the column "Assignment" and the applied rule, the filters "Assigned
+	automatically" and "Assigned", and "Undo assignment", which removes the counter posting again
+	(haumacher.de.finanzen.assign.Assignments#undo; a posting from a document is never removed).
 -->
 <view>
 	<channels>
@@ -67,6 +71,34 @@
 							</with-result>
 						</execute-script>
 					</generic-command>
+					<generic-command name="undo-assignment"
+						image="css:bi bi-arrow-counterclockwise"
+						inputs="selectedTransaction"
+						observed-types="finanzen:Transaction, finanzen:Posting"
+						placement="TOOLBAR"
+					>
+						<label>
+							<en>Undo assignment</en>
+							<de>Zuordnung zurücknehmen</de>
+						</label>
+						<executability>
+							<null-input-disabled/>
+							<disabled-if expr="if(!finAssignAssigned($selectedTransaction), #('No posting of this transaction was put there by an assignment.'@en, 'Kein Posting dieser Buchung stammt aus einer Zuordnung.'@de), null)"/>
+						</executability>
+						<confirm expr="#('Undo the assignment of &quot;{0}&quot;?
+The counter posting the assignment created is removed and the transaction is open again. The other half of a transfer becomes a transaction of its own again. Postings from documents stay.'@en, 'Die Zuordnung von „{0}“ zurücknehmen?
+Die Gegenbuchung, die die Zuordnung angelegt hat, wird entfernt, und die Buchung ist wieder offen. Die andere Hälfte einer Umbuchung wird wieder eine eigene Buchung. Postings aus Dokumenten bleiben.'@de).fill($selectedTransaction.get(`finanzen:Transaction#description`))"/>
+						<with-transaction>
+							<commitMessage>
+								<en>Undid assignment.</en>
+								<de>Zuordnung zurückgenommen.</de>
+							</commitMessage>
+							<execute-script function="finAssignUndo($selectedTransaction)"/>
+							<with-result>
+								<notify expr="#('The assignment was taken back; the transaction is in the inbox again.'@en, 'Die Zuordnung wurde zurückgenommen; die Buchung steht wieder im Eingang.'@de)"/>
+							</with-result>
+						</with-transaction>
+					</generic-command>
 					<generic-command name="delete-transaction"
 						clique="more"
 						image="css:bi bi-trash"
@@ -86,9 +118,36 @@
 				</commands>
 				<table id="table"
 					observed-types="finanzen:Transaction, finanzen:Posting"
+					personalization-key="finanzen-journal"
 					selection="selectedTransaction"
 					types="finanzen:Transaction"
 				>
+					<presets>
+						<preset name="automatic"
+							count="true"
+						>
+							<label>
+								<en>Assigned automatically</en>
+								<de>Automatisch zugeordnet</de>
+							</label>
+							<criterion
+								column="assignment"
+								expr="`finanzen:Assignment#Automatic`"
+							/>
+						</preset>
+						<preset name="assigned"
+							count="true"
+						>
+							<label>
+								<en>Assigned</en>
+								<de>Zugeordnet</de>
+							</label>
+							<criterion
+								column="assignment"
+								expr="[`finanzen:Assignment#Manual`, `finanzen:Assignment#History`, `finanzen:Assignment#Rule`, `finanzen:Assignment#Automatic`]"
+							/>
+						</preset>
+					</presets>
 					<columns>
 						<column
 							attribute="executedAt"
@@ -156,6 +215,21 @@
 							attribute="balanceStatus"
 							hide-when-compact="true"
 						/>
+						<computed-column name="assignment"
+							hide-when-compact="true"
+							type="finanzen:Assignment"
+						>
+							<label>
+								<en>Assignment</en>
+								<de>Zuordnung</de>
+							</label>
+							<tooltip>#('How the counter posting came into the transaction: by hand with the command of the inbox, by a suggestion taken over, or automatically by a rule at import. Empty for a transaction from a document or the form.'@en, 'Wie die Gegenbuchung in die Buchung kam: von Hand mit dem Befehl des Eingangs, durch einen übernommenen Vorschlag oder automatisch durch eine Regel beim Import. Leer bei einer Buchung aus einem Dokument oder dem Formular.'@de)</tooltip>
+							<value>finAssignAssignment($row)</value>
+						</computed-column>
+						<column
+							attribute="appliedRule"
+							hide-when-compact="true"
+						/>
 					</columns>
 					<rows>all(`finanzen:Transaction`)</rows>
 				</table>
@@ -186,6 +260,10 @@
 					<field attribute="kind"/>
 					<field
 						attribute="balanceStatus"
+						readonly="true"
+					/>
+					<field
+						attribute="appliedRule"
 						readonly="true"
 					/>
 					<value-input
@@ -220,6 +298,10 @@
 								readonly="true"
 							/>
 							<column attribute="memo"/>
+							<column
+								attribute="assignedBy"
+								readonly="true"
+							/>
 							<column
 								attribute="valueDate"
 								readonly="true"

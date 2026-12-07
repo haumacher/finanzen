@@ -3,7 +3,8 @@
 <!--
 	The dialog creating the accounts a failed document needs: the identifiers the import found no
 	account for (Document.missingIdentifiers of the document in "model"), each with the proposal for
-	its account - name, type, institution. The user corrects the proposal or chooses an existing
+	its account - name, type, institution, and as holders the users whose names the document states
+	as holders (nobody is created). The user corrects the proposal or chooses an existing
 	account that gets the identifier instead. "Create and import" stores the rows, creates the
 	accounts and imports the document again in one action
 	(haumacher.de.finanzen.importer.DocumentImporter#createAccounts); an identifier an account has by
@@ -43,6 +44,7 @@
 					<column attribute="accountType"/>
 					<column attribute="institution"/>
 					<column attribute="institutionName"/>
+					<column attribute="holders"/>
 					<column attribute="existingAccount"/>
 					<column
 						attribute="role"

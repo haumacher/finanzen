@@ -20,10 +20,12 @@ import java.util.Map;
 import java.util.Set;
 
 import com.top_logic.basic.util.ResKey;
+import com.top_logic.knowledge.wrap.person.Person;
 import com.top_logic.model.TLClassifier;
 import com.top_logic.model.TLObject;
 import com.top_logic.util.Resources;
 
+import haumacher.de.finanzen.assign.Assignments;
 import haumacher.de.finanzen.importer.BookingTexts.Agreement;
 import haumacher.de.finanzen.ledger.Accounts;
 import haumacher.de.finanzen.ledger.BalanceStatusRule;
@@ -117,6 +119,29 @@ import haumacher.de.finanzen.parser.result.ProposedTransaction;
  * </p>
  *
  * <p>
+ * <b>The other half of a transfer</b>: when the user (or a rule) balanced a line of another account
+ * with a counter posting on this account, the statement of this account brings that movement later.
+ * A line with a row key that neither its key nor the comparison above recognizes is therefore
+ * compared with the postings on its account that an assignment created and no document states yet
+ * (<code>Posting.assignedBy</code> set, no source): one with the same amount whose transaction is
+ * within {@link Assignments#TRANSFER_WINDOW_DAYS} days of the line (any of the dates of the line
+ * against the day of the transaction and the dates of its postings) <em>is</em> the line - the texts
+ * are not compared, because the two sides describe each other. The posting gets the source and the
+ * bank attributes of the line, nothing is booked. Lines are served in the order of the document,
+ * each taking the nearest posting in time; two postings equally near are a possible duplicate the
+ * user decides.
+ * </p>
+ *
+ * <p>
+ * <b>Automatic rules</b>: after booking and recognizing and before the reconciliations, the
+ * transactions this run created with a single posting are offered to the booking rules
+ * ({@link Assignments#applyAutomatic}): a line whose deciding rule is automatic is balanced and
+ * marked with the rule, and <code>Document.importNote</code> says how many lines which rule
+ * balanced. A rule applies only when a line is first booked: a line that is booked already is
+ * recognized by the next import and left as the user has it, also after an undo.
+ * </p>
+ *
+ * <p>
  * The reasons stored in <code>Document#parseError</code> and the notes in
  * <code>Document#importNote</code> are technical English texts, one per line.
  * </p>
@@ -184,6 +209,12 @@ public class BookingStep {
 	/** The proposed postings that may be booked already, with their candidates. */
 	private final Map<ProposedPosting, List<TLObject>> _undecided = new IdentityHashMap<>();
 
+	/** Those of {@link #_undecided} that may be the other half of a transfer. */
+	private final Set<ProposedPosting> _transferTies = Collections.newSetFromMap(new IdentityHashMap<>());
+
+	/** The transactions this run created. */
+	private final List<TLObject> _booked = new ArrayList<>();
+
 	/** The statement lines booked on an account, by the canonical text of their amount. */
 	private final Map<TLObject, Map<String, List<TLObject>>> _linesByAmount = new IdentityHashMap<>();
 
@@ -250,6 +281,7 @@ public class BookingStep {
 			book(transaction, differences, duplicates);
 		}
 		replaceParts("possibleDuplicates", duplicates);
+		applyRules();
 		// The reconciliations are the safety net of the recognition above: they run after it.
 		for (ProposedSnapshot snapshot : _result.snapshots()) {
 			differences.addAll(book(snapshot));
@@ -261,6 +293,23 @@ public class BookingStep {
 		} else {
 			status("Inconsistent", String.join("\n", differences));
 		}
+	}
+
+	/** Lets the automatic booking rules balance the lines booked now, and notes what they did. */
+	private void applyRules() {
+		Map<TLObject, Integer> applied = Assignments.applyAutomatic(_booked);
+		if (applied.isEmpty()) {
+			return;
+		}
+		List<String> rules = new ArrayList<>();
+		int lines = 0;
+		for (Map.Entry<TLObject, Integer> entry : applied.entrySet()) {
+			rules.add("\"" + entry.getKey().tValueByName("name") + "\" (" + entry.getValue() + ")");
+			lines += entry.getValue().intValue();
+		}
+		_notes.add(lines + " line(s) were balanced by automatic booking rules: " + String.join(", ", rules)
+			+ ". They are marked with the rule; \"Undo assignment\" in the journal takes it back.");
+		_document.tUpdateByName("importNote", String.join("\n", _notes));
 	}
 
 	private void notBooked(String status, List<String> reasons) {
@@ -644,9 +693,36 @@ public class BookingStep {
 			}
 			part.tUpdateByName("institution", institution);
 			part.tUpdateByName("institutionName", institution == null ? bank : null);
+			part.tUpdateByName("holders", isOwn ? holders(_result.fields()) : List.of());
 			parts.add(part);
 		}
 		replaceParts("missingIdentifiers", parts);
+	}
+
+	/**
+	 * The users a document names as holders of its account: the persons whose first and last name
+	 * match a name in one of the fields {@link HolderNames#FIELDS}, by the rules of
+	 * {@link HolderNames}. Nobody is created; a name without user proposes nobody.
+	 */
+	static List<TLObject> holders(Map<String, Object> fields) {
+		List<String> texts = HolderNames.texts(fields);
+		if (texts.isEmpty()) {
+			return List.of();
+		}
+		List<Person> persons = Person.all();
+		List<String[]> names = new ArrayList<>();
+		for (Person person : persons) {
+			names.add(new String[] { name(person, "firstName"), name(person, "lastName") });
+		}
+		List<TLObject> result = new ArrayList<>();
+		for (Integer index : HolderNames.match(texts, names)) {
+			result.add(persons.get(index.intValue()));
+		}
+		return result;
+	}
+
+	private static String name(TLObject person, String attribute) {
+		return person.tType().getPart(attribute) == null ? null : (String) person.tValueByName(attribute);
 	}
 
 	private String field(String name) {
@@ -741,11 +817,13 @@ public class BookingStep {
 			}
 		}
 		Map<TLObject, Map<String, List<ProposedPosting>>> buckets = new LinkedHashMap<>();
+		Set<ProposedPosting> separate = Collections.newSetFromMap(new IdentityHashMap<>());
 		for (ProposedPosting proposed : open) {
 			TLObject account = _accounts.get(proposed);
 			TLObject decision = decisions.get(rowKey(proposed));
 			if (decision != null && decision.tValueByName("account") == account) {
 				if ("SeparateBooking".equals(((TLClassifier) decision.tValueByName("decision")).getName())) {
+					separate.add(proposed);
 					continue;
 				}
 				TLObject target = (TLObject) decision.tValueByName("target");
@@ -761,6 +839,73 @@ public class BookingStep {
 		for (Map.Entry<TLObject, Map<String, List<ProposedPosting>>> byAccount : buckets.entrySet()) {
 			for (Map.Entry<String, List<ProposedPosting>> bucket : byAccount.getValue().entrySet()) {
 				compare(bucket.getValue(), candidates(byAccount.getKey(), bucket.getKey()));
+			}
+		}
+
+		// The lines no statement line explains may be the other half of a transfer.
+		List<ProposedPosting> rest = new ArrayList<>();
+		for (ProposedPosting proposed : open) {
+			if (!_known.containsKey(proposed) && !_undecided.containsKey(proposed) && !separate.contains(proposed)) {
+				rest.add(proposed);
+			}
+		}
+		transfers(rest);
+	}
+
+	/**
+	 * Finds the lines that are the other half of a transfer: the posting an assignment created on
+	 * the account of the line, see {@link BookingStep}.
+	 */
+	private void transfers(List<ProposedPosting> lines) {
+		List<ProposedPosting> ordered = new ArrayList<>(lines);
+		if (ordered.stream().allMatch(line -> line.sourceLine() != null)) {
+			ordered.sort(Comparator.comparing(ProposedPosting::sourceLine));
+		}
+		Map<TLObject, List<TLObject>> assigned = new IdentityHashMap<>();
+		for (ProposedPosting line : ordered) {
+			TLObject account = _accounts.get(line);
+			List<TLObject> postings = assigned.get(account);
+			if (postings == null) {
+				postings = new ArrayList<>();
+				for (TLObject posting : PostingOrder.sorted(Fin.referers(account, "Posting", "account"))) {
+					if (posting.tValid() && posting.tContainer() != null && posting.tValueByName("assignedBy") != null
+						&& PostingSources.first(posting) == null) {
+						postings.add(posting);
+					}
+				}
+				assigned.put(account, postings);
+			}
+			if (postings.isEmpty()) {
+				continue;
+			}
+			Set<LocalDate> days = new LinkedHashSet<>();
+			for (LocalDate day : days(line)) {
+				if (day != null) {
+					days.add(day);
+				}
+			}
+			long nearest = Long.MAX_VALUE;
+			List<TLObject> candidates = new ArrayList<>();
+			for (TLObject posting : postings) {
+				if (_own.contains(posting) || Math.abs(((Number) posting.tValueByName("amount")).doubleValue()
+					- line.amount().doubleValue()) >= BalanceStatusRule.TOLERANCE) {
+					continue;
+				}
+				long distance = Assignments.distance(days, Assignments.days(posting.tContainer()));
+				if (distance > Assignments.TRANSFER_WINDOW_DAYS || distance > nearest) {
+					continue;
+				}
+				if (distance < nearest) {
+					candidates.clear();
+					nearest = distance;
+				}
+				candidates.add(posting);
+			}
+			if (candidates.size() == 1) {
+				recognized(line, candidates.get(0));
+			} else if (candidates.size() > 1) {
+				_undecided.put(line, candidates);
+				_transferTies.add(line);
 			}
 		}
 	}
@@ -929,6 +1074,7 @@ public class BookingStep {
 		// The same rule the model applies in the commit; set here so that the status is right
 		// for whoever reads the transaction before the commit.
 		BalanceStatusRule.update(transaction);
+		_booked.add(transaction);
 	}
 
 	private TLObject create(ProposedPosting proposed, ProposedTransaction proposal) {
@@ -1024,8 +1170,19 @@ public class BookingStep {
 		for (TLObject candidate : candidates) {
 			TLObject from = PostingSources.firstDocument(candidate);
 			String title = title(Fin.text(candidate, "counterparty"), Fin.text(candidate, "purpose"));
+			if (title == null && candidate.tContainer() != null) {
+				title = Fin.text(candidate.tContainer(), "description");
+			}
 			named.add("\"" + (title == null ? "" : title) + "\" of " + PostingOrder.day(candidate)
 				+ (from == null ? "" : " from " + from.tValueByName("fileName")));
+		}
+		if (_transferTies.contains(proposed)) {
+			reasons.add("Possible other half of a transfer: the line of " + day + " over "
+				+ money(proposed.amount().doubleValue()) + " on " + label(account) + " (\"" + (text == null ? "" : text)
+				+ "\") was not booked. It may be the counter posting of one of " + candidates.size()
+				+ " transactions that were assigned to this account with that amount, equally near in time ("
+				+ String.join("; ", named) + "). Decide on the page of the document: the same booking or a separate one.");
+			return duplicate;
 		}
 		reasons.add("Possible duplicate: the line of " + day + " over " + money(proposed.amount().doubleValue())
 			+ " on " + label(account) + " (\"" + (text == null ? "" : text) + "\") was not booked. It may be the same booking"

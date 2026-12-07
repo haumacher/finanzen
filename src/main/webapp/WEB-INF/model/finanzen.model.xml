@@ -90,6 +90,26 @@
 				<classifier name="SeparateBooking"/>
 			</enum>
 
+			<!--
+				Who put a counter posting into a transaction: the user naming the account (Manual), the
+				user taking over a proposal from earlier bookings (History) or of a rule (Rule), or a
+				rule at import (Automatic). A posting read from a document or entered in the form of a
+				transaction has none.
+			-->
+			<enum name="Assignment">
+				<classifier name="Manual"/>
+				<classifier name="History"/>
+				<classifier name="Rule"/>
+				<classifier name="Automatic"/>
+			</enum>
+
+			<!-- The direction of the money on the account of a statement line a booking rule asks for. -->
+			<enum name="RuleDirection">
+				<classifier name="Any"/>
+				<classifier name="Incoming"/>
+				<classifier name="Outgoing"/>
+			</enum>
+
 			<!-- ==================================================== -->
 			<!-- Account / Depot / Category                           -->
 			<!-- ==================================================== -->
@@ -139,6 +159,16 @@
 						composite="true" kind="forwards" multiple="true" ordered="true"/>
 					<reference name="holders" type="tl.accounts:Person"
 						multiple="true" ordered="true"/>
+					<!-- Computed: the holders of the account or of the nearest account above it that has some. -->
+					<reference name="effectiveHolders" type="tl.accounts:Person" multiple="true" ordered="true">
+						<annotations>
+							<storage-algorithm>
+								<query>
+									<expr><![CDATA[account -> finLedgerHolders($account)]]></expr>
+								</query>
+							</storage-algorithm>
+						</annotations>
+					</reference>
 					<property name="openedAt" type="tl.core:Date"/>
 					<property name="closedAt" type="tl.core:Date"/>
 				</attributes>
@@ -251,7 +281,7 @@
 			<class name="MissingIdentifier">
 				<annotations>
 					<id-column value="value"/>
-					<main-properties properties="kind,value,role,name,accountType,institution,institutionName,existingAccount"/>
+					<main-properties properties="kind,value,role,name,accountType,institution,institutionName,holders,existingAccount"/>
 				</annotations>
 				<attributes>
 					<reference name="kind" type="finanzen:IdentifierKind" mandatory="true"/>
@@ -261,6 +291,9 @@
 					<reference name="accountType" type="finanzen:AccountType"/>
 					<reference name="institution" type="Institution"/>
 					<property name="institutionName" type="tl.core:String"/>
+					<!-- The users whose names the document states as holders of the account. -->
+					<reference name="holders" type="tl.accounts:Person"
+						multiple="true" ordered="true"/>
 					<reference name="existingAccount" type="Account"/>
 				</attributes>
 			</class>
@@ -328,6 +361,12 @@
 					<property name="notes" type="tl.core:Text"/>
 					<reference name="attachedDocuments" type="Document"
 						multiple="true" ordered="true"/>
+					<!--
+						The booking rule whose counter posting balanced the transaction, proposed and
+						taken over or applied at import; the kind of the assignment is at the posting
+						(Posting.assignedBy).
+					-->
+					<reference name="appliedRule" type="BookingRule"/>
 				</attributes>
 			</class>
 
@@ -342,7 +381,21 @@
 				</annotations>
 				<attributes>
 					<reference name="account" type="Account" mandatory="true"/>
-					<property name="amount" type="tl.core:Double" mandatory="true"/>
+					<!--
+						Entering the amount of a posting on a money account in a form fills in its value:
+						there the two are the same number, so a counter posting needs one input. A
+						value that was entered differently is kept, and so is the value of a posting on
+						the position of a security (shares are no EUR).
+					-->
+					<property name="amount" type="tl.core:Double" mandatory="true">
+						<annotations>
+							<value-listeners>
+								<script>
+									<operation><![CDATA[posting -> newValue -> oldValue -> attribute -> if ($posting.get(`finanzen:Posting#account`).get(`finanzen:Account#instrument`) == null && ($posting.get(`finanzen:Posting#value`) == null || $posting.get(`finanzen:Posting#value`) == $oldValue), $posting.set(`finanzen:Posting#value`, $newValue))]]></operation>
+								</script>
+							</value-listeners>
+						</annotations>
+					</property>
 					<property name="value" type="tl.core:Double" mandatory="true">
 						<annotations>
 							<change-handlers>
@@ -351,6 +404,13 @@
 						</annotations>
 					</property>
 					<property name="memo" type="tl.core:String"/>
+					<!--
+						Set on a posting an assignment put into its transaction: the counter posting of the
+						command "Assign counter account", of a proposal taken over or of a rule, and the
+						statement line of another account that was merged in as the other half of a
+						transfer. "Undo assignment" works on these postings only.
+					-->
+					<reference name="assignedBy" type="finanzen:Assignment"/>
 
 					<!--
 						What the bank states about the movement, written by the import only: every column
@@ -424,6 +484,41 @@
 					<property name="line" type="tl.core:Integer"/>
 					<!-- The stable identity of the line in its format, for the idempotent import. -->
 					<property name="lineHash" type="tl.core:String"/>
+				</attributes>
+			</class>
+
+			<!-- ==================================================== -->
+			<!-- Booking rule                                         -->
+			<!-- ==================================================== -->
+
+			<!--
+				A recurring counter posting: a statement line that is not balanced yet and fulfils all
+				conditions the rule states gets the counter account of the rule - as a proposal, or at
+				import if the rule is automatic. The texts are compared in the normal form of
+				haumacher.de.finanzen.importer.BookingTexts (case, umlauts, spacing and punctuation do
+				not count). Of several rules the one with the smallest priority number decides. The
+				rules are those of haumacher.de.finanzen.assign.RuleMatching.
+			-->
+			<class name="BookingRule">
+				<annotations>
+					<id-column value="name"/>
+					<main-properties properties="priority,name,counterAccount,active,automatic"/>
+				</annotations>
+				<attributes>
+					<property name="name" type="tl.core:String" mandatory="true"/>
+					<property name="active" type="tl.core:Boolean"/>
+					<property name="priority" type="tl.core:Integer" mandatory="true"/>
+					<reference name="sourceAccount" type="Account"/>
+					<property name="counterpartyContains" type="tl.core:String"/>
+					<property name="purposeContains" type="tl.core:String"/>
+					<property name="bookingTextContains" type="tl.core:String"/>
+					<reference name="direction" type="finanzen:RuleDirection"/>
+					<property name="amountFrom" type="tl.core:Double"/>
+					<property name="amountTo" type="tl.core:Double"/>
+					<reference name="counterAccount" type="Account" mandatory="true"/>
+					<reference name="kind" type="finanzen:TransactionKind"/>
+					<property name="description" type="tl.core:String"/>
+					<property name="automatic" type="tl.core:Boolean"/>
 				</attributes>
 			</class>
 

@@ -43,6 +43,19 @@ public class LedgerFunctions extends TLScriptFunctions {
 	}
 
 	/**
+	 * The holders of an account: its own, otherwise those of the nearest account above it that has
+	 * some.
+	 *
+	 * @param account
+	 *        A <code>finanzen:Account</code>.
+	 * @return The <code>tl.accounts:Person</code>s, empty if there are none.
+	 */
+	@SideEffectFree
+	public static List<TLObject> holders(@Mandatory TLObject account) {
+		return Accounts.holders(account);
+	}
+
+	/**
 	 * The main identifier of an account: one of its identifiers valid today, an IBAN before an
 	 * account number before a depot number; never a category key.
 	 *

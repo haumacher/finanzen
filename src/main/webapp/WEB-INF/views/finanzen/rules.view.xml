@@ -1,0 +1,339 @@
+<?xml version="1.0" encoding="utf-8" ?>
+
+<!--
+	The booking rules: recurring counter postings. The list is in the order the rules are asked
+	(priority, the smallest number first); beside it the selected rule with its conditions and its
+	result, and the open lines its conditions hold for - the test view of a rule, whether it is
+	active or not and whichever rule would decide a line. A rule proposes in the inbox; set to
+	"automatic at import" it balances matching lines when they are first booked, marks them
+	(Transaction.appliedRule) and can be undone in the journal. The rules are those of
+	haumacher.de.finanzen.assign.RuleMatching and Suggestions.
+-->
+<view>
+	<channels>
+		<channel name="selectedRule"
+			type="finanzen:BookingRule"
+		/>
+		<derived-channel name="matches"
+			expr="if($selectedRule == null, [], finAssignRuleMatches($selectedRule))"
+			inputs="selectedRule"
+			observed-types="finanzen:BookingRule, finanzen:Transaction, finanzen:Posting"
+		/>
+	</channels>
+	<adaptive-detail id="main"
+		label="$entry.get(`finanzen:BookingRule#name`)"
+		selection="selectedRule"
+	>
+		<home-label>
+			<en>Rules</en>
+			<de>Regeln</de>
+		</home-label>
+		<selector
+			min-size="320"
+			size="45"
+		>
+			<panel id="list-panel">
+				<title>
+					<en>Booking rules</en>
+					<de>Buchungsregeln</de>
+				</title>
+				<commands>
+					<generic-command name="new-rule"
+						image="css:bi bi-plus-lg"
+						placement="TOOLBAR"
+					>
+						<label>
+							<en>New rule</en>
+							<de>Neue Regel</de>
+						</label>
+						<access>
+							<create type="finanzen:BookingRule"/>
+						</access>
+						<!-- A new rule is active, only proposes, and is asked after all others. -->
+						<execute-script function="new(`finanzen:BookingRule`, transient: true)..set(`finanzen:BookingRule#active`, true)..set(`finanzen:BookingRule#automatic`, false)..set(`finanzen:BookingRule#direction`, `finanzen:RuleDirection#Any`)..set(`finanzen:BookingRule#priority`, (all(`finanzen:BookingRule`).isEmpty() ? 0 : all(`finanzen:BookingRule`).map(r -> $r.get(`finanzen:BookingRule#priority`)).max()) + 10)">
+							<with-result>
+								<open-dialog
+									bind-input-to="model"
+									dialog-view="finanzen/create-rule.view.xml"
+								>
+									<bind
+										channel="selection"
+										to="selectedRule"
+									/>
+								</open-dialog>
+							</with-result>
+						</execute-script>
+					</generic-command>
+					<generic-command name="delete-rule"
+						clique="more"
+						image="css:bi bi-trash"
+						inputs="selectedRule"
+						placement="TOOLBAR"
+					>
+						<label>
+							<en>Delete</en>
+							<de>Löschen</de>
+						</label>
+						<executability>
+							<null-input-disabled/>
+						</executability>
+						<confirm expr="#('Delete the rule &quot;{0}&quot;?\nTransactions it balanced stay balanced and can still be undone; they no longer name the rule.'@en, 'Die Regel „{0}“ löschen?\nBuchungen, die sie ausgeglichen hat, bleiben ausgeglichen und lassen sich weiter zurücknehmen; sie nennen die Regel dann nicht mehr.'@de).fill($selectedRule.get(`finanzen:BookingRule#name`))"/>
+						<delete-object/>
+						<write-channel name="selectedRule"
+							clear="true"
+						/>
+					</generic-command>
+				</commands>
+				<table id="table"
+					observed-types="finanzen:BookingRule"
+					selection="selectedRule"
+					types="finanzen:BookingRule"
+				>
+					<columns>
+						<column
+							attribute="priority"
+							sort="ASC"
+							width="90"
+						/>
+						<column attribute="name"/>
+						<column
+							attribute="counterAccount"
+							hide-when-compact="true"
+						/>
+						<column
+							attribute="active"
+							hide-when-compact="true"
+							width="80"
+						/>
+						<column
+							attribute="automatic"
+							hide-when-compact="true"
+							width="110"
+						/>
+						<computed-column name="openMatches"
+							hide-when-compact="true"
+							type="tl.core:Integer"
+							width="90"
+						>
+							<label>
+								<en>Open lines</en>
+								<de>Offene Zeilen</de>
+							</label>
+							<tooltip>#('The number of unbalanced lines the conditions of the rule hold for.'@en, 'Die Zahl der nicht ausgeglichenen Zeilen, für die die Bedingungen der Regel gelten.'@de)</tooltip>
+							<value>finAssignRuleMatches($row).size()</value>
+						</computed-column>
+						<column
+							attribute="counterpartyContains"
+							visible="false"
+						/>
+						<column
+							attribute="purposeContains"
+							visible="false"
+						/>
+						<column
+							attribute="bookingTextContains"
+							visible="false"
+						/>
+						<column
+							attribute="sourceAccount"
+							visible="false"
+						/>
+						<column
+							attribute="direction"
+							visible="false"
+						/>
+						<column
+							attribute="amountFrom"
+							visible="false"
+						/>
+						<column
+							attribute="amountTo"
+							visible="false"
+						/>
+						<column
+							attribute="kind"
+							visible="false"
+						/>
+						<column
+							attribute="description"
+							visible="false"
+						/>
+					</columns>
+					<rows>all(`finanzen:BookingRule`)</rows>
+				</table>
+			</panel>
+		</selector>
+		<detail size="55">
+			<tab-bar id="detail-tabs"
+				active-tab="rule"
+			>
+				<tabs>
+					<tab id="rule"
+						route="none"
+					>
+						<label>
+							<en>Rule</en>
+							<de>Regel</de>
+						</label>
+						<panel id="detail-panel">
+							<title>
+								<en>Booking rule</en>
+								<de>Buchungsregel</de>
+							</title>
+							<form id="form"
+								input="selectedRule"
+								with-inset="true"
+							>
+								<field attribute="name"/>
+								<field attribute="priority"/>
+								<field attribute="active"/>
+								<field attribute="automatic"/>
+								<group>
+									<label>
+										<en>Conditions (all must hold)</en>
+										<de>Bedingungen (alle müssen gelten)</de>
+									</label>
+									<field attribute="counterpartyContains"/>
+									<field attribute="purposeContains"/>
+									<field attribute="bookingTextContains"/>
+									<field attribute="sourceAccount"/>
+									<field attribute="direction"/>
+									<field attribute="amountFrom"/>
+									<field attribute="amountTo"/>
+								</group>
+								<group>
+									<label>
+										<en>Result</en>
+										<de>Ergebnis</de>
+									</label>
+									<field attribute="counterAccount"/>
+									<field attribute="kind"/>
+									<field attribute="description"/>
+								</group>
+							</form>
+						</panel>
+					</tab>
+					<tab id="matches"
+						route="none"
+					>
+						<label>
+							<en>Matching open lines</en>
+							<de>Passende offene Zeilen</de>
+						</label>
+						<panel id="matches-panel">
+							<title>
+								<en>Open lines this rule matches</en>
+								<de>Offene Zeilen, auf die diese Regel passt</de>
+							</title>
+							<commands>
+								<generic-command name="apply-rule"
+									image="css:bi bi-check2-all"
+									inputs="matches"
+									placement="TOOLBAR"
+								>
+									<label>
+										<en>Apply suggestions</en>
+										<de>Vorschläge übernehmen</de>
+									</label>
+									<executability>
+										<disabled-if expr="if(finAssignSuggested($matches).isEmpty(), #('None of these lines has a proposal: the rule is inactive, or the list is empty.'@en, 'Keine dieser Zeilen hat einen Vorschlag: Die Regel ist inaktiv, oder die Liste ist leer.'@de), null)"/>
+									</executability>
+									<confirm expr="#('Take over the proposal for {0} of these {1} lines?\nEach line gets the counter account of the rule that decides it - a rule of higher priority goes first.'@en, 'Den Vorschlag für {0} dieser {1} Zeilen übernehmen?\nJede Zeile erhält das Gegenkonto der Regel, die sie entscheidet - eine Regel höherer Priorität geht vor.'@de).fill(finAssignSuggested($matches).size(), $matches.size())"/>
+									<with-transaction>
+										<commitMessage>
+											<en>Applied suggestions.</en>
+											<de>Vorschläge übernommen.</de>
+										</commitMessage>
+										<execute-script function="finAssignApplySuggestions($matches)"/>
+										<with-result as="count">
+											<notify expr="#('{0} transaction(s) balanced.'@en, '{0} Buchung(en) ausgeglichen.'@de).fill(round($count))"/>
+										</with-result>
+									</with-transaction>
+								</generic-command>
+							</commands>
+							<table id="matches-table"
+								inputs="matches"
+								observed-types="finanzen:Transaction, finanzen:Posting, finanzen:BookingRule"
+								types="finanzen:Transaction"
+							>
+								<columns>
+									<column
+										attribute="executedAt"
+										sort="DESC"
+									/>
+									<computed-column name="accounts"
+										hide-when-compact="true"
+										multiple="true"
+										type="finanzen:Account"
+									>
+										<label>
+											<en>Account</en>
+											<de>Konto</de>
+										</label>
+										<value>finLedgerAccounts($row)</value>
+									</computed-column>
+									<computed-column name="counterparty"
+										type="tl.core:String"
+									>
+										<label>
+											<en>Counterparty</en>
+											<de>Auftraggeber/Empfänger</de>
+										</label>
+										<value>finLedgerCounterparty($row) == null ? $row.get(`finanzen:Transaction#description`) : finLedgerCounterparty($row)</value>
+									</computed-column>
+									<computed-column name="purpose"
+										hide-when-compact="true"
+										type="tl.core:String"
+									>
+										<label>
+											<en>Purpose</en>
+											<de>Verwendungszweck</de>
+										</label>
+										<value>finLedgerPurpose($row)</value>
+									</computed-column>
+									<computed-column name="openAmount"
+										type="tl.core:Double"
+									>
+										<label>
+											<en>Amount</en>
+											<de>Betrag</de>
+										</label>
+										<value>finLedgerOpenAmount($row)</value>
+										<annotations>
+											<format>
+												<decimal pattern="#,##0.00"/>
+											</format>
+										</annotations>
+									</computed-column>
+									<computed-column name="suggestion"
+										hide-when-compact="true"
+										type="tl.core:String"
+									>
+										<label>
+											<en>Suggestion</en>
+											<de>Vorschlag</de>
+										</label>
+										<tooltip>#('What would be assigned now: the counter account and the rule deciding the line, which may be another rule of higher priority.'@en, 'Was jetzt zugewiesen würde: das Gegenkonto und die Regel, die die Zeile entscheidet - das kann eine andere Regel höherer Priorität sein.'@de)</tooltip>
+										<value>finAssignSuggestion($row) == null ? null : finAssignSuggestion($row).get(`finanzen:Account#name`) + ' – ' + finAssignSuggestionOrigin($row)</value>
+									</computed-column>
+								</columns>
+								<rows>$matches</rows>
+								<on-activate class="com.top_logic.layout.view.command.GenericViewCommand"
+									image="css:bi bi-box-arrow-up-right"
+								>
+									<label>
+										<en>Show transaction</en>
+										<de>Buchung anzeigen</de>
+									</label>
+									<show-view view="finanzen/transactions.view.xml">
+										<bind channel="selectedTransaction"/>
+									</show-view>
+								</on-activate>
+							</table>
+						</panel>
+					</tab>
+				</tabs>
+			</tab-bar>
+		</detail>
+	</adaptive-detail>
+</view>

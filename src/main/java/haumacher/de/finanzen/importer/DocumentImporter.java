@@ -190,7 +190,7 @@ public class DocumentImporter {
 	 * <ul>
 	 * <li>An identifier that an account has by now is skipped: nothing is created twice.</li>
 	 * <li>With an existing account chosen, that account gets the identifier.</li>
-	 * <li>Otherwise an account is created with the name, type and institution of the proposal; if no
+	 * <li>Otherwise an account is created with the name, type, institution and holders of the proposal; if no
 	 * institution is chosen but the name of one is given, the institution of that name is taken or
 	 * created.</li>
 	 * </ul>
@@ -214,6 +214,7 @@ public class DocumentImporter {
 					Object type = missing.tValueByName("accountType");
 					account.tUpdateByName("accountType", type != null ? type : Fin.classifier("AccountType", "Asset"));
 					account.tUpdateByName("institution", institution(missing));
+					account.tUpdateByName("holders", new ArrayList<>(Fin.list(missing, "holders")));
 					created.add(account);
 				}
 				BookingStep.addIdentifier(account, kind, value);

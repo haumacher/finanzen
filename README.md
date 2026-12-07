@@ -237,6 +237,13 @@ ohne Online-Dienst.
     Positionskonto) → `Failed`, beide genannt, nichts gebucht. Bei einer
     Abrechnung wird so nur die Depot-Nr. übernommen; ein unbekanntes
     Verrechnungskonto hält weiter an.
+- **Inhaber aus dem Dokument**: nennt das Dokument die Inhaber seines Kontos
+  (Felder `depotHolders`, `accountHolders`, `holders`, `customer`; Text oder
+  Liste), schlägt der Import für das anzulegende Konto des Dokuments die
+  Benutzer vor, deren Vor- und Nachname zu einem der Namen passen
+  (`HolderNames`: mehrere Namen je Text, „Nachname, Vorname“, Titel,
+  gemeinsamer Nachname; Normalform von `BookingTexts`). Kein Treffer: kein
+  Vorschlag; angelegt wird niemand.
 - **Konto aus Dokument anlegen**: Kennungen ohne Konto hält der Import
   strukturiert am Dokument fest (`Document.missingIdentifiers`: Art, Wert,
   Rolle, dazu der Vorschlag für das Konto — Typ `Asset`, Name aus dem Feld
@@ -421,9 +428,8 @@ ohne Online-Dienst.
   `description`, `kind`, `executedAt` der Buchung und vom Nutzer ergänzte
   Gegen-Postings bleiben. Jedes Dokument, das die Zeile nennt, ist eine
   Quelle des Postings und zeigt die Buchung unter „Buchungen aus dem
-  Dokument“. Ein Übertrag zwischen zwei eigenen Konten, importiert aus beiden
-  Auszügen, bleibt vorerst zwei einseitige Buchungen, jedes Posting mit
-  seinen eigenen Bank-Attributen.
+  Dokument“. Ein Übertrag zwischen zwei eigenen Konten kommt aus beiden
+  Auszügen: siehe „Zuordnen“ unten.
   Schlägt ein erneuter Import fehl, bleibt das frühere Ergebnis gebucht; der
   Grund sagt das.
 - **Ergebnis am Dokument**: `parseStatus` `Parsed` (kein `parseError`),
@@ -442,6 +448,83 @@ ohne Online-Dienst.
   bleibt, solange die Postings nicht aufgehen, und wird zu `Balanced`, sobald
   sie es tun.
 
+### Zuordnen: Gegenkonto, Vorschläge, Regeln (#21)
+
+Eine Auszugszeile kennt nur die Seite ihres Kontos und ist `Unbalanced`. Die
+Gegenseite ordnet der Nutzer zu, möglichst ohne jede Zeile einzeln zu öffnen
+(`haumacher.de.finanzen.assign`: `Assignments` schreibt, `Suggestions` und
+`RuleMatching` lesen, `AssignFunctions` sind die TL-Script-Funktionen
+`finAssign…` der Views). Alles arbeitet auf den Attributen der Postings,
+nie auf einem Format: CSV-Export, PDF-Auszug und PayPal verhalten sich gleich.
+
+- **Offene Zeile**: eine Buchung mit Postings, deren Werte nicht 0 ergeben.
+  Was sie sagt, steht an ihrem Zeilen-Posting (dem ersten Posting, das ein
+  Dokument nennt, sonst dem ersten); ihr Betrag ist der offene Betrag.
+- **Gegenkonto zuweisen** (Eingang: Mehrfachauswahl + Befehl, oder je Zeile
+  direkt in der Spalte „Gegenkonto“): jede gewählte Buchung erhält *ein*
+  Posting auf dem Konto mit `value` = −Σ ihrer Posting-Werte und `amount` =
+  `value`. Ein Befehl ist eine Transaktion, alles oder nichts; abgelehnt wird
+  mit Grund, wenn das Konto an ein Wertpapier gebunden ist (Stückzahlen
+  lassen sich nicht ableiten), eine Buchung schon ausgeglichen ist oder ihre
+  Zeile auf eben diesem Konto liegt. Optional: Buchungsart, Memo, „Als Regel
+  merken“. Ein fehlendes Konto legt „Neues Konto…“ im Dialog an. Eine Zeile
+  für mehrere Konten (Split) bleibt Sache des Buchungsformulars; dort füllt
+  der Betrag eines Postings auf einem Geldkonto den Wert vor.
+- **Vorschlag** je offener Zeile, in dieser Reihenfolge:
+  1. **Regel** (`BookingRule`): die aktiven Regeln nach `priority` (kleinste
+     Zahl zuerst, dann Name); die erste, deren Bedingungen alle gelten und
+     deren Gegenkonto verwendbar ist (kein Wertpapierkonto, nicht das Konto
+     der Zeile). Bedingungen: Konto der Zeile, „enthält“ für
+     Auftraggeber/Empfänger, Verwendungszweck und Buchungstext (in der
+     Normalform von `BookingTexts`: Groß-/Kleinschreibung, Umlaute,
+     Leerzeichen und Satzzeichen zählen nicht), Richtung (Eingang/Ausgang),
+     Betrag von/bis (ohne Vorzeichen, inklusive). Eine Regel ohne jede
+     Bedingung passt auf nichts.
+  2. **Wie bisher**: die früheren Zeilen desselben Kontos und derselben
+     Richtung, die mit genau einem Gegen-Posting ausgeglichen wurden. Erste
+     Gruppe mit Fällen entscheidet: gleicher Auftraggeber/Empfänger *und*
+     gleicher Verwendungszweck (ein Fall genügt); gleicher
+     Auftraggeber/Empfänger (mindestens 2 Fälle); ohne Auftraggeber:
+     übereinstimmender Verwendungszweck (mindestens 2); ohne beides: gleicher
+     Buchungstext (mindestens 2). Vorgeschlagen wird das häufigste Gegenkonto;
+     bei Gleichstand zweier Konten: kein Vorschlag.
+
+  „Vorschläge übernehmen“ wendet sie auf die gewählten Zeilen an, ohne Auswahl
+  nach Rückfrage mit der Anzahl auf alle.
+- **Automatische Regeln**: eine Regel mit `automatic` gleicht passende Zeilen
+  beim Import aus — im Buchungsschritt nach dem Buchen und Wiedererkennen und
+  vor den Abgleichen, nur für Buchungen, die dieser Lauf neu angelegt hat und
+  die ein einziges Posting haben. Es entscheidet dieselbe Regel wie beim
+  Vorschlag: ist die erste passende Regel nicht automatisch, bleibt die Zeile
+  offen. `importNote` nennt, wie viele Zeilen welche Regel ausgeglichen hat.
+  Eine Regel greift **nur beim ersten Buchen** einer Zeile: ein erneuter
+  Import erkennt die Zeile wieder und lässt sie, wie sie ist — auch nach
+  einem Zurücknehmen.
+- **Nichts geschieht unsichtbar**: das Posting, das eine Zuordnung in die
+  Buchung gebracht hat, trägt `Posting.assignedBy` (`Manual`: Befehl oder
+  Spalte; `History`, `Rule`: übernommener Vorschlag; `Automatic`: Regel beim
+  Import), die Buchung nennt die Regel in `Transaction.appliedRule`. Das
+  Journal zeigt beides und filtert „Automatisch zugeordnet“ und „Zugeordnet“.
+- **Zuordnung zurücknehmen** (Journal) wirkt nur auf markierte Postings: ein
+  markiertes Posting ohne Quelle wird entfernt; ein markiertes Posting, das
+  ein Dokument nennt (die andere Hälfte einer Umbuchung), wird nie entfernt,
+  sondern wieder eine eigene einseitige Buchung. Postings aus Dokumenten und
+  von Hand erfasste bleiben. Beschreibung und Art, die eine Regel gesetzt
+  hat, bleiben stehen.
+- **Umbuchung zwischen eigenen Konten** — zwei Hälften, je eine im Auszug
+  jedes Kontos; Fenster ±3 Tage (`Assignments.TRANSFER_WINDOW_DAYS`,
+  verglichen werden alle Tage beider Seiten: `executedAt`, Buchungstag,
+  Valuta), Betrag gleich, Texte zählen nicht (die Seiten beschreiben
+  einander):
+
+  | Reihenfolge | Was geschieht |
+  |---|---|
+  | Zeile auf A zugeordnet → Auszug von B kommt später | Der Import von B erkennt in der Zeile das von der Zuordnung angelegte Posting auf B (markiert, noch ohne Quelle): es erhält Quelle und Bank-Attribute, nichts wird gebucht. Mehrere Kandidaten: der zeitlich nächste; gleich nahe: mögliche Dublette, der Nutzer entscheidet. |
+  | Beide Hälften schon importiert → Zeile auf A wird B zugeordnet | Gibt es auf B eine einseitige Buchung mit dem Gegenbetrag im Fenster, wird kein Gegen-Posting angelegt: ihr Posting wandert in die Buchung von A (deren Beschreibung bleibt), die geleerte Buchung wird gelöscht. Mehrere Kandidaten: die zeitlich nächste, dann die erste im Kontoblatt. Der Dialog listet die Gegenstücke vorab und kann das Zusammenführen abschalten; die Spalte, „Vorschläge übernehmen“ und automatische Regeln führen ebenso zusammen. |
+
+  In beiden Fällen stimmen die Salden von B, weil die Zeile von B genau
+  einmal in den Büchern steht.
+
 ## Datenmodell
 
 Definiert als TopLogic dynamisches Modell in
@@ -458,7 +541,9 @@ Account                       hierarchisch (parent → Account)
                                vor Depot-Nr., nie ein Kategorie-Schlüssel)
   identifiers  AccountIdentifier[] (AccountNumber | IBAN | DepotNumber | Category, mit Gültigkeitszeitraum;
                                Category = Schlüssel einer Kategorie der Parser-Skripte, z. B. "fee")
-  holders      tl.accounts:Person[]
+  holders      tl.accounts:Person[]   Inhaber (Benutzer); mehrere = gemeinsames Konto
+  effectiveHolders             berechnet: die eigenen Inhaber, sonst die des nächsten Kontos darüber, das
+                               welche hat
   openedAt, closedAt
 
 Institution                   Stammdatum der Konten (nicht Teil der Kontenhierarchie)
@@ -488,6 +573,7 @@ MissingIdentifier             Kennung ohne Konto, mit dem Vorschlag für das anz
   kind, value                 wie der Import sie sucht (IBAN | DepotNumber, normalisiert)
   role         enum            DocumentAccount | OtherAccount
   name, accountType, institution, institutionName          Vorschlag, vom Nutzer korrigierbar
+  holders      Person[]       Vorschlag: die Benutzer, deren Namen das Dokument als Inhaber nennt
   existingAccount Account?    stattdessen: dieses Konto erhält die Kennung
 
 PossibleDuplicate             Zeile, die der Import weder gebucht noch zusammengeführt hat
@@ -505,12 +591,16 @@ Transaction                   eine Buchung mit ≥2 Postings (einseitig, solange
   postings      Posting[]      composite, Σ value muss 0 sein
   attachedDocuments Document[]
   notes         text?
+  appliedRule   BookingRule?   die Regel, deren Gegenbuchung die Buchung ausgeglichen hat
 
 Posting                       Eintrag auf einem Konto
   account                     Konto-Ref
   amount    Double            in der Commodity des Kontos (EUR oder Stück)
   value     Double            Bewertung in EUR (für Balance-Check)
   memo      String?           freier Text des Nutzers
+  assignedBy enum?            Manual | History | Rule | Automatic: gesetzt an einem Posting, das eine
+                              Zuordnung in die Buchung gebracht hat (nur diese nimmt „Zuordnung
+                              zurücknehmen“ zurück)
                               -- was die Bank zu der Bewegung sagt; schreibt nur der Import, alles optional --
   bookingDate, valueDate      Buchungstag und Valuta der Bank auf diesem Konto
   counterparty, counterpartyAccount, counterpartyBic, counterpartyEmail
@@ -533,6 +623,16 @@ PostingSource                 ein Dokument, das die Bewegung eines Postings nenn
                               eines Tages; nur innerhalb eines Dokuments vergleichbar)
   lineHash  String?           Zeilenschlüssel in diesem Format für den idempotenten Import (CSV: Hash;
                               PayPal: "PayPal:" + Transaktionscode); leer bei Dokumenten als Ganzes
+
+BookingRule                   wiederkehrende Gegenbuchung: Vorschlag oder automatisch beim Import
+  name, active, priority      Reihenfolge: kleinste Zahl zuerst
+  sourceAccount Account?      Bedingung: Konto der Zeile
+  counterpartyContains, purposeContains, bookingTextContains   Bedingungen in Normalform
+  direction    enum?           Any | Incoming | Outgoing
+  amountFrom, amountTo        Bedingung: Betrag ohne Vorzeichen
+  counterAccount Account      Ergebnis: Gegenkonto
+  kind?, description?         Ergebnis: Art und Beschreibung der Buchung, nur wenn gesetzt
+  automatic                   beim ersten Buchen einer Zeile anwenden
 
 Snapshot                      Stichtagsbestand zur Validierung
   account, snapshotDate, totalValue
@@ -614,6 +714,8 @@ Drei Designentscheidungen, die das Verhalten prägen:
 | Bilanz-Plausibilität / Snapshot-Abgleich | im Buchungsschritt: Σ `value` = 0 je vorgeschlagener Buchung, Abgleich von Depot-, Positions- und Kontosaldo-Snapshots gegen die Postings bis zum Stichtag; `balanceStatus` berechnet das Modell |
 | Parser als TL-Script über Baustein-Funktionen | ING-Wertpapierabrechnung (Kauf) als Skript `WEB-INF/parsers/ING/Wertpapierabrechnung.tlscript`, beide Layout-Varianten; Ergebnisstruktur und Parse-API vorhanden |
 | Import-Pipeline (#4) | Upload mit Inhalts-Hash und Duplikat-Schutz, Erkennung des Dokumenttyps, generischer Buchungsschritt (`haumacher.de.finanzen.importer`), Gründe im Eingang, erneuter Import; eine Buchung aus mehreren Quellen wird einmal gebucht (#18); Konto des Dokuments, Upload in der Kontosicht, Konto aus Dokument anlegen (#16, #13); siehe „Import-Pipeline“ |
+| Zuordnen (#21) | Gegenkonto für viele Zeilen in einem Befehl oder direkt in der Zeile, Vorschläge aus Regeln und aus früheren Buchungen, Regeln-Seite, automatische Regeln beim Import mit Markierung, Filter und Zurücknehmen, Umbuchungen zwischen eigenen Konten in beiden Reihenfolgen; siehe „Zuordnen“ |
+| Inhaber (#22, erster Schritt) | Konten gehören einem oder mehreren Benutzern, Unterkonten erben; Spalte und Filter „Meine Konten“ auf Konten und Depots; Vorschlag der Inhaber beim Anlegen eines Kontos aus einem Dokument. Keine Anteile, keine Sichtbarkeit je Inhaber |
 | Buchungs-Store + Aggregation | Parser-Ergebnis → Buchungen/Snapshots steht; Bestand und Buchwert je Depotposition berechnet die Depots-Seite (`finLedger…`); Salden als Modell-Attribut und Summen übergeordneter Konten offen (#8) |
 | UI (React-Views) | Eingang, Konten (Baum mit Institut und Kennung + Kontoblatt), Depots (Positionen je Depot mit Stückzahl, Buchwert und Abgleich gegen den neuesten Snapshot), Buchungen (mit Postings und Summe), Dokumente, Wertpapiere, Institute, Bestandsabgleich; mobil nutzbar (`adaptive-detail`). Upload in der Kontosicht (Reiter „Dokumente“ auf Konten und Depots) und auf der Dokumente-Seite, dort auch „Importieren / neu parsen“, „Konto zuweisen“, „Konto aus Dokument anlegen“ und der Reiter „Mögliche Dubletten“; Eingang und Journal zeigen Konto, Auftraggeber/Empfänger und Betrag je Buchung; Snapshots entstehen nur aus Dokumenten (kein Anlegen von Hand) |
 
@@ -675,7 +777,7 @@ finanzen/
 - [ ] Aggregator: Konto-/Depotsaldo zum Stichtag aus Postings berechnen
 - [x] Snapshot-Validierung: `Σ Postings ≟ Snapshot`-Pipeline
 - [x] Inbox für unparsed/inkonsistente Dokumente
-- [ ] Kategorisierungs-Workflow für CSV-Importe (Unbalanced → Balanced)
+- [x] Kategorisierungs-Workflow für Auszugszeilen (Unbalanced → Balanced): Gegenkonto in Menge zuweisen, Vorschläge, Regeln (#21)
 
 ### Phase 4 — UI + Tooling
 - [x] Document-Upload + Erkennungs-Pipeline

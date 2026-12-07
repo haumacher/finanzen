@@ -5,8 +5,18 @@
 	show up here - the documents not parsed yet, parsed with an error or with inconsistent content,
 	and the transactions that are not balanced, each with its account, the other side and its open
 	amount. Activating a row leads to the object on its page.
+
+	Categorizing is done here (haumacher.de.finanzen.assign): several lines are selected and get
+	their counter account in one command (assign-counter-account.view.xml); a single line gets it
+	directly in the column "Counter account", which writes at once; the column "Suggestion" names
+	the counter account a booking rule or the earlier bookings of the same counterparty propose,
+	and "Apply suggestions" takes the proposals over for the selected lines, or for all.
 -->
 <view>
+	<channels>
+		<!-- The selected unbalanced transactions: one transaction, a set of them, or nothing. -->
+		<channel name="selectedTransactions"/>
+	</channels>
 	<split-panel id="main"
 		orientation="vertical"
 	>
@@ -64,8 +74,75 @@
 						<en>Transactions to check</en>
 						<de>Zu prüfende Buchungen</de>
 					</title>
+					<commands>
+						<generic-command name="assign-counter-account"
+							image="css:bi bi-arrow-left-right"
+							inputs="selectedTransactions"
+							placement="TOOLBAR"
+						>
+							<label>
+								<en>Assign counter account…</en>
+								<de>Gegenkonto zuweisen…</de>
+							</label>
+							<executability>
+								<disabled-if expr="if($selectedTransactions == null, #('Select the lines that get the same counter account.'@en, 'Wählen Sie die Zeilen aus, die dasselbe Gegenkonto erhalten.'@de), null)"/>
+							</executability>
+							<access>
+								<create type="finanzen:Transaction"/>
+							</access>
+							<open-dialog
+								bind-input-to="model"
+								dialog-view="finanzen/assign-counter-account.view.xml"
+							>
+								<bind
+									channel="selection"
+									to="selectedTransactions"
+								/>
+							</open-dialog>
+						</generic-command>
+						<generic-command name="apply-suggestions"
+							image="css:bi bi-check2-all"
+							inputs="selectedTransactions"
+							observed-types="finanzen:Transaction, finanzen:Posting, finanzen:BookingRule"
+							placement="TOOLBAR"
+						>
+							<label>
+								<en>Apply suggestions</en>
+								<de>Vorschläge übernehmen</de>
+							</label>
+							<access>
+								<create type="finanzen:Transaction"/>
+							</access>
+							<if test="finAssignSuggested($selectedTransactions).isEmpty()">
+								<then>
+									<notify
+										expr="if($selectedTransactions == null, #('No open line has a suggestion.'@en, 'Keine offene Zeile hat einen Vorschlag.'@de), #('None of the selected lines has a suggestion.'@en, 'Keine der ausgewählten Zeilen hat einen Vorschlag.'@de))"
+										kind="warning"
+										stop="true"
+									/>
+								</then>
+							</if>
+							<confirm expr="if($selectedTransactions == null, #('Nothing is selected: take over the suggestions of all {0} open lines that have one?'@en, 'Es ist nichts ausgewählt: die Vorschläge aller {0} offenen Zeilen übernehmen, die einen haben?'@de), #('Take over the suggestions of {0} of the selected lines?'@en, 'Die Vorschläge von {0} der ausgewählten Zeilen übernehmen?'@de)).fill(finAssignSuggested($selectedTransactions).size())"/>
+							<with-transaction>
+								<commitMessage>
+									<en>Applied suggestions.</en>
+									<de>Vorschläge übernommen.</de>
+								</commitMessage>
+								<execute-script function="finAssignApplySuggestions($selectedTransactions)"/>
+								<with-result as="count">
+									<notify expr="#('{0} transaction(s) balanced. They name the rule or are marked &quot;as before&quot;; &quot;Undo assignment&quot; in the journal takes it back.'@en, '{0} Buchung(en) ausgeglichen. Sie nennen die Regel oder sind mit „wie bisher“ markiert; „Zuordnung zurücknehmen“ im Journal nimmt es zurück.'@de).fill(round($count))"/>
+									<write-channel name="selectedTransactions"
+										clear="true"
+									/>
+								</with-result>
+							</with-transaction>
+						</generic-command>
+					</commands>
 					<table id="transactions-table"
-						observed-types="finanzen:Transaction, finanzen:Posting"
+						edit-in-place="true"
+						observed-types="finanzen:Transaction, finanzen:Posting, finanzen:BookingRule"
+						selection="selectedTransactions"
+						selection-mode="multi"
 						types="finanzen:Transaction"
 					>
 						<!--
@@ -124,6 +201,34 @@
 										<decimal pattern="#,##0.00"/>
 									</format>
 								</annotations>
+							</computed-column>
+							<!--
+								Setting the account balances the line at once (a transaction of its own); the
+								row then leaves the table. The same as the command for one line.
+							-->
+							<computed-column name="counterAccount"
+								hide-when-compact="true"
+								type="finanzen:Account"
+							>
+								<label>
+									<en>Counter account</en>
+									<de>Gegenkonto</de>
+								</label>
+								<tooltip>#('Choose the counter account of this line: it is balanced at once with one counter posting. If the account already has the other half of a transfer (opposite amount within three days), the two transactions are merged.'@en, 'Wählen Sie das Gegenkonto dieser Zeile: Sie wird sofort mit einer Gegenbuchung ausgeglichen. Hat das Konto bereits die andere Hälfte einer Umbuchung (Gegenbetrag innerhalb von drei Tagen), werden die beiden Buchungen zusammengeführt.'@de)</tooltip>
+								<value>null</value>
+								<update>if($value != null, finAssignCounterAccount($row, $value, null, null, true))</update>
+								<options>all(`finanzen:Account`).filter(a -> $a.get(`finanzen:Account#instrument`) == null &amp;&amp; !finLedgerAccounts($row).containsElement($a)).sort(comparator(a -> $a.get(`finanzen:Account#name`)))</options>
+							</computed-column>
+							<computed-column name="suggestion"
+								hide-when-compact="true"
+								type="tl.core:String"
+							>
+								<label>
+									<en>Suggestion</en>
+									<de>Vorschlag</de>
+								</label>
+								<tooltip>#('The proposed counter account and where the proposal comes from: a booking rule by its name, or &quot;as before&quot; - the account used most often for earlier lines of the same counterparty on this account. &quot;Apply suggestions&quot; takes it over.'@en, 'Das vorgeschlagene Gegenkonto und woher der Vorschlag kommt: eine Buchungsregel mit ihrem Namen, oder „wie bisher“ - das Konto, das für frühere Zeilen desselben Auftraggebers/Empfängers auf diesem Konto am häufigsten verwendet wurde. „Vorschläge übernehmen“ übernimmt ihn.'@de)</tooltip>
+								<value>finAssignSuggestion($row) == null ? null : finAssignSuggestion($row).get(`finanzen:Account#name`) + ' – ' + finAssignSuggestionOrigin($row)</value>
 							</computed-column>
 							<column
 								attribute="description"

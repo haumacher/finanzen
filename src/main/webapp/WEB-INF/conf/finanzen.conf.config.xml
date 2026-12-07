@@ -78,6 +78,9 @@
 					<rule id="finanzen.SecRootForSnapshot" meta-element="finanzen:Snapshot">
 						<singleton module="SecurityStructure"/>
 					</rule>
+					<rule id="finanzen.SecRootForBookingRule" meta-element="finanzen:BookingRule">
+						<singleton module="SecurityStructure"/>
+					</rule>
 				</security-parents>
 			</instance>
 		</config>

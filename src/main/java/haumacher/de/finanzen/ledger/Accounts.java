@@ -8,6 +8,7 @@ import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.time.format.FormatStyle;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Date;
 import java.util.HashSet;
 import java.util.List;
@@ -76,6 +77,24 @@ public final class Accounts {
 			}
 		}
 		return null;
+	}
+
+	/**
+	 * The holders of an account: its own, otherwise those of the nearest account above it that has
+	 * some.
+	 *
+	 * @return The <code>tl.accounts:Person</code>s, empty if neither the account nor an account above
+	 *         it has holders.
+	 */
+	public static List<TLObject> holders(TLObject account) {
+		Set<TLObject> seen = new HashSet<>();
+		for (TLObject current = account; current != null && seen.add(current); current = parent(current)) {
+			Collection<? extends TLObject> holders = Fin.list(current, "holders");
+			if (!holders.isEmpty()) {
+				return new ArrayList<>(holders);
+			}
+		}
+		return List.of();
 	}
 
 	/**

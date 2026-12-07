@@ -6,7 +6,8 @@
 	reference snapshot - the newest of the snapshots of the whole depot and of the position itself.
 	Everything is computed from the postings and the snapshots by the functions finLedger...
 	(haumacher.de.finanzen.ledger.LedgerFunctions, the rules at Positions); nothing is stored.
-	Quantities are shares with up to five decimals, values EUR with two. The tab "Documents" lists
+	The list names the holders of a depot (its own or those of the nearest account above it); the
+	filter "My depots" keeps the depots of the user. Quantities are shares with up to five decimals, values EUR with two. The tab "Documents" lists
 	the documents of the depot and uploads into it (account-documents.view.xml).
 -->
 <view>
@@ -61,9 +62,22 @@
 				<table id="table"
 					activation-button="false"
 					observed-types="finanzen:Account, finanzen:Institution"
+					personalization-key="finanzen-depots"
 					selection="selectedDepot"
 					types="finanzen:Account"
 				>
+					<presets>
+						<preset name="mine">
+							<label>
+								<en>My depots</en>
+								<de>Meine Depots</de>
+							</label>
+							<criterion
+								column="effectiveHolders"
+								expr="currentUser()"
+							/>
+						</preset>
+					</presets>
 					<columns>
 						<column
 							attribute="name"
@@ -72,6 +86,10 @@
 						<column
 							attribute="effectiveInstitution"
 							width="110"
+						/>
+						<column
+							attribute="effectiveHolders"
+							hide-when-compact="true"
 						/>
 						<computed-column name="depotNumber"
 							hide-when-compact="true"

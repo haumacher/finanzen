@@ -142,15 +142,54 @@ doppelt gebuchte oder verschluckte Zeile zeigt sich als Differenz.
 
 Eine Zeile einer Umsatzanzeige wird nur auf Ihrem Konto gebucht und ist *Unausgeglichen*; bei
 einer PayPal-Zeile mit Entgelt steht das Entgelt schon als eigenes Posting dabei, offen ist der
-Bruttobetrag. Öffnen
-Sie sie unter *Buchungen*, ergänzen Sie ein Posting auf der Gegenseite (ein Aufwands- oder
-Einkommenskonto, bei einem Übertrag ein anderes eigenes Konto) mit dem entgegengesetzten Wert und
-speichern Sie. Sobald die Werte sich zu null summieren, ist die Buchung *Ausgeglichen* und
-verschwindet aus dem Eingang.
+Bruttobetrag. Die andere Seite ist das **Gegenkonto**: eine Aufwands- oder Einkommenskategorie,
+Bargeld oder ein anderes eigenes Konto. Sie weisen es im *Eingang* zu, ohne jede Zeile zu öffnen:
+
+- **Viele Zeilen auf einmal.** Haken Sie die Zeilen an, die auf dasselbe Konto gehören, und wählen
+  Sie *Gegenkonto zuweisen…*. Jede Zeile erhält eine Gegenbuchung, die sie ausgleicht; entweder
+  werden alle zugewiesen oder keine. Buchungsart und Memo können Sie mitgeben. *Neues Konto…* im
+  Dialog legt ein fehlendes Konto an.
+- **Eine Zeile.** Wählen Sie das Konto direkt in der Spalte *Gegenkonto* der Zeile. Sie ist sofort
+  ausgeglichen.
+- **Vorschläge.** Die Spalte *Vorschlag* nennt das Konto, das die Anwendung vorschlägt, und warum:
+  eine Regel mit ihrem Namen, oder *wie bisher* - das Konto, das Sie für frühere Zeilen desselben
+  Auftraggebers/Empfängers auf diesem Konto am häufigsten verwendet haben. *Vorschläge übernehmen*
+  übernimmt sie für die angehakten Zeilen, oder für alle, wenn keine angehakt ist (mit Rückfrage,
+  die die Anzahl nennt).
+
+Eine ausgeglichene Zeile verschwindet aus dem Eingang. Eine Zeile, die auf mehrere Konten gehört,
+teilen Sie unter *Buchungen* auf: Ergänzen Sie dort je Konto ein Posting. Bei einem Geldkonto
+geben Sie nur den Betrag ein, der Wert folgt.
 
 Die Beschreibung ist ein Titel, den Sie frei ändern können: Der Import belegt sie einmal aus
 Auftraggeber/Empfänger und Verwendungszweck vor und überschreibt sie nie. Die Angaben der Bank
 stehen am Posting Ihres Kontos und lassen sich nicht bearbeiten.
+
+### Regeln für wiederkehrende Zeilen
+
+Geld vom Automaten, die Miete, ein Geschenk von derselben Person: Setzen Sie beim Zuweisen den
+Haken *Als Regel merken*, und die Anwendung legt aus der Zeile eine Regel an - ihr
+Auftraggeber/Empfänger als Bedingung, das Konto als Gegenkonto. Die Seite *Regeln* listet die
+Regeln. Eine Regel kann einen Text im Auftraggeber/Empfänger, im Verwendungszweck oder im
+Buchungstext verlangen (Groß-/Kleinschreibung, Umlaute und Satzzeichen zählen nicht), Eingänge
+oder Ausgänge, einen Betragsbereich und das Konto der Zeile; alle genannten Bedingungen müssen
+gelten. Passen mehrere Regeln, entscheidet die mit der kleinsten Prioritätszahl. Der Reiter
+*Passende offene Zeilen* zeigt, auf welche offenen Zeilen eine Regel passt.
+
+Eine Regel schlägt nur vor. Mit *Automatisch beim Import* gleicht sie passende Zeilen aus, sobald
+sie importiert werden. Nichts wird unsichtbar zugeordnet: Die Buchung nennt die Regel, die Filter
+*Automatisch zugeordnet* und *Zugeordnet* unter *Buchungen* listen solche Buchungen, und
+*Zuordnung zurücknehmen* entfernt dort die Gegenbuchung wieder - die Zeile steht dann wieder im
+Eingang. Eine Regel greift nur, wenn eine Zeile zum ersten Mal gebucht wird; eine Zeile, deren
+Zuordnung Sie zurückgenommen haben, bleibt also offen.
+
+### Umbuchungen zwischen eigenen Konten
+
+Eine Umbuchung steht in den Auszügen beider Konten. Weisen Sie der Zeile das andere Konto als
+Gegenkonto zu: Ist dessen Auszug schon importiert, findet die Anwendung die andere Hälfte (den
+Gegenbetrag innerhalb von drei Tagen), nennt sie im Dialog und macht aus beiden eine Buchung.
+Kommt der Auszug des anderen Kontos später, erkennt der Import die Zeile wieder und bucht nichts
+hinzu. In beiden Fällen ist die Umbuchung eine Buchung, und beide Salden stimmen.
 
 ## Konten
 
@@ -163,6 +202,13 @@ Ein Konto kann sein **Institut** nennen (die Bank oder den Broker, gepflegt unte
 Kontenbaum und jede Liste von Konten zeigen es dann zusammen mit dem Ende der IBAN oder Nummer, so
 dass sich Konten mit ähnlichen Namen unterscheiden lassen. Die Positionen eines Depots zeigen das
 Institut ihres Depots ohne eigenen Eintrag.
+
+Ein Konto hat **Inhaber**: die Benutzer, denen es gehört, bei einem Gemeinschaftskonto mehrere
+(*Stammdaten*). Unterkonten brauchen keinen eigenen Eintrag, sie zeigen die Inhaber des Kontos
+darüber. Kontenbaum und Depotliste zeigen die Inhaber; der Filter *Meine Konten* (*Meine Depots*)
+behält Ihre eigenen, der Filter der Spalte *Inhaber* die einer anderen Person. Wird ein Konto aus
+einem Dokument angelegt, das seine Inhaber nennt, werden die Benutzer dieser Namen vorgeschlagen.
+Alle sehen weiterhin alle Konten.
 
 ## Albert oder einen externen Agenten fragen
 

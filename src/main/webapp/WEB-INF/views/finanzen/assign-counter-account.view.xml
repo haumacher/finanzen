@@ -1,0 +1,221 @@
+<?xml version="1.0" encoding="utf-8" ?>
+
+<!--
+	The dialog assigning a counter account to the unbalanced transactions in "model" (one transaction
+	or the set a table selected): every transaction gets one counter posting on the chosen account
+	that balances it, in one transaction - all or nothing
+	(haumacher.de.finanzen.assign.Assignments). Where the chosen account already has the other half
+	of a transfer (a one-sided transaction with the opposite amount within three days), the two
+	transactions are merged instead; the dialog lists these other halves before anything happens, and
+	the merge can be switched off. "Remember as rule" creates a booking rule from the first line (its
+	counterparty as condition) that proposes the account for the next lines. "New account" creates a
+	missing counter account without leaving the dialog: the account picker itself can only take a
+	typed name, not the type and parent an account needs. "selection" is the selection of the opening
+	table; it is cleared, because the transactions leave the inbox.
+-->
+<view>
+	<channels>
+		<channel name="model"/>
+		<channel name="selection"/>
+		<channel name="chosen"
+			type="finanzen:Account"
+		/>
+		<channel name="kind"/>
+		<channel name="memo"/>
+		<channel name="remember"
+			init="false"
+		/>
+		<channel name="merge"
+			init="true"
+		/>
+		<derived-channel name="partners"
+			expr="if($merge == false, [], finAssignPartners($model, $chosen))"
+			inputs="model, chosen, merge"
+			observed-types="finanzen:Transaction, finanzen:Posting"
+		/>
+	</channels>
+	<window width="640px">
+		<title>
+			<en>Assign counter account</en>
+			<de>Gegenkonto zuweisen</de>
+		</title>
+		<fields
+			max-columns="1"
+			with-inset="true"
+		>
+			<value-input
+				options="all(`finanzen:Account`).filter(a -> $a.get(`finanzen:Account#instrument`) == null)"
+				type="finanzen:Account"
+				value="chosen"
+			>
+				<label>
+					<en>Counter account</en>
+					<de>Gegenkonto</de>
+				</label>
+			</value-input>
+			<value-input
+				type="finanzen:TransactionKind"
+				value="kind"
+			>
+				<label>
+					<en>Kind (optional)</en>
+					<de>Buchungsart (optional)</de>
+				</label>
+			</value-input>
+			<value-input
+				type="tl.core:String"
+				value="memo"
+			>
+				<label>
+					<en>Memo of the counter postings (optional)</en>
+					<de>Memo der Gegenbuchungen (optional)</de>
+				</label>
+			</value-input>
+			<value-input
+				type="tl.core:Boolean"
+				value="remember"
+			>
+				<label>
+					<en>Remember as rule</en>
+					<de>Als Regel merken</de>
+				</label>
+			</value-input>
+			<value-input
+				type="tl.core:Boolean"
+				value="merge"
+			>
+				<label>
+					<en>Merge with the other half of a transfer</en>
+					<de>Mit dem Gegenstück einer Umbuchung zusammenführen</de>
+				</label>
+			</value-input>
+		</fields>
+		<panel id="partners-panel">
+			<title>
+				<en>Other halves that will be merged</en>
+				<de>Gegenstücke, die zusammengeführt werden</de>
+			</title>
+			<table id="partners-table"
+				inputs="partners"
+				types="finanzen:Transaction"
+			>
+				<columns>
+					<column attribute="executedAt"/>
+					<computed-column name="accounts"
+						multiple="true"
+						type="finanzen:Account"
+					>
+						<label>
+							<en>Account</en>
+							<de>Konto</de>
+						</label>
+						<value>finLedgerAccounts($row)</value>
+					</computed-column>
+					<computed-column name="counterparty"
+						type="tl.core:String"
+					>
+						<label>
+							<en>Counterparty</en>
+							<de>Auftraggeber/Empfänger</de>
+						</label>
+						<value>finLedgerCounterparty($row) == null ? $row.get(`finanzen:Transaction#description`) : finLedgerCounterparty($row)</value>
+					</computed-column>
+					<computed-column name="openAmount"
+						type="tl.core:Double"
+					>
+						<label>
+							<en>Amount</en>
+							<de>Betrag</de>
+						</label>
+						<value>finLedgerOpenAmount($row)</value>
+						<annotations>
+							<format>
+								<decimal pattern="#,##0.00"/>
+							</format>
+						</annotations>
+					</computed-column>
+				</columns>
+				<rows>$partners</rows>
+			</table>
+		</panel>
+		<actions>
+			<button>
+				<action class="com.top_logic.layout.view.command.GenericViewCommand"
+					image="css:bi bi-check-lg"
+					inputs="chosen, model, kind, memo, remember, merge"
+				>
+					<label>
+						<en>Assign</en>
+						<de>Zuweisen</de>
+					</label>
+					<executability>
+						<null-input-disabled inputs="chosen"/>
+					</executability>
+					<access>
+						<create type="finanzen:Transaction"/>
+					</access>
+					<if test="finAssignRefusal($model, $chosen, $merge != false) != null">
+						<then>
+							<notify
+								display="dialog"
+								expr="finAssignRefusal($model, $chosen, $merge != false)"
+								kind="warning"
+								stop="true"
+							/>
+						</then>
+					</if>
+					<with-transaction>
+						<commitMessage>
+							<en>Assigned counter account.</en>
+							<de>Gegenkonto zugewiesen.</de>
+						</commitMessage>
+						<execute-script function="{ rule = if($remember == true, finAssignRemember($model, $chosen, $kind), null); count = finAssignCounterAccount($model, $chosen, $kind, $memo, $merge != false); {'count': $count, 'rule': $rule}; }"/>
+						<with-result as="done">
+							<notify expr="#('{0} transaction(s) balanced on {1}.{2}'@en, '{0} Buchung(en) auf {1} ausgeglichen.{2}'@de).fill(round($done['count']), $chosen.get(`finanzen:Account#name`), $done['rule'] == null ? '' : #('\nRule &quot;{0}&quot; remembered: see the page Rules.'@en, '\nRegel „{0}“ gemerkt: siehe Seite Regeln.'@de).fill($done['rule'].get(`finanzen:BookingRule#name`)))"/>
+							<write-channel name="selection"
+								clear="true"
+							/>
+							<close-dialog/>
+						</with-result>
+					</with-transaction>
+				</action>
+			</button>
+			<button>
+				<action class="com.top_logic.layout.view.command.GenericViewCommand"
+					image="css:bi bi-plus-lg"
+				>
+					<label>
+						<en>New account…</en>
+						<de>Neues Konto…</de>
+					</label>
+					<access>
+						<create type="finanzen:Account"/>
+					</access>
+					<create-transient type="finanzen:Account">
+						<with-result>
+							<open-dialog
+								bind-input-to="model"
+								dialog-view="finanzen/create-account.view.xml"
+							>
+								<bind
+									channel="selection"
+									to="chosen"
+								/>
+							</open-dialog>
+						</with-result>
+					</create-transient>
+				</action>
+			</button>
+			<button>
+				<action class="com.top_logic.layout.view.command.CancelDialogCommand"
+					image="css:bi bi-x-lg"
+				>
+					<label>
+						<en>Cancel</en>
+						<de>Abbrechen</de>
+					</label>
+				</action>
+			</button>
+		</actions>
+	</window>
+</view>
