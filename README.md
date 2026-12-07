@@ -4,6 +4,23 @@ Persönliche Finanzverwaltung, die sich aus hochgeladenen Quelldokumenten
 (Bank-PDFs, CSV-Exporte, Abrechnungen) speist und daraus Konten, Depots und
 Cashflows rekonstruiert.
 
+## Installation (Debian 13, Tomcat 10)
+
+```bash
+sudo curl -fsSLo /usr/share/keyrings/finanzen-archive-keyring.gpg https://haumacher.github.io/finanzen/finanzen-archive-keyring.gpg
+echo "deb [signed-by=/usr/share/keyrings/finanzen-archive-keyring.gpg] https://haumacher.github.io/finanzen stable main" \
+  | sudo tee /etc/apt/sources.list.d/finanzen.list
+sudo apt update && sudo apt install finanzen
+sudo grep tl_initial_password /etc/finanzen/secrets.env
+```
+
+Die App läuft danach im Tomcat auf `localhost:8080` unter `/finanzen/view/`; das Paket startet den
+Tomcat nie neu. Anmeldung als `root` mit dem bei der Installation erzeugten Passwort aus
+`/etc/finanzen/secrets.env` (danach in der App ändern). Einstellungen stehen in
+`/etc/finanzen/finanzen.env`, die Daten (H2-Datenbank, Dokumente) in `/var/lib/finanzen`, die Logs in
+`/var/log/finanzen`. Upgrade, Entfernen, Reverse-Proxy, lokaler Paketbau und der Release-Ablauf
+(Tag `vX.Y.Z`) sind in [`doc/debian.md`](doc/debian.md) beschrieben.
+
 ## Vision
 
 Statt Buchungen manuell einzutippen oder einer Software blind zu vertrauen,
@@ -374,7 +391,7 @@ Drei Designentscheidungen, die das Verhalten prägen:
 | I18N | Labels und Tooltips für jeden Type/Attribut/Classifier in `messages_en` und `messages_de` |
 | Parser-Bausteine Java | in der App (`haumacher.de.finanzen.parser`): `PageText`, `Region`, Regionen/Spalten, Feld-Extraktor, Wert-Parser; als TL-Script-Funktionen mit Präfix `fin` |
 | Parser ING-Wertpapierabrechnung (Java) | funktioniert für 2 Layout-Varianten (Kauf) |
-| Parser ING-Bestandsdetails (Python) | funktioniert für 1 Beispiel |
+| Weitere Parser-Skripte | `ING:Bestandsdetails` (Snapshot einer Depotposition), `ING:Jahresdepotauszug` (Snapshot des ganzen Depots, mehrseitig), `ING:Umsatzanzeige` (Giro-CSV, einseitige Buchungen mit Zeilenschlüssel); Vertrag in `WEB-INF/parsers/README.md` |
 | Plausibilitätsprüfung Parser | Basis-Checks in beiden Parsern |
 | Bilanz-Plausibilität / Snapshot-Abgleich | im Buchungsschritt: Σ `value` = 0 je vorgeschlagener Buchung, Abgleich von Depot-, Positions- und Kontosaldo-Snapshots gegen die Postings bis zum Stichtag; `balanceStatus` berechnet das Modell |
 | Parser als TL-Script über Baustein-Funktionen | ING-Wertpapierabrechnung (Kauf) als Skript `WEB-INF/parsers/ING/Wertpapierabrechnung.tlscript`, beide Layout-Varianten; Ergebnisstruktur und Parse-API vorhanden |

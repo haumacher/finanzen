@@ -1,0 +1,45 @@
+#!/bin/sh
+set -e
+
+case "$1" in
+	remove)
+		# Tomcat's unpacked copy of the war. Tomcat is not restarted: the drop-in that is gone now only
+		# granted the data directory, which the running Tomcat may keep until its next start.
+		rm -rf /var/lib/tomcat10/webapps/finanzen /var/cache/tomcat10/Catalina/localhost/finanzen
+		if [ -d /run/systemd/system ]; then
+			systemctl daemon-reload || true
+		fi
+		;;
+	abort-upgrade|abort-install)
+		# preinst stopped the app for an upgrade that failed: deploy the old version again.
+		if [ -e /var/lib/finanzen/.upgrade/finanzen.xml ] && [ ! -e /etc/tomcat10/Catalina/localhost/finanzen.xml ]; then
+			mv /var/lib/finanzen/.upgrade/finanzen.xml /etc/tomcat10/Catalina/localhost/finanzen.xml
+		fi
+		rm -rf /var/lib/finanzen/.upgrade
+		;;
+	purge)
+		# The database stays (below) and opens only with its password: it is kept beside it, readable by
+		# root only, for a later installation (postinst takes it from there).
+		if [ -e /var/lib/finanzen/h2.mv.db ] && [ -e /etc/finanzen/secrets.env ]; then
+			(
+				umask 077
+				sed -n 's/^h2_passwd=//p' /etc/finanzen/secrets.env | tail -n 1 > /var/lib/finanzen/h2_passwd.purged
+			)
+			[ -s /var/lib/finanzen/h2_passwd.purged ] || rm -f /var/lib/finanzen/h2_passwd.purged
+		fi
+		# dpkg deletes the conffile finanzen.env and its .dpkg-* copies; the generated passwords go here.
+		rm -f /etc/finanzen/secrets.env
+		rmdir /etc/finanzen 2>/dev/null || true
+		# The secrets set on the page Administration > System > Secrets go with the generated passwords.
+		rm -rf /var/lib/finanzen/secrets
+		# The logs go with the package (Debian's convention for purge).
+		rm -rf /var/log/finanzen
+		# The database, its backups and the documents stay: they are the user's bookkeeping.
+		if [ -d /var/lib/finanzen ]; then
+			echo "Finanzen: the data in /var/lib/finanzen are kept (the password of the database in" >&2
+			echo "Finanzen: h2_passwd.purged there); delete them by hand if no longer needed." >&2
+		fi
+		;;
+esac
+
+exit 0

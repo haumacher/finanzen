@@ -427,7 +427,12 @@ public class TestDocumentImporter extends AbstractFinanzenTest {
 		TLObject document = _importer.upload("notes.txt", "text/plain", "no document".getBytes(StandardCharsets.UTF_8));
 
 		assertEquals("Failed", parseStatus(document));
-		assertTrue(error(document), error(document).contains(BUY + ": UNREADABLE_DOCUMENT: "));
+		// A file that is no PDF reaches the scripts as text: no script for a PDF accepts it, and
+		// the script for the account statement misses its table.
+		assertTrue(error(document), error(document).startsWith("No parser fits the document."));
+		assertTrue(error(document), error(document).contains(BUY + ": EVALUATION_FAILED: "));
+		assertTrue(error(document), error(document).contains("ING:Umsatzanzeige: EVALUATION_FAILED: "));
+		assertEquals(0, all("Transaction").size());
 	}
 
 	public void testDocumentTypeSetByHand() {

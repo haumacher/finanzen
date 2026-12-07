@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8" ?>
+
+<!--
+	The secrets of the Debian package, loaded with the aliases of finanzen-debian.xml of this aspect.
+	First the environment: the JNDI entries of the app's context, written from /etc/finanzen/finanzen.env
+	and /etc/finanzen/secrets.env (h2_passwd, tl_initial_password, a key set there), then system
+	properties and variables. Then the writable directory /var/lib/finanzen/secrets, which the package
+	creates for Tomcat (packaging/debian/postinst): the engine's page Administration > System > Secrets
+	writes a secret there as a file of mode 0600, used from the next request on without a restart. A
+	name set in finanzen.env wins; the page then cannot set it. The only configuration of
+	SecretStoreService of the aspect: a second one with a ChainSecretStore would append its stores to
+	this chain. Checked by bin/build-deb.sh.
+-->
+<application xmlns:config="http://www.top-logic.com/ns/config/6.0">
+	<services>
+		<config service-class="com.top_logic.basic.credential.SecretStoreService">
+			<instance class="com.top_logic.basic.credential.SecretStoreService">
+				<store class="com.top_logic.basic.credential.ChainSecretStore">
+					<stores>
+						<env-store/>
+						<directory-store directory="/var/lib/finanzen/secrets"/>
+					</stores>
+				</store>
+			</instance>
+		</config>
+	</services>
+</application>
