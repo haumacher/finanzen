@@ -97,7 +97,7 @@ public class TestDocumentParser extends BasicTestCase {
 		assertTrue(result.allChecksPassed());
 	}
 
-	private static final String[] BUY_CHECKS = { "order type is a buy", "amounts in EUR",
+	private static final String[] BUY_CHECKS = { "order type is known", "amounts in EUR",
 		"quantity * price = gross value", "gross value + adjustments = end amount" };
 
 	public void testSavingsPlan() throws DocumentParseException {
