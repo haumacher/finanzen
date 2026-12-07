@@ -179,9 +179,13 @@ edits; check `git status` first.
 ## 6. Committing
 
 - **Commit and push every time** (standing directive of the user, 2026-12-07): every finished
-  change is committed on the branch that is checked out and pushed to `origin` in the same turn,
-  without asking. Merging to `master` or opening a pull request happens only when the user asks.
-  `Closes #N` in the body closes the issue once it reaches `master`.
+  change is committed and pushed to `origin` in the same turn, without asking.
+- **No pull requests; merge back to `master` when a job or issue is completed.** The user works
+  alone on this repository, so the probe review (§4) and the gate (§5) are the review. A small
+  job is committed on `master` directly. A job that leaves the tree broken for a while (an engine
+  upgrade, a model rework) gets a short-lived branch, pushed as it goes; when it is done, merge it
+  into `master` (fast-forward where possible), run the gate on the merged tree unless the merge
+  was a fast-forward of a gated tree, and push `master`. `Closes #N` in the body closes the issue.
 - House style, read from the log: a one-line title in the imperative naming the change ("Upgrade
   TopLogic 7.10.2 -> 8.0.0-alpha13"), then the why in prose or a short list of what was applied,
   with the TL ticket numbers where an engine change was the reason, ending with the

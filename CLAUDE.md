@@ -50,7 +50,7 @@ Everything is declarative configuration under `src/main/webapp/WEB-INF/`:
 - **Enum-typed attributes must be `<reference>`, not `<property>`**. TopLogic classifiers are TLObjects, so `<property type="finanzen:SomeEnum">` causes a `ClassCastException` in `DynamicModelService` at startup.
 - `Document.documentType` is deliberately a free-form string (e.g. `"ING:Wertpapierabrechnung"`), not an enum. This lets new bank/document types be added without model changes.
 - `conf/resources/missing.properties` is written by the running dev app and gitignored. Don't edit or commit it.
-- **Commit and push every finished change** on the checked-out branch without asking. Merge to `master` only when asked.
+- **Commit and push every finished change** without asking. No pull requests: when a job or issue is completed, merge its branch back to `master` and push; small jobs go directly on `master`.
 - Working method: load the `finanzen-workflow` skill for feature or bug work and `finanzen-spec-round` for a specification round.
 - Design principles from the README that constrain implementation:
   - No LLMs in the runtime parsing path. LLMs only propose parser configs when parsing fails.
