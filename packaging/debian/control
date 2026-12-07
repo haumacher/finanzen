@@ -1,0 +1,18 @@
+Package: finanzen
+Version: @VERSION@
+Architecture: all
+Section: web
+Priority: optional
+Depends: tomcat10 (>= 10.1), java21-runtime-headless
+Maintainer: Bernhard Haumacher <bhu@top-logic.com>
+Homepage: https://github.com/haumacher/finanzen
+Installed-Size: @SIZE@
+Description: double-entry bookkeeping fed by parsed bank documents
+ Finanzen is a TopLogic web application that books bank documents
+ (statements, security settlements) as balanced transactions and checks them
+ against reference balances.
+ .
+ The application runs in Tomcat 10 at http://<host>:8080/finanzen/view/ and
+ keeps its H2 database and data in /var/lib/finanzen. Settings are in
+ /etc/finanzen/finanzen.env, the generated passwords (the initial one of root)
+ in /etc/finanzen/secrets.env, the log in /var/log/finanzen.

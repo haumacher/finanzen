@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+
+<root>
+	<alias>
+		<!--
+			The log directory of the Debian package: the directory WEB-INF/conf/logging/default.xml of this
+			aspect writes to and the one the engine reads the logs from (the log viewer of the
+			administration, the memory observer's chart). Fixed, as the paths of WEB-INF/classes/log4j2.xml
+			and of the package's systemd drop-in (ReadWritePaths); the engine's default would be
+			%STORAGE_PATH%/logs, i.e. /var/lib/finanzen/logs.
+		-->
+		<entry name="%LOG_PATH%" value="/var/log/finanzen" comment="Directory of the log files (Debian package)."/>
+	</alias>
+</root>
