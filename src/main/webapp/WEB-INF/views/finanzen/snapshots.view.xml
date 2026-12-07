@@ -1,0 +1,117 @@
+<?xml version="1.0" encoding="utf-8" ?>
+
+<!--
+	The snapshots: reference balances of an account at a date, taken from a document, with their
+	positions - what the balances computed from the postings are checked against.
+-->
+<view>
+	<channels>
+		<channel name="selectedSnapshot"
+			type="finanzen:Snapshot"
+		/>
+	</channels>
+	<adaptive-detail id="main"
+		label="$entry.get(`finanzen:Snapshot#account`).get(`finanzen:Account#name`)"
+		selection="selectedSnapshot"
+	>
+		<home-label>
+			<en>Snapshots</en>
+			<de>Bestandsabgleich</de>
+		</home-label>
+		<selector
+			min-size="320"
+			size="50"
+		>
+			<panel id="list-panel">
+				<title>
+					<en>Snapshots</en>
+					<de>Bestandsabgleich</de>
+				</title>
+				<commands>
+					<generic-command name="new-snapshot"
+						image="css:bi bi-plus-lg"
+						placement="TOOLBAR"
+					>
+						<label>
+							<en>New snapshot</en>
+							<de>Neuer Snapshot</de>
+						</label>
+						<create-transient type="finanzen:Snapshot">
+							<with-result>
+								<open-dialog
+									bind-input-to="model"
+									dialog-view="finanzen/create-snapshot.view.xml"
+								>
+									<bind
+										channel="selection"
+										to="selectedSnapshot"
+									/>
+								</open-dialog>
+							</with-result>
+						</create-transient>
+					</generic-command>
+					<generic-command name="delete-snapshot"
+						clique="more"
+						image="css:bi bi-trash"
+						inputs="selectedSnapshot"
+						placement="TOOLBAR"
+					>
+						<label>
+							<en>Delete</en>
+							<de>Löschen</de>
+						</label>
+						<confirm expr="#('Delete the snapshot with its positions?'@en, 'Den Snapshot mit seinen Positionen löschen?'@de)"/>
+						<delete-object/>
+						<write-channel name="selectedSnapshot"
+							clear="true"
+						/>
+					</generic-command>
+				</commands>
+				<table id="table"
+					observed-types="finanzen:Snapshot"
+					selection="selectedSnapshot"
+					types="finanzen:Snapshot"
+				>
+					<columns>
+						<column attribute="account"/>
+						<column
+							attribute="snapshotDate"
+							sort="DESC"
+						/>
+						<column attribute="totalValue"/>
+						<column
+							attribute="sourceDocument"
+							hide-when-compact="true"
+						/>
+					</columns>
+					<rows>all(`finanzen:Snapshot`)</rows>
+				</table>
+			</panel>
+		</selector>
+		<detail size="50">
+			<panel id="detail-panel">
+				<title>
+					<en>Snapshot</en>
+					<de>Snapshot</de>
+				</title>
+				<form id="form"
+					input="selectedSnapshot"
+					with-inset="true"
+				>
+					<field attribute="account"/>
+					<field attribute="snapshotDate"/>
+					<field attribute="totalValue"/>
+					<field attribute="sourceDocument"/>
+					<composition-table attribute="positions">
+						<columns>
+							<column attribute="instrument"/>
+							<column attribute="quantity"/>
+							<column attribute="price"/>
+							<column attribute="value"/>
+						</columns>
+					</composition-table>
+				</form>
+			</panel>
+		</detail>
+	</adaptive-detail>
+</view>

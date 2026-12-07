@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="utf-8" ?>
+
+<!--
+	The inbox: everything that needs attention. Plausibility failures are never booked silently, they
+	show up here - the documents not parsed yet, parsed with an error or with inconsistent content,
+	and the transactions that are not balanced. Activating a row leads to the object on its page.
+-->
+<view>
+	<split-panel id="main"
+		orientation="vertical"
+	>
+		<panes>
+			<pane id="documents"
+				size="50"
+			>
+				<panel id="documents-panel">
+					<title>
+						<en>Documents to check</en>
+						<de>Zu prüfende Dokumente</de>
+					</title>
+					<table id="documents-table"
+						observed-types="finanzen:Document"
+						types="finanzen:Document"
+					>
+						<columns>
+							<column attribute="fileName"/>
+							<column attribute="parseStatus"/>
+							<column attribute="parseError"/>
+							<column
+								attribute="documentType"
+								hide-when-compact="true"
+							/>
+							<column
+								attribute="uploadedAt"
+								hide-when-compact="true"
+								sort="DESC"
+							/>
+						</columns>
+						<rows>all(`finanzen:Document`).filter(d -> [`finanzen:ParseStatus#Pending`, `finanzen:ParseStatus#Failed`, `finanzen:ParseStatus#Inconsistent`].containsElement($d.get(`finanzen:Document#parseStatus`)))</rows>
+						<on-activate class="com.top_logic.layout.view.command.GenericViewCommand"
+							image="css:bi bi-box-arrow-up-right"
+						>
+							<label>
+								<en>Show document</en>
+								<de>Dokument anzeigen</de>
+							</label>
+							<show-view view="finanzen/documents.view.xml">
+								<bind channel="selectedDocument"/>
+							</show-view>
+						</on-activate>
+					</table>
+				</panel>
+			</pane>
+			<pane id="transactions"
+				size="50"
+			>
+				<panel id="transactions-panel">
+					<title>
+						<en>Transactions to check</en>
+						<de>Zu prüfende Buchungen</de>
+					</title>
+					<table id="transactions-table"
+						observed-types="finanzen:Transaction"
+						types="finanzen:Transaction"
+					>
+						<columns>
+							<column
+								attribute="executedAt"
+								sort="DESC"
+							/>
+							<column attribute="description"/>
+							<column
+								attribute="kind"
+								hide-when-compact="true"
+							/>
+							<column attribute="balanceStatus"/>
+							<column
+								attribute="sourceDocument"
+								hide-when-compact="true"
+							/>
+						</columns>
+						<rows>all(`finanzen:Transaction`).filter(t -> $t.get(`finanzen:Transaction#balanceStatus`) != `finanzen:BalanceStatus#Balanced`)</rows>
+						<on-activate class="com.top_logic.layout.view.command.GenericViewCommand"
+							image="css:bi bi-box-arrow-up-right"
+						>
+							<label>
+								<en>Show transaction</en>
+								<de>Buchung anzeigen</de>
+							</label>
+							<show-view view="finanzen/transactions.view.xml">
+								<bind channel="selectedTransaction"/>
+							</show-view>
+						</on-activate>
+					</table>
+				</panel>
+			</pane>
+		</panes>
+	</split-panel>
+</view>

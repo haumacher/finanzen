@@ -255,7 +255,8 @@ Drei Designentscheidungen, die das Verhalten prägen:
 - **Storage**: TopLogic-Knowledge-Base auf relationaler DB (lokal H2);
   Original-Dokumente als Binary-Attribut `Document.originalFile`.
 - **UI**: React-Views der TopLogic-View-Schicht (`WEB-INF/views/`, `tl-starter-react`
-  inkl. Monitoring und Entwicklerwerkzeuge); bisher nur die Shell `app.view.xml`.
+  inkl. Monitoring und Entwicklerwerkzeuge): Shell `app.view.xml` und die Seiten
+  unter `views/finanzen/`.
   Die klassischen Layout-Module sind entfernt (Entscheidung 2026-12-07); eine mit
   ihnen angelegte Datenbank startet nicht mehr, die Entwicklungs-DB wurde neu angelegt.
 - **Engine-Version**: TopLogic 8.0.0-rc1 auf Java 21 (Releases aus dem
@@ -278,7 +279,7 @@ Drei Designentscheidungen, die das Verhalten prägen:
 
 | Bereich | Stand |
 |---|---|
-| TopLogic-App | startet mit Datenmodell und React-Shell; noch keine eigenen Views (TopLogic 8.0.0-rc1) |
+| TopLogic-App | startet mit Datenmodell, Login-Seite und React-Views (TopLogic 8.0.0-rc1) |
 | Zugriffsrechte | Gruppe `user` (Rolle `SecurityStructure.user` am Security-Root) darf alle `finanzen`-Typen lesen/ändern/anlegen/löschen; Konfiguration in `conf/finanzen.conf.config.xml` |
 | Datenmodell | erste Iteration als `finanzen.model.xml` (Account-Hierarchie, Transaction+Posting, Snapshot) |
 | I18N | Labels und Tooltips für jeden Type/Attribut/Classifier in `messages_en` und `messages_de` |
@@ -289,7 +290,7 @@ Drei Designentscheidungen, die das Verhalten prägen:
 | Bilanz-Plausibilität / Snapshot-Abgleich | noch nicht angefangen |
 | Parser als TL-Script über Baustein-Funktionen | noch nicht angefangen |
 | Buchungs-Store + Aggregation | Datenmodell steht, Pipeline noch offen |
-| UI (React-Views) | Shell vorhanden, eigene Seiten noch nicht angefangen |
+| UI (React-Views) | Eingang, Konten (Baum + Kontoblatt), Buchungen (mit Postings und Summe), Dokumente, Wertpapiere, Bestandsabgleich; mobil nutzbar (`adaptive-detail`). Kein Upload, Snapshots noch nicht anlegbar (siehe #4, #8) |
 
 ### Repo-Struktur
 
@@ -305,7 +306,7 @@ finanzen/
 │   │   ├── model.finanzen.messages_en.properties
 │   │   └── model.finanzen.messages_de.properties
 │   ├── autoconf/                     # Service-Konfiguration
-│   └── views/                        # React-Views (bisher nur app.view.xml)
+│   └── views/                        # React-Views (Shell + finanzen/*)
 ├── fixtures/                       # Beispiel-PDFs / CSVs (gitignored)
 │   ├── bestandsdetails.pdf
 │   ├── kauf.pdf, kauf2.pdf

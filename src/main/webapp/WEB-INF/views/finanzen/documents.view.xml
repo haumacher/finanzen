@@ -1,0 +1,236 @@
+<?xml version="1.0" encoding="utf-8" ?>
+
+<!--
+	The documents: the imported files beside the selected document, the transactions parsed from it
+	and the snapshots taken from it. A document is created by an upload of the import pipeline, which
+	computes its hash and upload time, so this view offers no creation.
+-->
+<view>
+	<channels>
+		<channel name="selectedDocument"
+			type="finanzen:Document"
+		/>
+	</channels>
+	<adaptive-detail id="main"
+		selection="selectedDocument"
+	>
+		<home-label>
+			<en>Documents</en>
+			<de>Dokumente</de>
+		</home-label>
+		<selector
+			min-size="320"
+			size="50"
+		>
+			<panel id="list-panel">
+				<title>
+					<en>Documents</en>
+					<de>Dokumente</de>
+				</title>
+				<commands>
+					<generic-command name="delete-document"
+						clique="more"
+						image="css:bi bi-trash"
+						inputs="selectedDocument"
+						placement="TOOLBAR"
+					>
+						<label>
+							<en>Delete</en>
+							<de>Löschen</de>
+						</label>
+						<executability>
+							<disabled-if expr="if(!$selectedDocument.referers(`finanzen:Transaction#sourceDocument`).isEmpty(), #('There are transactions parsed from the document.'@en, 'Es gibt Buchungen aus dem Dokument.'@de), null)"/>
+							<disabled-if expr="if(!$selectedDocument.referers(`finanzen:Snapshot#sourceDocument`).isEmpty(), #('There are snapshots taken from the document.'@en, 'Es gibt Snapshots aus dem Dokument.'@de), null)"/>
+						</executability>
+						<confirm expr="#('Delete document {0}?'@en, 'Dokument {0} löschen?'@de).fill($selectedDocument.get(`finanzen:Document#fileName`))"/>
+						<delete-object/>
+						<write-channel name="selectedDocument"
+							clear="true"
+						/>
+					</generic-command>
+				</commands>
+				<table id="table"
+					observed-types="finanzen:Document"
+					selection="selectedDocument"
+					types="finanzen:Document"
+				>
+					<columns>
+						<column attribute="fileName"/>
+						<column
+							attribute="category"
+							hide-when-compact="true"
+						/>
+						<column
+							attribute="documentType"
+							hide-when-compact="true"
+						/>
+						<column attribute="parseStatus"/>
+						<column
+							attribute="uploadedAt"
+							hide-when-compact="true"
+							sort="DESC"
+						/>
+					</columns>
+					<rows>all(`finanzen:Document`)</rows>
+				</table>
+			</panel>
+		</selector>
+		<detail size="50">
+			<tab-bar id="detail-tabs"
+				active-tab="details"
+			>
+				<tabs>
+					<tab id="details"
+						route="none"
+					>
+						<label>
+							<en>Document</en>
+							<de>Dokument</de>
+						</label>
+						<panel id="detail-panel">
+							<title>
+								<en>Document</en>
+								<de>Dokument</de>
+							</title>
+							<form id="form"
+								input="selectedDocument"
+								with-inset="true"
+							>
+								<field
+									attribute="fileName"
+									readonly="true"
+								/>
+								<field
+									attribute="originalFile"
+									readonly="true"
+								/>
+								<field attribute="category"/>
+								<field attribute="notes"/>
+								<group>
+									<label>
+										<en>Import</en>
+										<de>Import</de>
+									</label>
+									<field
+										attribute="uploadedAt"
+										readonly="true"
+									/>
+									<field
+										attribute="mimeType"
+										readonly="true"
+									/>
+									<field
+										attribute="contentHash"
+										readonly="true"
+									/>
+									<field
+										attribute="documentType"
+										readonly="true"
+									/>
+									<field
+										attribute="parserVersion"
+										readonly="true"
+									/>
+									<!-- Editable, so that a document needing no parsing can be marked as ignored and leaves the inbox. -->
+									<field attribute="parseStatus"/>
+									<field
+										attribute="parseError"
+										readonly="true"
+									/>
+									<field
+										attribute="extractedJson"
+										readonly="true"
+									/>
+								</group>
+							</form>
+						</panel>
+					</tab>
+					<tab id="transactions"
+						route="none"
+					>
+						<label>
+							<en>Transactions</en>
+							<de>Buchungen</de>
+						</label>
+						<panel id="transactions-panel">
+							<title>
+								<en>Transactions from the document</en>
+								<de>Buchungen aus dem Dokument</de>
+							</title>
+							<table id="transactions-table"
+								inputs="selectedDocument"
+								observed-types="finanzen:Transaction"
+								types="finanzen:Transaction"
+							>
+								<columns>
+									<column
+										attribute="executedAt"
+										sort="DESC"
+									/>
+									<column attribute="description"/>
+									<column
+										attribute="kind"
+										hide-when-compact="true"
+									/>
+									<column attribute="balanceStatus"/>
+								</columns>
+								<rows>$selectedDocument.referers(`finanzen:Transaction#sourceDocument`)</rows>
+								<on-activate class="com.top_logic.layout.view.command.GenericViewCommand"
+									image="css:bi bi-box-arrow-up-right"
+								>
+									<label>
+										<en>Show transaction</en>
+										<de>Buchung anzeigen</de>
+									</label>
+									<show-view view="finanzen/transactions.view.xml">
+										<bind channel="selectedTransaction"/>
+									</show-view>
+								</on-activate>
+							</table>
+						</panel>
+					</tab>
+					<tab id="snapshots"
+						route="none"
+					>
+						<label>
+							<en>Snapshots</en>
+							<de>Snapshots</de>
+						</label>
+						<panel id="snapshots-panel">
+							<title>
+								<en>Snapshots from the document</en>
+								<de>Snapshots aus dem Dokument</de>
+							</title>
+							<table id="snapshots-table"
+								inputs="selectedDocument"
+								observed-types="finanzen:Snapshot"
+								types="finanzen:Snapshot"
+							>
+								<columns>
+									<column attribute="account"/>
+									<column
+										attribute="snapshotDate"
+										sort="DESC"
+									/>
+									<column attribute="totalValue"/>
+								</columns>
+								<rows>$selectedDocument.referers(`finanzen:Snapshot#sourceDocument`)</rows>
+								<on-activate class="com.top_logic.layout.view.command.GenericViewCommand"
+									image="css:bi bi-box-arrow-up-right"
+								>
+									<label>
+										<en>Show snapshot</en>
+										<de>Snapshot anzeigen</de>
+									</label>
+									<show-view view="finanzen/snapshots.view.xml">
+										<bind channel="selectedSnapshot"/>
+									</show-view>
+								</on-activate>
+							</table>
+						</panel>
+					</tab>
+				</tabs>
+			</tab-bar>
+		</detail>
+	</adaptive-detail>
+</view>

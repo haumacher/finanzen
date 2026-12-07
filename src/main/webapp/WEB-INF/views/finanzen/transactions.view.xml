@@ -1,0 +1,179 @@
+<?xml version="1.0" encoding="utf-8" ?>
+
+<!--
+	The journal: all transactions, newest first, beside the selected transaction with its postings.
+	The sum of the values of the postings is computed here from the stored postings; saving the
+	form sets the balance status from that sum, so that an unbalanced transaction is never shown as
+	balanced and appears in the inbox.
+-->
+<view>
+	<channels>
+		<channel name="selectedTransaction"
+			type="finanzen:Transaction"
+		/>
+		<derived-channel name="postingSum"
+			expr="$selectedTransaction.get(`finanzen:Transaction#postings`).map(p -> $p.get(`finanzen:Posting#value`)).sum()"
+			inputs="selectedTransaction"
+			observed-types="finanzen:Posting"
+		/>
+	</channels>
+	<adaptive-detail id="main"
+		label="$entry.get(`finanzen:Transaction#description`)"
+		selection="selectedTransaction"
+	>
+		<home-label>
+			<en>Transactions</en>
+			<de>Buchungen</de>
+		</home-label>
+		<selector
+			min-size="320"
+			size="50"
+		>
+			<panel id="list-panel">
+				<title>
+					<en>Transactions</en>
+					<de>Buchungen</de>
+				</title>
+				<commands>
+					<generic-command name="new-transaction"
+						image="css:bi bi-plus-lg"
+						placement="TOOLBAR"
+					>
+						<label>
+							<en>New transaction</en>
+							<de>Neue Buchung</de>
+						</label>
+						<access>
+							<create type="finanzen:Transaction"/>
+						</access>
+						<!-- A transaction without postings is not balanced; saving its postings decides anew. -->
+						<execute-script function="new(`finanzen:Transaction`, transient: true)..set(`finanzen:Transaction#executedAt`, today())..set(`finanzen:Transaction#balanceStatus`, `finanzen:BalanceStatus#Unbalanced`)">
+							<with-result>
+								<open-dialog
+									bind-input-to="model"
+									dialog-view="finanzen/create-transaction.view.xml"
+								>
+									<bind
+										channel="selection"
+										to="selectedTransaction"
+									/>
+								</open-dialog>
+							</with-result>
+						</execute-script>
+					</generic-command>
+					<generic-command name="delete-transaction"
+						clique="more"
+						image="css:bi bi-trash"
+						inputs="selectedTransaction"
+						placement="TOOLBAR"
+					>
+						<label>
+							<en>Delete</en>
+							<de>Löschen</de>
+						</label>
+						<confirm expr="#('Delete the transaction &quot;{0}&quot; with its postings?'@en, 'Die Buchung „{0}“ mit ihren Postings löschen?'@de).fill($selectedTransaction.get(`finanzen:Transaction#description`))"/>
+						<delete-object/>
+						<write-channel name="selectedTransaction"
+							clear="true"
+						/>
+					</generic-command>
+				</commands>
+				<table id="table"
+					observed-types="finanzen:Transaction"
+					selection="selectedTransaction"
+					types="finanzen:Transaction"
+				>
+					<columns>
+						<column
+							attribute="executedAt"
+							sort="DESC"
+						/>
+						<column
+							attribute="valueDate"
+							hide-when-compact="true"
+						/>
+						<column attribute="description"/>
+						<column
+							attribute="kind"
+							hide-when-compact="true"
+						/>
+						<column attribute="balanceStatus"/>
+					</columns>
+					<rows>all(`finanzen:Transaction`)</rows>
+				</table>
+			</panel>
+		</selector>
+		<detail size="50">
+			<panel id="detail-panel">
+				<title>
+					<en>Transaction</en>
+					<de>Buchung</de>
+				</title>
+				<form id="form"
+					input="selectedTransaction"
+					with-inset="true"
+				>
+					<save-action>
+						<with-transaction>
+							<commitMessage>
+								<en>Changed transaction.</en>
+								<de>Buchung geändert.</de>
+							</commitMessage>
+							<store-form-state>
+								<with-result as="saved">
+									<execute-script function="{
+										postings = $saved.get(`finanzen:Transaction#postings`);
+										sum = $postings.map(p -> $p.get(`finanzen:Posting#value`)).sum();
+										balanced = !$postings.isEmpty() &amp;&amp; $sum &lt; 0.005 &amp;&amp; $sum &gt; -0.005;
+										status = $saved.get(`finanzen:Transaction#balanceStatus`);
+										if (!$balanced,
+											$saved.set(`finanzen:Transaction#balanceStatus`, `finanzen:BalanceStatus#Unbalanced`),
+											if ($status == `finanzen:BalanceStatus#Unbalanced`,
+												$saved.set(`finanzen:Transaction#balanceStatus`, `finanzen:BalanceStatus#Balanced`),
+												null));
+									}"/>
+								</with-result>
+							</store-form-state>
+						</with-transaction>
+						<leave-edit-mode/>
+					</save-action>
+					<field attribute="executedAt"/>
+					<field attribute="valueDate"/>
+					<field attribute="description"/>
+					<field attribute="kind"/>
+					<field
+						attribute="balanceStatus"
+						readonly="true"
+					/>
+					<value-input
+						readonly="true"
+						type="tl.core:Double"
+						value="postingSum"
+					>
+						<label>
+							<en>Sum of the posting values (EUR)</en>
+							<de>Summe der Posting-Werte (EUR)</de>
+						</label>
+					</value-input>
+					<composition-table attribute="postings">
+						<columns>
+							<column attribute="account"/>
+							<column attribute="amount"/>
+							<column attribute="value"/>
+							<column attribute="memo"/>
+						</columns>
+					</composition-table>
+					<group>
+						<label>
+							<en>Documents and notes</en>
+							<de>Dokumente und Notizen</de>
+						</label>
+						<field attribute="sourceDocument"/>
+						<field attribute="attachedDocuments"/>
+						<field attribute="notes"/>
+					</group>
+				</form>
+			</panel>
+		</detail>
+	</adaptive-detail>
+</view>

@@ -1,0 +1,166 @@
+<?xml version="1.0" encoding="utf-8" ?>
+
+<!-- The instruments (securities) beside the selected instrument and the accounts holding it. -->
+<view>
+	<channels>
+		<channel name="selectedInstrument"
+			type="finanzen:Instrument"
+		/>
+	</channels>
+	<adaptive-detail id="main"
+		selection="selectedInstrument"
+	>
+		<home-label>
+			<en>Instruments</en>
+			<de>Wertpapiere</de>
+		</home-label>
+		<selector
+			min-size="320"
+			size="50"
+		>
+			<panel id="list-panel">
+				<title>
+					<en>Instruments</en>
+					<de>Wertpapiere</de>
+				</title>
+				<commands>
+					<generic-command name="new-instrument"
+						image="css:bi bi-plus-lg"
+						placement="TOOLBAR"
+					>
+						<label>
+							<en>New instrument</en>
+							<de>Neues Wertpapier</de>
+						</label>
+						<create-transient type="finanzen:Instrument">
+							<with-result>
+								<open-dialog
+									bind-input-to="model"
+									dialog-view="finanzen/create-instrument.view.xml"
+								>
+									<bind
+										channel="selection"
+										to="selectedInstrument"
+									/>
+								</open-dialog>
+							</with-result>
+						</create-transient>
+					</generic-command>
+					<generic-command name="delete-instrument"
+						clique="more"
+						image="css:bi bi-trash"
+						inputs="selectedInstrument"
+						placement="TOOLBAR"
+					>
+						<label>
+							<en>Delete</en>
+							<de>Löschen</de>
+						</label>
+						<executability>
+							<disabled-if expr="if(!$selectedInstrument.referers(`finanzen:Account#instrument`).isEmpty(), #('There are accounts holding the instrument.'@en, 'Es gibt Konten zu dem Wertpapier.'@de), null)"/>
+							<disabled-if expr="if(!$selectedInstrument.referers(`finanzen:SnapshotPosition#instrument`).isEmpty(), #('There are snapshot positions of the instrument.'@en, 'Es gibt Snapshot-Positionen zu dem Wertpapier.'@de), null)"/>
+						</executability>
+						<confirm expr="#('Delete instrument {0}?'@en, 'Wertpapier {0} löschen?'@de).fill($selectedInstrument.get(`finanzen:Instrument#name`))"/>
+						<delete-object/>
+						<write-channel name="selectedInstrument"
+							clear="true"
+						/>
+					</generic-command>
+				</commands>
+				<table id="table"
+					observed-types="finanzen:Instrument"
+					selection="selectedInstrument"
+					types="finanzen:Instrument"
+				>
+					<columns>
+						<column
+							attribute="name"
+							sort="ASC"
+						/>
+						<column attribute="isin"/>
+						<column
+							attribute="wkn"
+							hide-when-compact="true"
+						/>
+						<column
+							attribute="kind"
+							hide-when-compact="true"
+						/>
+					</columns>
+					<rows>all(`finanzen:Instrument`)</rows>
+				</table>
+			</panel>
+		</selector>
+		<detail size="50">
+			<tab-bar id="detail-tabs"
+				active-tab="details"
+			>
+				<tabs>
+					<tab id="details"
+						route="none"
+					>
+						<label>
+							<en>Master data</en>
+							<de>Stammdaten</de>
+						</label>
+						<panel id="detail-panel">
+							<title>
+								<en>Instrument</en>
+								<de>Wertpapier</de>
+							</title>
+							<form id="form"
+								input="selectedInstrument"
+								with-inset="true"
+							>
+								<field attribute="name"/>
+								<field attribute="isin"/>
+								<field attribute="wkn"/>
+								<field attribute="kind"/>
+							</form>
+						</panel>
+					</tab>
+					<tab id="accounts"
+						route="none"
+					>
+						<label>
+							<en>Accounts</en>
+							<de>Konten</de>
+						</label>
+						<panel id="accounts-panel">
+							<title>
+								<en>Accounts holding the instrument</en>
+								<de>Konten zu dem Wertpapier</de>
+							</title>
+							<table id="accounts-table"
+								inputs="selectedInstrument"
+								observed-types="finanzen:Account"
+								types="finanzen:Account"
+							>
+								<columns>
+									<column
+										attribute="name"
+										sort="ASC"
+									/>
+									<column attribute="accountType"/>
+									<column attribute="parent"/>
+								</columns>
+								<rows>$selectedInstrument.referers(`finanzen:Account#instrument`)</rows>
+								<on-activate class="com.top_logic.layout.view.command.GenericViewCommand"
+									image="css:bi bi-box-arrow-up-right"
+								>
+									<label>
+										<en>Show account</en>
+										<de>Konto anzeigen</de>
+									</label>
+									<show-view view="finanzen/accounts.view.xml">
+										<bind channel="selectedAccount"/>
+									</show-view>
+								</on-activate>
+							</table>
+						</panel>
+					</tab>
+				</tabs>
+			</tab-bar>
+		</detail>
+	</adaptive-detail>
+</view>

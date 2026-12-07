@@ -3,12 +3,14 @@
 <!--
 	The application shell of tl-layout-view, extended by a same-path overlay naming the application in
 	the app bar and the header of the sidebar; the footer of the sidebar keeps the TopLogic credit.
-	The sidebar items leading to the pages of the application go into the application section of the
-	shell: <section id="application"> <nav-item id="..."> ... </nav-item> </section> among the items
-	of the sidebar.
+	The sidebar items leading to the pages of the application stand in the application section of the
+	shell, in the order of the work: the inbox the application opens with, the accounts, the
+	transactions, the documents, the instruments and the snapshots.
 -->
 <view xmlns:config="http://www.top-logic.com/ns/config/6.0">
-	<sidebar config:ref="sidebar">
+	<sidebar config:ref="sidebar"
+		active-item="inbox"
+	>
 		<header config:override="true">
 			<text>
 				<label>
@@ -25,6 +27,64 @@
 				</label>
 			</text>
 		</header-collapsed>
+		<items>
+			<section id="application">
+				<nav-item id="inbox"
+					icon="css:bi bi-inbox"
+				>
+					<view-ref view="finanzen/inbox.view.xml"/>
+					<label>
+						<en>Inbox</en>
+						<de>Eingang</de>
+					</label>
+				</nav-item>
+				<nav-item id="accounts"
+					icon="css:bi bi-diagram-3"
+				>
+					<view-ref view="finanzen/accounts.view.xml"/>
+					<label>
+						<en>Accounts</en>
+						<de>Konten</de>
+					</label>
+				</nav-item>
+				<nav-item id="transactions"
+					icon="css:bi bi-journal-text"
+				>
+					<view-ref view="finanzen/transactions.view.xml"/>
+					<label>
+						<en>Transactions</en>
+						<de>Buchungen</de>
+					</label>
+				</nav-item>
+				<nav-item id="documents"
+					icon="css:bi bi-file-earmark-text"
+				>
+					<view-ref view="finanzen/documents.view.xml"/>
+					<label>
+						<en>Documents</en>
+						<de>Dokumente</de>
+					</label>
+				</nav-item>
+				<nav-item id="instruments"
+					icon="css:bi bi-graph-up"
+				>
+					<view-ref view="finanzen/instruments.view.xml"/>
+					<label>
+						<en>Instruments</en>
+						<de>Wertpapiere</de>
+					</label>
+				</nav-item>
+				<nav-item id="snapshots"
+					icon="css:bi bi-clipboard-check"
+				>
+					<view-ref view="finanzen/snapshots.view.xml"/>
+					<label>
+						<en>Snapshots</en>
+						<de>Bestandsabgleich</de>
+					</label>
+				</nav-item>
+			</section>
+		</items>
 	</sidebar>
 	<app-bar config:ref="app-bar">
 		<title>

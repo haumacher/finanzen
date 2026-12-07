@@ -1,0 +1,264 @@
+<?xml version="1.0" encoding="utf-8" ?>
+
+<!--
+	The chart of accounts: the hierarchy of the accounts (Account.parent) beside the selected account
+	with its master data and its ledger - the postings booked on it. The balance of the ledger is
+	computed here from the postings and stored nowhere.
+-->
+<view>
+	<channels>
+		<channel name="selectedAccount"
+			type="finanzen:Account"
+		/>
+		<!-- The postings booked on the selected account, ordered by the date of their transaction. -->
+		<derived-channel name="ledger"
+			expr="$selectedAccount.referers(`finanzen:Posting#account`).sort(comparator(p -> $p.container().get(`finanzen:Transaction#executedAt`)))"
+			inputs="selectedAccount"
+			observed-types="finanzen:Posting, finanzen:Transaction"
+		/>
+		<derived-channel name="ledgerAmount"
+			expr="$ledger.map(p -> $p.get(`finanzen:Posting#amount`)).sum()"
+			inputs="ledger"
+			observed-types="finanzen:Posting"
+		/>
+		<derived-channel name="ledgerValue"
+			expr="$ledger.map(p -> $p.get(`finanzen:Posting#value`)).sum()"
+			inputs="ledger"
+			observed-types="finanzen:Posting"
+		/>
+	</channels>
+	<adaptive-detail id="main"
+		selection="selectedAccount"
+	>
+		<home-label>
+			<en>Accounts</en>
+			<de>Konten</de>
+		</home-label>
+		<selector
+			min-size="280"
+			size="40"
+		>
+			<panel id="list-panel">
+				<title>
+					<en>Accounts</en>
+					<de>Konten</de>
+				</title>
+				<commands>
+					<generic-command name="new-account"
+						image="css:bi bi-plus-lg"
+						placement="TOOLBAR"
+					>
+						<label>
+							<en>New account</en>
+							<de>Neues Konto</de>
+						</label>
+						<create-transient type="finanzen:Account">
+							<with-result>
+								<open-dialog
+									bind-input-to="model"
+									dialog-view="finanzen/create-account.view.xml"
+								>
+									<bind
+										channel="selection"
+										to="selectedAccount"
+									/>
+								</open-dialog>
+							</with-result>
+						</create-transient>
+					</generic-command>
+					<generic-command name="new-sub-account"
+						image="css:bi bi-node-plus"
+						inputs="selectedAccount"
+						placement="TOOLBAR"
+					>
+						<label>
+							<en>New sub-account</en>
+							<de>Neues Unterkonto</de>
+						</label>
+						<access>
+							<create type="finanzen:Account"/>
+						</access>
+						<executability>
+							<null-input-disabled/>
+						</executability>
+						<execute-script function="new(`finanzen:Account`, transient: true)..set(`finanzen:Account#parent`, $selectedAccount)..set(`finanzen:Account#accountType`, $selectedAccount.get(`finanzen:Account#accountType`))">
+							<with-result>
+								<open-dialog
+									bind-input-to="model"
+									dialog-view="finanzen/create-account.view.xml"
+								>
+									<bind
+										channel="selection"
+										to="selectedAccount"
+									/>
+								</open-dialog>
+							</with-result>
+						</execute-script>
+					</generic-command>
+					<generic-command name="delete-account"
+						clique="more"
+						image="css:bi bi-trash"
+						inputs="selectedAccount"
+						placement="TOOLBAR"
+					>
+						<label>
+							<en>Delete</en>
+							<de>Löschen</de>
+						</label>
+						<executability>
+							<disabled-if expr="if(!$selectedAccount.referers(`finanzen:Account#parent`).isEmpty(), #('The account has sub-accounts.'@en, 'Das Konto hat Unterkonten.'@de), null)"/>
+							<disabled-if expr="if(!$selectedAccount.referers(`finanzen:Posting#account`).isEmpty(), #('There are postings on the account.'@en, 'Auf dem Konto gibt es Postings.'@de), null)"/>
+							<disabled-if expr="if(!$selectedAccount.referers(`finanzen:Snapshot#account`).isEmpty(), #('There are snapshots of the account.'@en, 'Zu dem Konto gibt es Snapshots.'@de), null)"/>
+						</executability>
+						<confirm expr="#('Delete account {0}?'@en, 'Konto {0} löschen?'@de).fill($selectedAccount.get(`finanzen:Account#name`))"/>
+						<delete-object/>
+						<write-channel name="selectedAccount"
+							clear="true"
+						/>
+					</generic-command>
+				</commands>
+				<tree-table id="tree"
+					children="if($node.instanceOf(`finanzen:Account`), $node.referers(`finanzen:Account#parent`), all(`finanzen:Account`).filter(a -> $a.get(`finanzen:Account#parent`) == null)).sort(comparator(a -> $a.get(`finanzen:Account#name`)))"
+					initial-expansion-depth="2"
+					observed-types="finanzen:Account"
+					parents="if($node.instanceOf(`finanzen:Account`), if($node.get(`finanzen:Account#parent`) == null, 'accounts', $node.get(`finanzen:Account#parent`)), null)"
+					root="'accounts'"
+					selection="selectedAccount"
+					types="finanzen:Account"
+				>
+					<columns>
+						<column attribute="name"/>
+						<column attribute="accountType"/>
+						<column
+							attribute="instrument"
+							hide-when-compact="true"
+						/>
+					</columns>
+				</tree-table>
+			</panel>
+		</selector>
+		<detail size="60">
+			<tab-bar id="detail-tabs"
+				active-tab="ledger"
+			>
+				<tabs>
+					<tab id="ledger"
+						route="none"
+					>
+						<label>
+							<en>Ledger</en>
+							<de>Kontoblatt</de>
+						</label>
+						<panel id="ledger-panel">
+							<title>
+								<en>Ledger</en>
+								<de>Kontoblatt</de>
+							</title>
+							<fields
+								max-columns="2"
+								with-inset="true"
+							>
+								<value-input
+									readonly="true"
+									type="tl.core:Double"
+									value="ledgerAmount"
+								>
+									<label>
+										<en>Balance (amount)</en>
+										<de>Saldo (Betrag)</de>
+									</label>
+								</value-input>
+								<value-input
+									readonly="true"
+									type="tl.core:Double"
+									value="ledgerValue"
+								>
+									<label>
+										<en>Balance (value in EUR)</en>
+										<de>Saldo (Wert in EUR)</de>
+									</label>
+								</value-input>
+							</fields>
+							<table id="ledger-table"
+								inputs="ledger"
+								observed-types="finanzen:Posting, finanzen:Transaction"
+								types="finanzen:Posting"
+							>
+								<columns>
+									<embedded-columns name="transaction"
+										label="model.finanzen.Transaction"
+										type="finanzen:Transaction"
+									>
+										<object>$row.container()</object>
+										<columns>
+											<column attribute="executedAt"/>
+											<column
+												attribute="description"
+												hide-when-compact="true"
+											/>
+										</columns>
+									</embedded-columns>
+									<column attribute="amount"/>
+									<column attribute="value"/>
+									<column
+										attribute="memo"
+										hide-when-compact="true"
+									/>
+								</columns>
+								<rows>$ledger</rows>
+								<on-activate class="com.top_logic.layout.view.command.GenericViewCommand"
+									image="css:bi bi-box-arrow-up-right"
+								>
+									<label>
+										<en>Show transaction</en>
+										<de>Buchung anzeigen</de>
+									</label>
+									<show-view view="finanzen/transactions.view.xml">
+										<bind
+											channel="selectedTransaction"
+											expr="$row.container()"
+										/>
+									</show-view>
+								</on-activate>
+							</table>
+						</panel>
+					</tab>
+					<tab id="details"
+						route="none"
+					>
+						<label>
+							<en>Master data</en>
+							<de>Stammdaten</de>
+						</label>
+						<panel id="detail-panel">
+							<title>
+								<en>Account</en>
+								<de>Konto</de>
+							</title>
+							<form id="form"
+								input="selectedAccount"
+								with-inset="true"
+							>
+								<field attribute="name"/>
+								<field attribute="accountType"/>
+								<field attribute="parent"/>
+								<field attribute="instrument"/>
+								<field attribute="openedAt"/>
+								<field attribute="closedAt"/>
+								<field attribute="holders"/>
+								<composition-table attribute="identifiers">
+									<columns>
+										<column attribute="kind"/>
+										<column attribute="value"/>
+										<column attribute="validFrom"/>
+										<column attribute="validUntil"/>
+									</columns>
+								</composition-table>
+							</form>
+						</panel>
+					</tab>
+				</tabs>
+			</tab-bar>
+		</detail>
+	</adaptive-detail>
+</view>
