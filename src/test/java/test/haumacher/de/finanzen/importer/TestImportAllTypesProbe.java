@@ -64,8 +64,8 @@ public class TestImportAllTypesProbe extends AbstractFinanzenTest {
 			assertEquals(1, postings(tx).size());
 			assertSame(giro, postings(tx).get(0).tValueByName("account"));
 			assertEquals("Unbalanced", status(tx, "balanceStatus"));
-			assertNotNull(postings(tx).get(0).tValueByName("sourceLineHash"));
-			keys.add(postings(tx).get(0).tValueByName("sourceLineHash"));
+			assertNotNull(sourceKey(postings(tx).get(0)));
+			keys.add(sourceKey(postings(tx).get(0)));
 			sum += number(postings(tx).get(0), "value");
 		}
 		assertEquals(5, keys.size());
@@ -107,7 +107,7 @@ public class TestImportAllTypesProbe extends AbstractFinanzenTest {
 			assertEquals(1, postings(tx).size());
 			assertSame(giro, postings(tx).get(0).tValueByName("account"));
 			assertEquals("Unbalanced", status(tx, "balanceStatus"));
-			keys.add(postings(tx).get(0).tValueByName("sourceLineHash"));
+			keys.add(sourceKey(postings(tx).get(0)));
 			sum += number(postings(tx).get(0), "value");
 		}
 		assertEquals(5, keys.size());

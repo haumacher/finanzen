@@ -26,6 +26,7 @@ import com.top_logic.model.TLObject;
 import haumacher.de.finanzen.importer.DocumentImporter;
 import haumacher.de.finanzen.importer.Fin;
 import haumacher.de.finanzen.ledger.PostingOrder;
+import haumacher.de.finanzen.ledger.PostingSources;
 import haumacher.de.finanzen.parser.result.AccountRef;
 import haumacher.de.finanzen.parser.result.ParseResult;
 import haumacher.de.finanzen.parser.result.ProposedPosting;
@@ -122,7 +123,7 @@ public class TestLosslessImport extends AbstractFinanzenTest {
 
 	private static List<TLObject> transactionsOf(TLObject document) {
 		Set<TLObject> result = new LinkedHashSet<>();
-		for (TLObject posting : Fin.referers(document, "Posting", "sourceDocument")) {
+		for (TLObject posting : PostingSources.postingsOf(document)) {
 			result.add(posting.tContainer());
 		}
 		return List.copyOf(result);
@@ -142,10 +143,10 @@ public class TestLosslessImport extends AbstractFinanzenTest {
 		assertEquals(german(row.amount()), number(posting, "amount"), 0.0);
 		assertEquals(german(row.amount()), number(posting, "value"), 0.0);
 		assertNull("The memo is a text of the user.", posting.tValueByName("memo"));
-		assertSame(document, posting.tValueByName("sourceDocument"));
-		assertTrue(((String) posting.tValueByName("sourceLineHash")).matches("[0-9a-f]{64}"));
+		assertSame(document, sourceDocument(posting));
+		assertTrue(sourceKey(posting).matches("[0-9a-f]{64}"));
 		// The position in the document: 1 is its oldest line, the file lists the newest first.
-		assertEquals(ROWS.size() - ROWS.indexOf(row), ((Number) posting.tValueByName("sourceLine")).intValue());
+		assertEquals(ROWS.size() - ROWS.indexOf(row), sourceLine(posting));
 
 		TLObject transaction = posting.tContainer();
 		assertEquals(1, postings(transaction).size());
@@ -211,9 +212,9 @@ public class TestLosslessImport extends AbstractFinanzenTest {
 			assertEquals(cell(line.reference()), posting.tValueByName("reference"));
 			assertEquals(german(line.runningBalance()), number(posting, "statedBalance"), 0.0);
 			assertSame("A posting names the document it was booked from first.", first,
-				posting.tValueByName("sourceDocument"));
+				sourceDocument(posting));
 			assertEquals("The position belongs to that document.", ROWS.size() - ROWS.indexOf(line.row()),
-				((Number) posting.tValueByName("sourceLine")).intValue());
+				sourceLine(posting));
 		}
 	}
 
@@ -225,7 +226,7 @@ public class TestLosslessImport extends AbstractFinanzenTest {
 
 		assertParsed(other);
 		assertMerged(old);
-		assertEquals("The lines are those of the first document.", List.of(), transactionsOf(other));
+		assertEquals("The second document states the same lines.", ROWS.size(), transactionsOf(other).size());
 		assertEquals(ROWS.size(), transactionsOf(old).size());
 	}
 
@@ -236,7 +237,7 @@ public class TestLosslessImport extends AbstractFinanzenTest {
 
 		// The layout that states less takes nothing away.
 		assertMerged(first);
-		assertEquals(List.of(), transactionsOf(old));
+		assertEquals(ROWS.size(), transactionsOf(old).size());
 		_importer.importDocument(old);
 		_importer.importDocument(first);
 		assertMerged(first);
@@ -273,15 +274,15 @@ public class TestLosslessImport extends AbstractFinanzenTest {
 		assertEquals(LocalDate.of(2032, 3, 3), date(out, "valueDate"));
 		assertEquals(-100.0, number(out, "statedBalance"), 0.0);
 		assertNull(out.tValueByName("reference"));
-		assertSame(from, out.tValueByName("sourceDocument"));
+		assertSame(from, sourceDocument(out));
 
 		assertEquals("Mustermann, Erika", in.tValueByName("counterparty"));
 		assertEquals("Umbuchung Sparen", in.tValueByName("purpose"));
 		assertEquals("Gutschrift", in.tValueByName("bookingText"));
 		assertEquals(LocalDate.of(2032, 3, 4), date(in, "valueDate"));
 		assertEquals(100.0, number(in, "statedBalance"), 0.0);
-		assertSame(to, in.tValueByName("sourceDocument"));
-		assertFalse(out.tValueByName("sourceLineHash").equals(in.tValueByName("sourceLineHash")));
+		assertSame(to, sourceDocument(in));
+		assertFalse(sourceKey(out).equals(sourceKey(in)));
 	}
 
 	// Re-import.
@@ -342,8 +343,8 @@ public class TestLosslessImport extends AbstractFinanzenTest {
 		assertEquals("Cash", status(transaction, "kind"));
 		assertEquals("Balanced", status(transaction, "balanceStatus"));
 		assertEquals(List.of(posting, counter), postings(transaction));
-		assertSame(old, posting.tValueByName("sourceDocument"));
-		assertNull(counter.tValueByName("sourceDocument"));
+		assertSame(old, sourceDocument(posting));
+		assertNull(sourceDocument(counter));
 		assertEquals(ROWS.size() + 1, Fin.all("Posting").size());
 		assertEquals(ROWS.size(), Fin.all("Transaction").size());
 		assertEquals(ROWS.size(), transactionsOf(old).size());
@@ -469,7 +470,7 @@ public class TestLosslessImport extends AbstractFinanzenTest {
 		_importer.book(descending, result(last, line(LocalDate.of(2033, 1, 11), "-30", "70", "b"), first));
 		assertParsed(descending);
 		assertEquals(70.0, number(single("b"), "statedBalance"), 0.0);
-		assertSame(ascending, single("b").tValueByName("sourceDocument"));
+		assertSame(ascending, sourceDocument(single("b")));
 	}
 
 	/**
@@ -482,25 +483,25 @@ public class TestLosslessImport extends AbstractFinanzenTest {
 		assertParsed(first);
 		TLObject bonus = posting(_giro, ArtificialAccountCsv.BONUS);
 		TLObject card = posting(_giro, ArtificialAccountCsv.CARD);
-		assertEquals(5, ((Number) bonus.tValueByName("sourceLine")).intValue());
-		assertEquals(4, ((Number) card.tValueByName("sourceLine")).intValue());
-		assertEquals(1, ((Number) posting(_giro, ArtificialAccountCsv.OPENING).tValueByName("sourceLine")).intValue());
+		assertEquals(5, sourceLine(bonus));
+		assertEquals(4, sourceLine(card));
+		assertEquals(1, sourceLine(posting(_giro, ArtificialAccountCsv.OPENING)));
 
 		// The same lines with the oldest first: the same positions.
 		TLObject other = account("Other", "Asset", "IBAN", OTHER_IBAN);
 		assertParsed(upload("ascending.csv", ArtificialIbanAccountCsv.EXPORT.ascending().withIban(OTHER_IBAN).toBytes()));
-		assertEquals(5, ((Number) posting(other, ArtificialAccountCsv.BONUS).tValueByName("sourceLine")).intValue());
-		assertEquals(1, ((Number) posting(other, ArtificialAccountCsv.OPENING).tValueByName("sourceLine")).intValue());
+		assertEquals(5, sourceLine(posting(other, ArtificialAccountCsv.BONUS)));
+		assertEquals(1, sourceLine(posting(other, ArtificialAccountCsv.OPENING)));
 
 		// The later export lists the same lines at other positions.
 		TLObject later = upload("later.csv", ArtificialIbanAccountCsv.LATER_EXPORT.toBytes());
 		assertParsed(later);
-		assertSame(first, bonus.tValueByName("sourceDocument"));
-		assertEquals(5, ((Number) bonus.tValueByName("sourceLine")).intValue());
-		assertEquals(4, ((Number) card.tValueByName("sourceLine")).intValue());
+		assertSame(first, sourceDocument(bonus));
+		assertEquals(5, sourceLine(bonus));
+		assertEquals(4, sourceLine(card));
 		TLObject newest = posting(_giro, ArtificialAccountCsv.LATER_EXPORT.rows().get(0));
-		assertSame(later, newest.tValueByName("sourceDocument"));
-		assertEquals(6, ((Number) newest.tValueByName("sourceLine")).intValue());
+		assertSame(later, sourceDocument(newest));
+		assertEquals(6, sourceLine(newest));
 
 		TLObject manual;
 		try (Transaction tx = begin()) {
@@ -523,7 +524,7 @@ public class TestLosslessImport extends AbstractFinanzenTest {
 
 	private static TLObject single(String key) {
 		List<TLObject> found =
-			Fin.all("Posting").stream().filter(p -> key.equals(p.tValueByName("sourceLineHash"))).toList();
+			Fin.all("Posting").stream().filter(p -> key.equals(sourceKey(p))).toList();
 		assertEquals(1, found.size());
 		return found.get(0);
 	}

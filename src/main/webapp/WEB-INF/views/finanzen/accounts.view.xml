@@ -4,11 +4,13 @@
 	The chart of accounts: the hierarchy of the accounts (Account.parent) beside the selected account
 	with its master data and its ledger - the postings booked on it. The balance of the ledger is
 	computed here from the postings and stored nowhere. The ledger declares every attribute of a
-	posting as a column and displays a selection (date, booking date, counterparty, purpose, amount,
-	value; on a phone date, counterparty, amount); the column selection of the table offers the rest,
-	among them the balance the bank states after a line. The tree names the institution of an account
-	(its own or the one of the nearest account above it) and its main identifier, both computed
-	attributes of the model.
+	posting as a column and displays a selection (date, description of the transaction, booking date,
+	counterparty, purpose, amount, value; on a phone date, counterparty, amount); the column selection
+	of the table offers the rest, among them the balance the bank states after a line and the
+	documents stating the posting. The tree names the institution of an account (its own or the one
+	of the nearest account above it) and its main identifier, both computed attributes of the model.
+	The tab "Documents" lists the documents of the account and uploads into it
+	(account-documents.view.xml).
 -->
 <view>
 	<channels>
@@ -23,7 +25,7 @@
 		<derived-channel name="ledger"
 			expr="finLedgerSorted($selectedAccount.referers(`finanzen:Posting#account`))"
 			inputs="selectedAccount"
-			observed-types="finanzen:Posting, finanzen:Transaction"
+			observed-types="finanzen:Posting, finanzen:Transaction, finanzen:PostingSource"
 		/>
 		<derived-channel name="ledgerAmount"
 			expr="$ledger.map(p -> $p.get(`finanzen:Posting#amount`)).sum()"
@@ -223,6 +225,21 @@
 											/>
 										</columns>
 									</embedded-columns>
+									<!--
+										The title of the booking: a position of a depot has no counterparty or
+										purpose. A column of its own, because a column embedded from the transaction
+										is not left out on a phone.
+									-->
+									<computed-column name="description"
+										hide-when-compact="true"
+										type="tl.core:String"
+									>
+										<label>
+											<en>Description</en>
+											<de>Beschreibung</de>
+										</label>
+										<value>$row.container().get(`finanzen:Transaction#description`)</value>
+									</computed-column>
 									<column
 										attribute="bookingDate"
 										hide-when-compact="true"
@@ -314,15 +331,7 @@
 										visible="false"
 									/>
 									<column
-										attribute="sourceDocument"
-										visible="false"
-									/>
-									<column
-										attribute="sourceLine"
-										visible="false"
-									/>
-									<column
-										attribute="sourceLineHash"
+										attribute="sourceDocuments"
 										visible="false"
 									/>
 								</columns>
@@ -343,6 +352,20 @@
 								</on-activate>
 							</table>
 						</panel>
+					</tab>
+					<tab id="documents"
+						route="none"
+					>
+						<label>
+							<en>Documents</en>
+							<de>Dokumente</de>
+						</label>
+						<view-ref view="finanzen/account-documents.view.xml">
+							<bind
+								channel="account"
+								to="selectedAccount"
+							/>
+						</view-ref>
 					</tab>
 					<tab id="details"
 						route="none"

@@ -27,9 +27,22 @@ import java.util.Map;
  *        The reference balances read from the document.
  * @param checks
  *        The results of the plausibility checks of the script.
+ * @param account
+ *        The account the document belongs to, as the document names it: the account of a statement,
+ *        the depot of a settlement. <code>null</code> if the script does not say; the booking step
+ *        then derives it from the accounts of the snapshots and postings.
  */
 public record ParseResult(String documentType, String parserVersion, Map<String, Object> fields,
-		List<ProposedTransaction> transactions, List<ProposedSnapshot> snapshots, List<CheckResult> checks) {
+		List<ProposedTransaction> transactions, List<ProposedSnapshot> snapshots, List<CheckResult> checks,
+		AccountRef account) {
+
+	/**
+	 * Creates a {@link ParseResult} that does not state the account of the document.
+	 */
+	public ParseResult(String documentType, String parserVersion, Map<String, Object> fields,
+			List<ProposedTransaction> transactions, List<ProposedSnapshot> snapshots, List<CheckResult> checks) {
+		this(documentType, parserVersion, fields, transactions, snapshots, checks, null);
+	}
 
 	/**
 	 * Whether all {@link #checks()} passed.

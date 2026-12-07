@@ -3,6 +3,8 @@
  */
 package haumacher.de.finanzen.parser.result;
 
+import java.util.Set;
+
 /**
  * Reference to an account by the identifiers a bank document gives, never by an application object.
  *
@@ -57,8 +59,31 @@ public sealed interface AccountRef {
 	 * @param label
 	 *        The label of the amount in the document (e.g. <code>Provision</code>),
 	 *        <code>null</code> if there is none.
+	 * @param accountType
+	 *        The type of the account of the category as name of a classifier of
+	 *        <code>finanzen:AccountType</code> (one of {@link #ACCOUNT_TYPES}), used when the booking
+	 *        step creates the account. <code>null</code> if the script does not say: the booking
+	 *        step then decides by the category and the sign of the first posting.
 	 */
-	record Category(String category, String label) implements AccountRef {
+	record Category(String category, String label, String accountType) implements AccountRef {
+
+		/** The account types a script may state. */
+		public static final Set<String> ACCOUNT_TYPES = Set.of("Asset", "Liability", "Income", "Expense", "Equity");
+
+		/**
+		 * Creates a {@link Category} that does not state the type of its account.
+		 */
+		public Category(String category, String label) {
+			this(category, label, null);
+		}
+	}
+
+	/**
+	 * The account the document belongs to, for a document that does not name it (an export without
+	 * any identity of its own account). The booking step takes the account of the document
+	 * (<code>Document.account</code>): the one it was uploaded into or the user assigned.
+	 */
+	record DocumentAccount() implements AccountRef {
 		// Pure data.
 	}
 }

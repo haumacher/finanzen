@@ -23,11 +23,17 @@ import haumacher.de.finanzen.importer.Fin;
  * <li>By day: the day the bank booked the posting (<code>bookingDate</code>), or else the day of
  * its transaction (<code>executedAt</code>).</li>
  * <li>Within a day by source document: the lines of the document uploaded first come first; a
- * posting without source document (entered by hand) comes after them. Lines of one day from
- * different documents have no order the bank defined; this one is a convention.</li>
- * <li>Within a document by <code>sourceLine</code>, the position of the line in the document
- * counted from its oldest line; a posting without one comes last.</li>
+ * posting without source (entered by hand) comes after them. Lines of one day from different
+ * documents have no order the bank defined; this one is a convention.</li>
+ * <li>Within a document by the position of the line in the document counted from its oldest line; a
+ * posting without one comes last.</li>
  * </ol>
+ *
+ * <p>
+ * The source document and the line are those of the first source of a posting, the document it was
+ * booked from ({@link PostingSources}): a document that states the same booking later does not move
+ * it.
+ * </p>
  */
 public final class PostingOrder {
 
@@ -66,23 +72,22 @@ public final class PostingOrder {
 	}
 
 	/**
-	 * The time the source document of a posting was uploaded.
+	 * The time the document a posting was booked from was uploaded.
 	 *
-	 * @return The time, <code>null</code> for a posting without source document.
+	 * @return The time, <code>null</code> for a posting without source.
 	 */
 	public static Date uploadedAt(TLObject posting) {
-		TLObject document = (TLObject) posting.tValueByName("sourceDocument");
+		TLObject document = PostingSources.firstDocument(posting);
 		return document == null ? null : (Date) document.tValueByName("uploadedAt");
 	}
 
 	/** Keeps the lines of documents uploaded at the same time apart. */
 	private static String documentKey(TLObject posting) {
-		TLObject document = (TLObject) posting.tValueByName("sourceDocument");
+		TLObject document = PostingSources.firstDocument(posting);
 		return document == null ? null : (String) document.tValueByName("contentHash");
 	}
 
 	private static Integer line(TLObject posting) {
-		Number line = (Number) posting.tValueByName("sourceLine");
-		return line == null ? null : Integer.valueOf(line.intValue());
+		return PostingSources.firstLine(posting);
 	}
 }

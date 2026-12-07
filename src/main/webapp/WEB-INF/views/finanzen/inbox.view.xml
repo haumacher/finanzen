@@ -3,7 +3,8 @@
 <!--
 	The inbox: everything that needs attention. Plausibility failures are never booked silently, they
 	show up here - the documents not parsed yet, parsed with an error or with inconsistent content,
-	and the transactions that are not balanced. Activating a row leads to the object on its page.
+	and the transactions that are not balanced, each with its account, the other side and its open
+	amount. Activating a row leads to the object on its page.
 -->
 <view>
 	<split-panel id="main"
@@ -26,6 +27,10 @@
 							<column attribute="fileName"/>
 							<column attribute="parseStatus"/>
 							<column attribute="parseError"/>
+							<column
+								attribute="account"
+								hide-when-compact="true"
+							/>
 							<column
 								attribute="documentType"
 								hide-when-compact="true"
@@ -63,28 +68,87 @@
 						observed-types="finanzen:Transaction, finanzen:Posting"
 						types="finanzen:Transaction"
 					>
+						<!--
+							A line to categorize is told by its account, the other side and the amount.
+							The rest is offered by the column selection.
+						-->
 						<columns>
 							<column
 								attribute="executedAt"
 								sort="DESC"
 							/>
-							<column attribute="description"/>
-							<column
-								attribute="kind"
-								hide-when-compact="true"
-							/>
-							<column attribute="balanceStatus"/>
-							<!-- The documents the postings of the transaction were booked from. -->
-							<computed-column name="sourceDocuments"
+							<computed-column name="accounts"
 								hide-when-compact="true"
 								multiple="true"
+								type="finanzen:Account"
+							>
+								<label>
+									<en>Account</en>
+									<de>Konto</de>
+								</label>
+								<tooltip>#('The accounts of the postings of the transaction.'@en, 'Die Konten der Postings der Buchung.'@de)</tooltip>
+								<value>finLedgerAccounts($row)</value>
+							</computed-column>
+							<!-- On a phone the only text of the row: the description, where no posting names the other side. -->
+							<computed-column name="counterparty"
+								type="tl.core:String"
+							>
+								<label>
+									<en>Counterparty</en>
+									<de>Auftraggeber/Empfänger</de>
+								</label>
+								<tooltip>#('The counterparty the bank states; the description of the transaction where it states none.'@en, 'Die Gegenseite laut Bank; die Beschreibung der Buchung, wo sie keine nennt.'@de)</tooltip>
+								<value>finLedgerCounterparty($row) == null ? $row.get(`finanzen:Transaction#description`) : finLedgerCounterparty($row)</value>
+							</computed-column>
+							<computed-column name="purpose"
+								hide-when-compact="true"
+								type="tl.core:String"
+							>
+								<label>
+									<en>Purpose</en>
+									<de>Verwendungszweck</de>
+								</label>
+								<value>finLedgerPurpose($row)</value>
+							</computed-column>
+							<computed-column name="openAmount"
+								type="tl.core:Double"
+							>
+								<label>
+									<en>Amount</en>
+									<de>Betrag</de>
+								</label>
+								<tooltip>#('The open amount in EUR: the sum of the values of the postings. For a statement line that is not categorized yet, the amount of the line with its sign.'@en, 'Der offene Betrag in EUR: die Summe der Werte der Postings. Bei einer noch nicht kategorisierten Auszugszeile der Betrag der Zeile mit Vorzeichen.'@de)</tooltip>
+								<value>finLedgerOpenAmount($row)</value>
+								<annotations>
+									<format>
+										<decimal pattern="#,##0.00"/>
+									</format>
+								</annotations>
+							</computed-column>
+							<column
+								attribute="description"
+								visible="false"
+							/>
+							<column
+								attribute="kind"
+								visible="false"
+							/>
+							<!-- Every row here is unbalanced. -->
+							<column
+								attribute="balanceStatus"
+								visible="false"
+							/>
+							<!-- The documents the postings of the transaction were booked from. -->
+							<computed-column name="sourceDocuments"
+								multiple="true"
 								type="finanzen:Document"
+								visible="false"
 							>
 								<label>
 									<en>Source documents</en>
 									<de>Quelldokumente</de>
 								</label>
-								<value>$row.get(`finanzen:Transaction#postings`).map(p -> $p.get(`finanzen:Posting#sourceDocument`)).filter(d -> $d != null).toSet()</value>
+								<value>$row.get(`finanzen:Transaction#postings`).flatMap(p -> $p.get(`finanzen:Posting#sourceDocuments`)).toSet()</value>
 							</computed-column>
 						</columns>
 						<rows>all(`finanzen:Transaction`).filter(t -> $t.get(`finanzen:Transaction#balanceStatus`) != `finanzen:BalanceStatus#Balanced`)</rows>

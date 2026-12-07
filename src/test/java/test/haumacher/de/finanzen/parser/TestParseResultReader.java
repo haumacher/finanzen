@@ -236,7 +236,7 @@ public class TestParseResultReader extends TestCase {
 	public void testUnknownEntries() {
 		Map<String, Object> value = valid();
 		value.put("postings", list());
-		assertMalformed("result: unknown entry 'postings', expected one of [fields, transactions, snapshots, checks]",
+		assertMalformed("result: unknown entry 'postings', expected one of [fields, transactions, snapshots, checks, account]",
 			value);
 
 		value = valid();
@@ -255,7 +255,7 @@ public class TestParseResultReader extends TestCase {
 		Map<String, Object> value = valid();
 		this.<Map<String, Object>> at(value, "transactions", 0, "postings", 2).put("account", dict("number", "1"));
 		assertMalformed("transactions[0].postings[2].account: an account reference needs one of the entries"
-			+ " 'iban', 'depot' or 'category', found [number]", value);
+			+ " 'iban', 'depot', 'category' or 'document', found [number]", value);
 
 		// An application object or its name is no account reference.
 		value = valid();

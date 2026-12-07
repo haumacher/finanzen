@@ -70,6 +70,94 @@ The comment at the head of each script describes the layout it reads and the dec
   is a title made of counterparty and purpose (runs of white space as one space); the posting has
   no `memo`.
 
+## Accounts of a document, incomplete transactions, PayPal
+
+Additions to the result structure for documents that do not name their account, and the script
+`PayPal:Aktivitaeten`. Every entry here is optional: a script that does not use them behaves as
+before.
+
+| Document type | Document | Result |
+|---|---|---|
+| `PayPal:Aktivitaeten` | Export of the activities of a PayPal account (CSV, German web site) | one incomplete transaction per line in EUR on the account of the document, with the fee as second posting |
+
+(The file name of a script is ASCII, so the type is written `Aktivitaeten`.)
+
+**Additions to the structure**
+
+```
+result       = { ..., "account": <account> }            the account the document belongs to
+
+<transaction> = { ..., "incomplete": true | false }     one-sided on purpose
+
+<account>     = ...
+              | { "document": true }                    the account of the document
+              | { "category": "...", "label": "...", "accountType": "Expense" | "Income" | ... }
+```
+
+- **`{"document": true}`** (`AccountRef.DocumentAccount`): the account the document belongs to, for
+  a format without any identity of its own account. The booking step takes `Document.account` - the
+  account the file was uploaded into or the user assigned - and stops with "The document does not
+  name its account ..." if there is none. Allowed for postings and snapshots (a snapshot without
+  positions is the balance of a cash account).
+- **`"account"` of the result** (`ParseResult.account()`): which of the accounts the document names
+  is its own - the account of a statement, the depot of a settlement (`{"iban"}`, `{"depot"}`, a
+  position stands for its depot; no category). The booking step uses it to set and to check
+  `Document.account`: an identifier no account has is added to the account the document was
+  uploaded into. A script that leaves it out gets it derived: the account of the first snapshot,
+  otherwise the one depot the postings name, otherwise the one IBAN they name; a document naming
+  several depots or several bank accounts and no depot must state it.
+- **`"incomplete": true`** (`ProposedTransaction.incomplete()`): the script proposes a part of the
+  transaction on purpose, e.g. a statement line with its fee, whose other side the statement does
+  not know. It is booked as unbalanced whatever the number of its postings. A transaction that is
+  not marked must sum up to 0 - except one with a **single posting**, which keeps counting as
+  incomplete (the rule of the scripts written before the mark; new scripts set the mark).
+- **`"accountType"` of a category** (`AccountRef.Category.accountType()`): the type of the account
+  the booking step creates for the category, a classifier of `finanzen:AccountType`. Without it the
+  type follows the name of the category (`income`, `interest`, `dividend`, `distribution` →
+  `Income`; `fee`, `tax`, `expense` → `Expense`) and otherwise the sign of the first posting on it:
+  a positive value is an `Expense`, a negative one an `Income`. An existing account is never
+  changed.
+- **Fields for the dialog "Create account from document"**: for an identifier of the document's own
+  account that no account has, the booking step proposes the name from the field `accountName` and
+  the institution from the field `bank` (found by its name, whatever the case), if the script
+  returns them as texts.
+
+**Row keys across formats.** `sourceLineHash` is the identity of a line *within its format*; the
+booking step keeps one key per document that states a posting (`PostingSource.lineHash`) and finds
+a line by any of them, per account. A key computed by `finKeyRows` is 64 hexadecimal digits. A
+format with an identifier of its own uses it directly, with a prefix naming the format so that it
+cannot be taken for a key of another one: `"PayPal:" + <transaction code>`. The same booking in
+another format has another key; it is recognized by comparison (same account, amount and day,
+normalized texts) and its posting then carries both keys. A script therefore states the texts of a
+line (`counterparty`, `purpose`) and its dates (`valueDate`, `bookingDate`) as completely as the
+document does, also where it needs no text for its own key.
+
+**`PayPal:Aktivitaeten`** (details in the head of the script):
+
+- **Read by column names**: required are `Datum`, `Währung`, `Netto`, `Transaktionscode`; every
+  other column is optional and any further one is ignored. Commas, semicolons or tabs, UTF-8 (with
+  or without byte order mark) or ISO-8859-15. The export of the English site is not read; a file
+  without the required columns does not fit and the reason names them.
+- **Amounts**: `Netto` is amount and value of the posting on the PayPal account, so the account
+  follows `Guthaben` line by line (`statedBalance`). `Brutto` − `Netto` is the fee: a second
+  posting on the category `fee` (`accountType` `Expense`). Every transaction is `incomplete`; the
+  open side is the gross amount.
+- **Lossless**: `Transaktionscode` → `reference` and row key, `Zugehöriger Transaktionscode` →
+  `relatedReference`, `Rechnungsnummer` → `invoiceNumber`, `Absender E-Mail-Adresse` →
+  `counterpartyEmail`, `Name` → `counterparty`, `Bankkonto` → `counterpartyAccount`, `Datum` →
+  `bookingDate`, `Datum` + `Uhrzeit` → `executionTime` (local time as written; `Zeitzone` is the
+  field `timeZones`), `Beschreibung` → `bookingText`. `Name der Bank` and the amounts of `Versand-
+  und Bearbeitungsgebühr` and `Umsatzsteuer` that are not zero are the lines of `purpose`.
+- **Order**: derived from date and time of the first and last line, or else from the direction in
+  which the balances follow; `sourceLine` counts from the oldest line.
+- **Other currencies**: only lines in EUR are booked. A payment in another currency is booked by
+  its conversion line in EUR (found through `Zugehöriger Transaktionscode`), with `originalAmount`,
+  `originalCurrency`, `exchangeRate` and the counterparty of the payment. A line in another currency
+  without such a conversion fails the check `foreign currency lines converted`: nothing of the file
+  is booked.
+- **Checks**: `transaction codes unique`, `gross, fee and net`, `running balance` (per currency),
+  `lines in order of time`, `foreign currency lines converted`.
+
 ## What a script is
 
 A function of the document that returns the result dictionary. The document is either a PDF, read

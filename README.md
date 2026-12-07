@@ -208,11 +208,46 @@ sichtbarem Grund. Implementiert in `haumacher.de.finanzen.importer`
 (`DocumentImporter`, `BookingStep`), deterministisch und lokal, ohne LLM und
 ohne Online-Dienst.
 
-- **Upload** (Seite „Dokumente“): legt das `Document` an (`contentHash` =
-  SHA-256 des Inhalts, `uploadedAt`, `mimeType`, Kategorie `Source`, Status
-  `Pending`) und importiert es sofort. Derselbe Inhalt wird kein zweites Mal
-  angenommen: der Upload meldet das vorhandene Dokument und wählt es aus.
-  „Importieren / neu parsen“ am Dokument wiederholt den Import.
+- **Upload**: legt das `Document` an (`contentHash` = SHA-256 des Inhalts,
+  `uploadedAt`, `mimeType`, Kategorie `Source`, Status `Pending`) und
+  importiert es sofort. Derselbe Inhalt wird kein zweites Mal angenommen: der
+  Upload meldet das vorhandene Dokument. „Importieren / neu parsen“ am
+  Dokument wiederholt den Import. Der **Hauptweg ist der Upload in der Sicht
+  des Kontos** (Seite „Konten“ bzw. „Depots“, Reiter „Dokumente“, „In dieses
+  Konto hochladen“): er setzt `Document.account`, bevor der Import läuft. Die
+  Seite „Dokumente“ nimmt Dateien an, die ihr Konto selbst nennen.
+- **Das Konto eines Dokuments** (`Document.account`): gesetzt durch den
+  Upload in der Kontosicht, durch „Konto zuweisen“ am Dokument, oder vom
+  Import, wenn das Dokument sein Konto nennt und die Bücher es kennen. „Sein
+  Konto“ ist bei einem Auszug das Konto, bei einer Abrechnung das Depot (das
+  Skript sagt es mit dem Eintrag `account`, sonst leitet der Buchungsschritt
+  es ab: Konto des ersten Snapshots, sonst das eine Depot, sonst die eine IBAN
+  der Postings).
+  - Ein Dokument **ohne eigene Identität** (PayPal-Export; Kontoreferenz
+    `{"document": true}`) wird auf `Document.account` gebucht. Fehlt es:
+    `Failed` mit „The document does not name its account. Upload it in the
+    view of the account …“.
+  - Ein Dokument, das sein Konto **nennt** und einem Konto zugeordnet ist:
+    Kennung gehört diesem Konto (oder einem darüber) → in Ordnung. Kennung
+    hat kein Konto und dieses Konto noch keine dieser Art → **der Import
+    trägt die Kennung am Konto ein** und vermerkt das in
+    `Document.importNote` (kein Fehler). Kennung gehört einem anderen Konto,
+    das Konto hat schon eine andere Kennung dieser Art, oder es ist von der
+    anderen Sorte (Depot-Nr. für ein Konto mit IBAN und umgekehrt, oder ein
+    Positionskonto) → `Failed`, beide genannt, nichts gebucht. Bei einer
+    Abrechnung wird so nur die Depot-Nr. übernommen; ein unbekanntes
+    Verrechnungskonto hält weiter an.
+- **Konto aus Dokument anlegen**: Kennungen ohne Konto hält der Import
+  strukturiert am Dokument fest (`Document.missingIdentifiers`: Art, Wert,
+  Rolle, dazu der Vorschlag für das Konto — Typ `Asset`, Name aus dem Feld
+  `accountName` des Skripts oder „Depot …1234“/„Konto …1234“, Institut über
+  das Feld `bank` per Namen gefunden, sonst als Text für ein neues). Der
+  Dialog am Dokument zeigt sie; der Nutzer korrigiert oder wählt ein
+  bestehendes Konto, das die Kennung erhält. Bestätigen legt an und
+  importiert in derselben Aktion erneut
+  (`DocumentImporter.createAccounts`); eine Kennung, die inzwischen ein Konto
+  hat, wird übersprungen; Abbrechen legt nichts an. Nach einem erfolgreichen
+  Import ist die Liste leer.
 - **Erkennung des Dokumenttyps**: ist `documentType` leer, werden alle
   Parser-Skripte (`WEB-INF/parsers/<Institut>/<Typ>.tlscript`) in
   alphabetischer Reihenfolge der Typen probiert. Ein Skript *passt*, wenn es
@@ -224,11 +259,15 @@ ohne Online-Dienst.
 - **Buchungsschritt** — eine Transaktion pro Dokument, alles oder nichts, in
   drei Phasen:
   1. *Checks*: ein fehlgeschlagener benannter Check des Skripts oder eine
-     vorgeschlagene Buchung mit ≥ 2 Postings, deren `value`-Summe nicht exakt
-     0 ist → `Inconsistent`, nichts wird gebucht. Eine vorgeschlagene Buchung
-     mit genau einem Posting ist absichtlich einseitig (CSV-Zeile): sie wird
-     gebucht, ist `Unbalanced` und steht im Eingang, bis die Gegenseite
-     kategorisiert ist.
+     vorgeschlagene Buchung, deren `value`-Summe nicht exakt 0 ist, obwohl
+     sie nicht absichtlich unvollständig ist → `Inconsistent`, nichts wird
+     gebucht. **Absichtlich unvollständig** ist eine Buchung, die das Skript
+     so markiert (`"incomplete": true`, z. B. eine PayPal-Zeile mit ihrem
+     Entgelt, deren Gegenseite der Export nicht kennt), und – für die
+     Skripte von vor dieser Markierung – jede mit genau einem Posting
+     (CSV-Zeile): sie wird gebucht, ist `Unbalanced` und steht im Eingang,
+     bis die Gegenseite kategorisiert ist. Die Regel hängt nicht an der Zahl
+     der Postings.
   2. *Konten auflösen*: IBAN → Konto mit `AccountIdentifier` der Art `IBAN`
      (Vergleich ohne Leerzeichen, Großschreibung); Depotnummer → Art
      `DepotNumber`; Depot + ISIN → Unterkonto des Depotkontos, das an das
@@ -239,21 +278,69 @@ ohne Online-Dienst.
      **Automatisch angelegt** werden Wertpapiere (ISIN, WKN, Name aus dem
      Dokument), Positionskonten (Unterkonto des Depots, Typ `Asset`, an das
      Wertpapier gebunden, benannt nach dem Wertpapier) und Kategoriekonten
-     (oberste Ebene, Typ `Expense`, für `income`/`interest`/`dividend`/
-     `distribution` `Income`; Name aus `finanzen.import.category.<Schlüssel>`
-     der App-Texte, umbenennbar, weil das Konto über den Identifier
-     wiedergefunden wird).
-  3. *Buchen*: `Transaction` + `Posting`s und `Snapshot` +
-     `SnapshotPosition`s; danach der Snapshot-Abgleich und der Abgleich der
-     Salden je Zeile.
+     (oberste Ebene; Typ: der, den das Skript mit der Kategorie nennt
+     (`accountType`), sonst `Income` für `income`/`interest`/`dividend`/
+     `distribution` und `Expense` für `fee`/`tax`/`expense` als Hinweis aus
+     dem Namen, sonst nach dem Vorzeichen des ersten Postings: positiv →
+     `Expense`, negativ → `Income`; Name aus
+     `finanzen.import.category.<Schlüssel>` der App-Texte, umbenennbar, weil
+     das Konto über den Identifier wiedergefunden wird).
+  3. *Buchen*: schon gebuchte Zeilen wiedererkennen (siehe „Eine Buchung,
+     mehrere Quellen“), dann `Transaction` + `Posting`s und `Snapshot` +
+     `SnapshotPosition`s; danach – als Sicherheitsnetz der Wiedererkennung –
+     der Snapshot-Abgleich und der Abgleich der Salden je Zeile.
+- **Eine Buchung, mehrere Quellen**: dieselbe Buchung kommt aus überlappenden
+  Exporten und aus verschiedenen Formaten eines Kontos (zwei CSV-Layouts,
+  PDF-Auszug) und wird einmal gebucht. Ein Posting hat dafür je Dokument, das
+  die Bewegung nennt, eine `PostingSource` (Dokument, Dokumenttyp, Zeile,
+  Zeilenschlüssel dieses Formats); die erste ist das Dokument, aus dem
+  gebucht wurde.
+  1. *Innerhalb eines Formats*: der Zeilenschlüssel ist einer der Schlüssel
+     eines Postings desselben Kontos → dieses Posting.
+  2. *Über Formate hinweg*, für Zeilen mit Schlüssel ohne Treffer: Kandidaten
+     sind die Postings desselben Kontos mit demselben Betrag (kanonische
+     Dezimalzahl), die aus einer Auszugszeile stammen, in diesem Lauf noch
+     keiner Zeile zugeordnet sind und am selben Tag liegen — beide nennen
+     Buchungstag und Valuta: gleiche Valuta; eine Seite nennt nur ein Datum:
+     es ist eines der beiden der anderen. Die Texte entscheiden
+     (`BookingTexts`, bankunabhängig): Normalform = Umlaute/ß
+     transliteriert, Akzente entfernt, Großschreibung, nur Buchstaben und
+     Ziffern; zwei Texte stimmen überein, wenn die Normalformen gleich sind
+     oder die eine die andere enthält (ab 4 Zeichen; deckt abgeschnittene
+     Texte und Blöcke fester Breite ab); Gegenseite und Verwendungszweck
+     werden zusammen und einzeln verglichen, weil Formate sie verschieden
+     aufteilen. Entscheidung je Gruppe (`LineMatching`):
+
+     | Lage | Ergebnis |
+     |---|---|
+     | Texte stimmen überein | Paar; unter mehreren gleich passenden in Dokumentreihenfolge (austauschbar) |
+     | Zeile übrig, kein Kandidat mehr | neue Buchung |
+     | Rest ohne jeden Text auf einer Seite | paarweise in Reihenfolge, Überzählige neu |
+     | Rest: gleich viele Zeilen wie Kandidaten (insbesondere 1 : 1) | paarweise in Reihenfolge, was auch immer die Texte sagen |
+     | Rest: Kandidaten da, kein Text passt, Anzahlen verschieden | **unentschieden** |
+
+     Eine erkannte Zeile wird nicht noch einmal gebucht: das Posting erhält
+     die weitere Quelle und, was die Quelle ergänzt (ein fehlender Wert wird
+     gesetzt; von zwei übereinstimmenden Texten bleibt der vollständigere;
+     bei echtem Widerspruch schreibt nur die Zeile mit dem Schlüssel der
+     ersten Quelle neu, jede andere ändert nichts). Bringt die erkannte
+     Zeile weitere Postings mit (Entgelt), erhält die Buchung sie, wenn sie
+     auf dem Konto noch keines hat. Eine **unentschiedene** Zeile wird weder
+     gebucht noch zusammengeführt: sie steht mit ihren Kandidaten in
+     `Document.possibleDuplicates`, das Dokument ist `Inconsistent` mit
+     „Possible duplicate: …“, und der Nutzer entscheidet am Dokument
+     („dieselbe Buchung wie der Kandidat“ / „eigene Buchung“); der nächste
+     Import folgt der Entscheidung. Es gehen nie Buchungen verloren: nach
+     dem Import gibt es mindestens so viele Postings wie Zeilen der größeren
+     Seite.
 - **Die Auszugszeile gehört zum Posting** (verlustfreier Import): eine Zeile
   eines Kontoauszugs ist eine Bewegung auf einem Konto. Alles, was die Bank
   dazu sagt, steht in Attributen des Postings auf diesem Konto, jede Spalte
   wörtlich (der Verwendungszweck mit Zeilenumbrüchen und inneren
   Leerzeichen; nur die Auffüllung um die Zelle entfällt): `bookingDate`,
   `valueDate`, `counterparty`, `purpose`, `bookingText`, `reference`,
-  `statedBalance`, …, dazu `sourceDocument` und der Zeilenschlüssel
-  `sourceLineHash`. Es gibt keinen Rohdaten-Blob. Die Buchung behält, was
+  `statedBalance`, …, dazu die Quellen (`sources`: je Dokument Zeile und
+  Zeilenschlüssel). Es gibt keinen Rohdaten-Blob. Die Buchung behält, was
   ihren Postings gemeinsam ist: `executedAt` setzt der Import aus dem
   Dokument (bei einer Auszugszeile der Buchungstag), `description` ist ein
   Titel, den der Import **nur beim Anlegen** aus Gegenseite und
@@ -264,7 +351,8 @@ ohne Online-Dienst.
   Handelsplatz und Ausführungszeit am Wertpapier-Posting, die Valuta am
   Posting des Verrechnungskontos (dort bewegt sich an diesem Tag das Geld;
   Wertpapier- und Gebühren-Posting bekommen keine). Die Buchungen eines
-  Dokuments sind die mit einem Posting, das es als `sourceDocument` nennt.
+  Dokuments sind die mit einem Posting, das eine Quelle mit diesem Dokument
+  hat.
 - **Snapshot-Abgleich**: ein Snapshot ist Referenzdatum und wird gespeichert,
   sobald die Checks des Skripts bestehen. Verglichen wird mit den Postings
   bis einschließlich Stichtag:
@@ -287,11 +375,12 @@ ohne Online-Dienst.
   (`haumacher.de.finanzen.ledger.PostingOrder`, überall dort, wo Zeilen
   nacheinander aufgelistet oder aufsummiert werden — Kontoblatt, Abgleich der
   Salden je Zeile): nach `bookingDate` (ersatzweise `executedAt` der Buchung),
-  dann nach Quelldokument und `sourceLine`. `sourceLine` ist die Position der
+  dann nach Quelldokument und Zeile der **ersten** Quelle des Postings. Die Zeile
+  (`PostingSource.line`, im Skript `sourceLine`) ist die Position der
   Zeile in ihrem Dokument, 1 = die **älteste** Zeile, auch wenn die Datei die
   neueste zuerst nennt (die Skripte der Umsatzanzeige füllen sie; das Layout
   mit IBAN nennt seine Sortierung). Sie ist nur innerhalb eines Dokuments
-  vergleichbar und bleibt mit `sourceDocument` am Posting, auch wenn dieselbe
+  vergleichbar; die erste Quelle bleibt die erste, auch wenn dieselbe
   Zeile später aus einem anderen Export wiedererkannt wird. Zeilen eines Tages
   aus **verschiedenen** Dokumenten haben keine von der Bank definierte
   Reihenfolge; als Konvention kommt das zuerst hochgeladene Dokument zuerst,
@@ -299,7 +388,7 @@ ohne Online-Dienst.
   berechnet und **nirgends gespeichert**.
 - **Saldo je Zeile** (`statedBalance`): nennt ein Auszug nach jeder Zeile den
   Saldo, wird er nach dem Buchen je Konto von der ältesten zur neuesten Zeile
-  (`sourceLine`) mit den Postings verglichen (ein Posting zählt am Buchungstag der Bank,
+  (Zeile im Dokument) mit den Postings verglichen (ein Posting zählt am Buchungstag der Bank,
   sonst am Tag seiner Buchung):
   - *Anfang*: der Saldo vor der ersten Zeile (ihr Saldo minus ihr Wert) muss
     die Summe der Postings vor deren Tag sein. Wenn nicht, ist die Historie
@@ -322,25 +411,25 @@ ohne Online-Dienst.
   das Dokument nennen und keinen Zeilenschlüssel haben (PDF-Dokumente),
   werden gelöscht und neu angelegt (Einschränkung: Änderungen, die ein Nutzer
   an ihnen vorgenommen hat, gehen dabei verloren).
-  **Idempotenz je Posting**: ein Posting mit Zeilenschlüssel
-  (`sourceLineHash`, CSV) bleibt stehen und wird über Schlüssel + Konto
-  wiedererkannt, aus demselben Dokument, aus einem überlappenden Export und
-  aus dem anderen Layout. Die Zeile wird nicht noch einmal gebucht; die
-  Bank-Attribute des vorhandenen Postings werden mit den Werten des
-  Dokuments aufgefrischt — ein vorhandener Wert wird nie durch „leer“
-  ersetzt (das alte Layout kennt weder Referenz noch Saldo). Sonst wird
-  nichts angefasst: Betrag, Wert und `memo` des Postings, `description`,
-  `kind`, `executedAt` der Buchung und vom Nutzer ergänzte Gegen-Postings
-  bleiben; `sourceDocument` nennt weiter das Dokument, aus dem die Zeile
-  zuerst gebucht wurde (ein späterer überlappender Export zeigt deshalb nur
-  seine neuen Zeilen als „Buchungen aus dem Dokument“). Ein Übertrag zwischen
-  zwei eigenen Konten, importiert aus beiden Auszügen, bleibt vorerst zwei
-  einseitige Buchungen, jedes Posting mit seinen eigenen Bank-Attributen.
+  **Idempotenz je Posting**: ein Posting mit Zeilenschlüssel bleibt stehen
+  und wird über einen seiner Schlüssel + Konto wiedererkannt, aus demselben
+  Dokument, aus einem überlappenden Export und aus jedem Format, das es
+  schon einmal genannt hat. Die Zeile wird nicht noch einmal gebucht; die
+  Bank-Attribute werden wie oben ergänzt — ein vorhandener Wert wird nie
+  durch „leer“ ersetzt, ein vollständigerer Text nie durch einen gekürzten.
+  Sonst wird nichts angefasst: Betrag, Wert und `memo` des Postings,
+  `description`, `kind`, `executedAt` der Buchung und vom Nutzer ergänzte
+  Gegen-Postings bleiben. Jedes Dokument, das die Zeile nennt, ist eine
+  Quelle des Postings und zeigt die Buchung unter „Buchungen aus dem
+  Dokument“. Ein Übertrag zwischen zwei eigenen Konten, importiert aus beiden
+  Auszügen, bleibt vorerst zwei einseitige Buchungen, jedes Posting mit
+  seinen eigenen Bank-Attributen.
   Schlägt ein erneuter Import fehl, bleibt das frühere Ergebnis gebucht; der
   Grund sagt das.
 - **Ergebnis am Dokument**: `parseStatus` `Parsed` (kein `parseError`),
   `Inconsistent` oder `Failed`; `parseError` enthält die Gründe als
-  technische englische Texte, einer pro Zeile; `documentType`,
+  technische englische Texte, einer pro Zeile; `importNote`, was der Import
+  außer dem Buchen getan hat (eine übernommene Kennung); `documentType`,
   `parserVersion` und `extractedJson` (die extrahierten Felder als
   JSON-Objekt; Datum als `yyyy-MM-dd`) werden gesetzt, sobald ein Skript ein
   Ergebnis geliefert hat.
@@ -389,6 +478,23 @@ Document                      Quelldokument oder Beleg
   originalFile binary
   extractedJson text           Audit-Trail der Parser-Extraktion
   notes        string?
+  account      Account?        Konto, zu dem das Dokument gehört (Upload in der Kontosicht, Zuweisung,
+                               oder vom Import gesetzt, wenn das Dokument sein Konto nennt)
+  importNote   string?         was der Import außer dem Buchen getan hat (z. B. Kennung übernommen)
+  missingIdentifiers MissingIdentifier[]   composite: Kennungen ohne Konto des letzten Imports
+  possibleDuplicates PossibleDuplicate[]   composite: nicht gebuchte Zeilen, die schon gebucht sein können
+
+MissingIdentifier             Kennung ohne Konto, mit dem Vorschlag für das anzulegende Konto
+  kind, value                 wie der Import sie sucht (IBAN | DepotNumber, normalisiert)
+  role         enum            DocumentAccount | OtherAccount
+  name, accountType, institution, institutionName          Vorschlag, vom Nutzer korrigierbar
+  existingAccount Account?    stattdessen: dieses Konto erhält die Kennung
+
+PossibleDuplicate             Zeile, die der Import weder gebucht noch zusammengeführt hat
+  account, lineHash, line, day, amount, text
+  candidates   Posting[]      die Postings mit demselben Betrag und Tag aus anderer Quelle
+  decision     enum?           SameBooking | SeparateBooking (leer = offen)
+  target       Posting?       bei SameBooking: der Kandidat
 
 Transaction                   eine Buchung mit ≥2 Postings (einseitig, solange Unbalanced);
                               hält, was ihren Postings gemeinsam ist
@@ -416,10 +522,17 @@ Posting                       Eintrag auf einem Konto
   statedBalance Double?       Saldo nach der Zeile laut Bank (Referenzwert, nie die Wahrheit)
   originalAmount, originalCurrency, exchangeRate           Fremdwährung
   price, tradingVenue, executionTime                       Wertpapier-Posting eines Handels
-  sourceDocument Document?    Dokument, aus dem das Posting zuerst gebucht wurde
-  sourceLine Integer?         Zeile in diesem Dokument, 1 = dessen älteste Zeile (Reihenfolge innerhalb
+  sources   PostingSource[]   composite: je Dokument, das die Bewegung nennt, eine Quelle; die erste ist
+                              das Dokument, aus dem gebucht wurde (leer bei Postings von Hand)
+  sourceDocuments Document[]  berechnet: die Dokumente der Quellen
+
+PostingSource                 ein Dokument, das die Bewegung eines Postings nennt
+  document  Document
+  documentType String?        als welcher Dokumenttyp die Zeile gelesen wurde
+  line      Integer?          Zeile in diesem Dokument, 1 = dessen älteste Zeile (Reihenfolge innerhalb
                               eines Tages; nur innerhalb eines Dokuments vergleichbar)
-  sourceLineHash String?      Zeilenschlüssel für den idempotenten Import (CSV)
+  lineHash  String?           Zeilenschlüssel in diesem Format für den idempotenten Import (CSV: Hash;
+                              PayPal: "PayPal:" + Transaktionscode); leer bei Dokumenten als Ganzes
 
 Snapshot                      Stichtagsbestand zur Validierung
   account, snapshotDate, totalValue
@@ -434,7 +547,9 @@ Anzeigenamen berechnet das Modell (`<label>`-Annotation, Regeln in
 `haumacher.de.finanzen.ledger.Accounts`): ein Konto heißt „Girokonto (ING, …1234)“ — Name, Institut
 und die letzten vier Zeichen der Hauptkennung, bei Unterkonten ohne eigene Kennung die des nächsten
 Kontos darüber —, eine Buchung „Datum Beschreibung“, ein Snapshot „Konto, Stichtag“, ein Posting
-„Konto: Betrag“. Bestand, Buchwert und Snapshot-Abgleich einer Depotposition werden zur Anzeige aus
+„Konto: Betrag“. Was eine Tabelle von einer Buchung in einer Zeile zeigt — Konten,
+Auftraggeber/Empfänger, Umsatz, offener Betrag — wird aus ihren Postings berechnet
+(`haumacher.de.finanzen.ledger.Transactions`). Bestand, Buchwert und Snapshot-Abgleich einer Depotposition werden zur Anzeige aus
 Postings und Snapshots berechnet (`haumacher.de.finanzen.ledger.Positions`, als TL-Script-Funktionen
 `finLedger…`) und nirgends gespeichert.
 
@@ -493,13 +608,13 @@ Drei Designentscheidungen, die das Verhalten prägen:
 | I18N | Labels und Tooltips für jeden Type/Attribut/Classifier in `messages_en` und `messages_de` |
 | Parser-Bausteine Java | in der App (`haumacher.de.finanzen.parser`): `PageText`, `Region`, Regionen/Spalten, Feld-Extraktor, Wert-Parser; als TL-Script-Funktionen mit Präfix `fin` |
 | Parser ING-Wertpapierabrechnung (Java) | funktioniert für 2 Layout-Varianten (Kauf) |
-| Weitere Parser-Skripte | `ING:Bestandsdetails` (Snapshot einer Depotposition), `ING:Jahresdepotauszug` (Snapshot des ganzen Depots, mehrseitig), `ING:Umsatzanzeige` (Giro-CSV, einseitige Buchungen mit Zeilenschlüssel); Vertrag in `WEB-INF/parsers/README.md` |
+| Weitere Parser-Skripte | `ING:Bestandsdetails` (Snapshot einer Depotposition), `ING:Jahresdepotauszug` (Snapshot des ganzen Depots, mehrseitig), `ING:Umsatzanzeige` (Giro-CSV, einseitige Buchungen mit Zeilenschlüssel), `PayPal:Aktivitaeten` (Export der PayPal-Aktivitäten als CSV: Konto des Dokuments, Transaktionscode als Zeilenschlüssel, Entgelt als eigenes Posting, Saldo je Zeile, Fremdwährung über die Umrechnungszeilen); Vertrag in `WEB-INF/parsers/README.md` |
 | Plausibilitätsprüfung Parser | Basis-Checks in beiden Parsern |
 | Bilanz-Plausibilität / Snapshot-Abgleich | im Buchungsschritt: Σ `value` = 0 je vorgeschlagener Buchung, Abgleich von Depot-, Positions- und Kontosaldo-Snapshots gegen die Postings bis zum Stichtag; `balanceStatus` berechnet das Modell |
 | Parser als TL-Script über Baustein-Funktionen | ING-Wertpapierabrechnung (Kauf) als Skript `WEB-INF/parsers/ING/Wertpapierabrechnung.tlscript`, beide Layout-Varianten; Ergebnisstruktur und Parse-API vorhanden |
-| Import-Pipeline (#4) | Upload mit Inhalts-Hash und Duplikat-Schutz, Erkennung des Dokumenttyps, generischer Buchungsschritt (`haumacher.de.finanzen.importer`), Gründe im Eingang, erneuter Import; siehe „Import-Pipeline“ |
+| Import-Pipeline (#4) | Upload mit Inhalts-Hash und Duplikat-Schutz, Erkennung des Dokumenttyps, generischer Buchungsschritt (`haumacher.de.finanzen.importer`), Gründe im Eingang, erneuter Import; eine Buchung aus mehreren Quellen wird einmal gebucht (#18); Konto des Dokuments, Upload in der Kontosicht, Konto aus Dokument anlegen (#16, #13); siehe „Import-Pipeline“ |
 | Buchungs-Store + Aggregation | Parser-Ergebnis → Buchungen/Snapshots steht; Bestand und Buchwert je Depotposition berechnet die Depots-Seite (`finLedger…`); Salden als Modell-Attribut und Summen übergeordneter Konten offen (#8) |
-| UI (React-Views) | Eingang, Konten (Baum mit Institut und Kennung + Kontoblatt), Depots (Positionen je Depot mit Stückzahl, Buchwert und Abgleich gegen den neuesten Snapshot), Buchungen (mit Postings und Summe), Dokumente, Wertpapiere, Institute, Bestandsabgleich; mobil nutzbar (`adaptive-detail`). Upload und „Importieren / neu parsen“ auf der Dokumente-Seite; Snapshots entstehen nur aus Dokumenten (kein Anlegen von Hand) |
+| UI (React-Views) | Eingang, Konten (Baum mit Institut und Kennung + Kontoblatt), Depots (Positionen je Depot mit Stückzahl, Buchwert und Abgleich gegen den neuesten Snapshot), Buchungen (mit Postings und Summe), Dokumente, Wertpapiere, Institute, Bestandsabgleich; mobil nutzbar (`adaptive-detail`). Upload in der Kontosicht (Reiter „Dokumente“ auf Konten und Depots) und auf der Dokumente-Seite, dort auch „Importieren / neu parsen“, „Konto zuweisen“, „Konto aus Dokument anlegen“ und der Reiter „Mögliche Dubletten“; Eingang und Journal zeigen Konto, Auftraggeber/Empfänger und Betrag je Buchung; Snapshots entstehen nur aus Dokumenten (kein Anlegen von Hand) |
 
 ### Repo-Struktur
 

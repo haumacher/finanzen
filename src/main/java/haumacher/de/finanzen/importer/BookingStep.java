@@ -24,8 +24,11 @@ import com.top_logic.model.TLClassifier;
 import com.top_logic.model.TLObject;
 import com.top_logic.util.Resources;
 
+import haumacher.de.finanzen.importer.BookingTexts.Agreement;
+import haumacher.de.finanzen.ledger.Accounts;
 import haumacher.de.finanzen.ledger.BalanceStatusRule;
 import haumacher.de.finanzen.ledger.PostingOrder;
+import haumacher.de.finanzen.ledger.PostingSources;
 import haumacher.de.finanzen.parser.result.AccountRef;
 import haumacher.de.finanzen.parser.result.CheckResult;
 import haumacher.de.finanzen.parser.result.ParseResult;
@@ -39,45 +42,83 @@ import haumacher.de.finanzen.parser.result.ProposedTransaction;
  * it is not booked.
  *
  * <p>
- * The step runs inside the transaction of its caller ({@link DocumentImporter#book}) and is all or
- * nothing per document. It works in three phases, and only the last one writes bookkeeping data:
+ * The step runs inside the transaction of its caller ({@link DocumentImporter#book}). It works in
+ * three phases, and only the last one writes bookkeeping data:
  * </p>
  *
  * <ol>
- * <li><b>Checks</b>: a failed named check of the script, or a proposed transaction with two or more
- * postings whose values do not sum up to exactly 0, makes the document <code>Inconsistent</code>.
- * A proposed transaction with exactly one posting is one-sided by design (a row of an account
- * statement) and is booked.</li>
- * <li><b>Resolution</b>: every account reference is looked up. A bank account (IBAN) or depot that
- * no account carries as identifier, or that several accounts carry, stops the line: the document is
- * <code>Failed</code> and the reason names the identifier to create.</li>
+ * <li><b>Checks</b>: a failed named check of the script, or a proposed transaction whose values do
+ * not sum up to exactly 0 although it is not {@link ProposedTransaction#incompleteByDesign()
+ * incomplete by design}, makes the document <code>Inconsistent</code>. A transaction the script
+ * marked as incomplete, or one with a single posting (a row of an account statement), is booked as
+ * unbalanced.</li>
+ * <li><b>Resolution</b>: every account reference is looked up. The account of the document
+ * (<code>Document.account</code>) takes part, see below. A bank account (IBAN) or depot that no
+ * account carries as identifier, or that several accounts carry, stops the line: the document is
+ * <code>Failed</code>, the reason names the identifier, and the identifiers without account are
+ * recorded in <code>Document.missingIdentifiers</code> for the commands creating or assigning
+ * accounts.</li>
  * <li><b>Booking</b>: the previous result of the document is removed, instruments, depot position
- * accounts and category accounts that do not exist yet are created, the transactions with their
- * postings and the snapshots with their positions are created, and the result is reconciled with the
- * books: the snapshots, and the balance a statement states per line. A difference keeps the
- * bookings and the snapshot, but makes the document <code>Inconsistent</code>.</li>
+ * accounts and category accounts that do not exist yet are created, the lines that are booked
+ * already are recognized (see below), the other transactions with their postings and the snapshots
+ * with their positions are created, and the result is reconciled with the books: the snapshots, and
+ * the balance a statement states per line. A difference keeps the bookings and the snapshot, but
+ * makes the document <code>Inconsistent</code>.</li>
  * </ol>
  *
  * <p>
+ * <b>The account of a document</b>: the account it was uploaded into or the user assigned
+ * (<code>Document.account</code>). A reference {@link AccountRef.DocumentAccount} resolves to it; a
+ * document without it stops. A document that names its own account by identifier (the account of a
+ * statement, the depot of a settlement: {@link ParseResult#account()} or derived, see
+ * {@link #ownRef()}) is compared with it:
+ * </p>
+ * <ul>
+ * <li>the identifier belongs to this account (or to an account above it): fine;</li>
+ * <li>no account has the identifier and this account has none of that kind: the identifier is added
+ * to the account, and <code>Document.importNote</code> says so;</li>
+ * <li>the identifier belongs to another account, or this account has another identifier of that
+ * kind, or this account is of the other sort (a depot number for a bank account, an IBAN for a
+ * depot): the document is <code>Failed</code> naming both, nothing is booked.</li>
+ * </ul>
+ * <p>
+ * A document without account that names an account the books know gets it as its account.
+ * </p>
+ *
+ * <p>
  * <b>What a document says about a movement belongs to its posting</b>: the bank attributes
- * ({@link ProposedPosting#BANK_ATTRIBUTES}), the document itself (<code>sourceDocument</code>) and
- * the row key (<code>sourceLineHash</code>). The transactions of a document are those with a posting
- * naming it.
+ * ({@link ProposedPosting#BANK_ATTRIBUTES}) and a <code>PostingSource</code> per document stating
+ * the movement, with the position of the line and its row key in that document. The transactions of
+ * a document are those with a posting that has a source naming it.
  * </p>
  *
  * <p>
- * <b>Idempotence per posting</b>: a proposed posting whose row key exists on a posting of the same
- * account, whichever document that came from, is the same line of the bank. It is not booked again;
- * the bank attributes of the existing posting are refreshed with the values this document states (a
- * value is never replaced by none, so a layout that states less loses nothing). Nothing else is
- * touched: the posting keeps the document it came from first and its position in that document
- * (<code>sourceDocument</code> and <code>sourceLine</code> belong together), its amount, value and memo, and its
- * transaction keeps description, kind, date and the postings a user added.
+ * <b>One booking, several sources</b>: a line of a statement is booked once, from whichever
+ * documents it arrives.
+ * </p>
+ * <ol>
+ * <li><b>Within a format</b>: a proposed posting whose row key is a key of a posting of the same
+ * account (of any of its sources) is that posting.</li>
+ * <li><b>Across formats</b>: a proposed posting with a row key that is not known is compared with
+ * the postings of the same account and amount that were read from a statement line and are not yet
+ * recognized as a line of this document, and whose day is the same ({@link #sameDay}). The texts
+ * decide by the rules of {@link BookingTexts} and {@link LineMatching}: the line is one of these
+ * postings, a new booking, or - rarely - undecided.</li>
+ * </ol>
+ * <p>
+ * A recognized line is not booked again. Its posting gets the document as a further source and what
+ * the document adds ({@link #merge}): an attribute the posting lacks is set; of two texts that
+ * agree the more complete one is kept; where they really differ, the line the posting was booked
+ * from first wins (a line with the row key of the first source writes its values again, a line of
+ * another format changes nothing). Amount, value, memo, and the description, kind, date and further postings of the
+ * transaction are never touched. An undecided line is not booked: it is recorded in
+ * <code>Document.possibleDuplicates</code> with its candidates, the document is
+ * <code>Inconsistent</code> with the reason, and the next import follows the decision of the user.
  * </p>
  *
  * <p>
- * The reasons stored in <code>Document#parseError</code> are technical English texts, one reason per
- * line.
+ * The reasons stored in <code>Document#parseError</code> and the notes in
+ * <code>Document#importNote</code> are technical English texts, one per line.
  * </p>
  */
 public class BookingStep {
@@ -89,10 +130,20 @@ public class BookingStep {
 	public static final double QUANTITY_TOLERANCE = 0.00001;
 
 	/**
-	 * The categories whose account is created with the type <code>Income</code>; the account of
-	 * every other category is created as <code>Expense</code>.
+	 * Categories whose account is created with the type <code>Income</code>, if the script does not
+	 * state the type: a hint that wins over the sign of the first posting.
 	 */
 	public static final Set<String> INCOME_CATEGORIES = Set.of("income", "interest", "dividend", "distribution");
+
+	/**
+	 * Categories whose account is created with the type <code>Expense</code>, if the script does not
+	 * state the type: a hint that wins over the sign of the first posting (a discount on a fee does
+	 * not make fees an income).
+	 */
+	public static final Set<String> EXPENSE_CATEGORIES = Set.of("fee", "tax", "expense");
+
+	/** Prefix of the resource keys naming the account proposed for an identifier without account. */
+	public static final String ACCOUNT_NAME_PREFIX = "finanzen.import.account.";
 
 	/** Prefix of the resource keys naming the account created for a category. */
 	public static final String CATEGORY_NAME_PREFIX = "finanzen.import.category.";
@@ -115,11 +166,37 @@ public class BookingStep {
 
 	private final Map<String, TLObject> _instrumentsByIsin = new HashMap<>();
 
-	/** The postings that have a row key, by that key; filled when first needed. */
+	/** The postings that have a row key, by each of their keys; filled when first needed. */
 	private Map<String, List<TLObject>> _postingsByRowKey;
 
-	/** The postings this run created or recognized by their row key. */
+	/** The postings this run created or recognized as a line of the document. */
 	private final Set<TLObject> _own = Collections.newSetFromMap(new IdentityHashMap<>());
+
+	/** The account of each proposed posting. */
+	private final Map<ProposedPosting, TLObject> _accounts = new IdentityHashMap<>();
+
+	/** The proposed postings that are booked already, with their posting. */
+	private final Map<ProposedPosting, TLObject> _known = new IdentityHashMap<>();
+
+	/** Those of {@link #_known} that were recognized by comparison, not by their row key. */
+	private final Set<ProposedPosting> _compared = Collections.newSetFromMap(new IdentityHashMap<>());
+
+	/** The proposed postings that may be booked already, with their candidates. */
+	private final Map<ProposedPosting, List<TLObject>> _undecided = new IdentityHashMap<>();
+
+	/** The statement lines booked on an account, by the canonical text of their amount. */
+	private final Map<TLObject, Map<String, List<TLObject>>> _linesByAmount = new IdentityHashMap<>();
+
+	/** The account the document belongs to, <code>null</code> if it has none. */
+	private TLObject _documentAccount;
+
+	/** The identifier the document names its own account by that was refused, as index key. */
+	private String _refused;
+
+	/** The identifiers no account has, by index key. */
+	private final Map<String, Missing> _missing = new LinkedHashMap<>();
+
+	private final List<String> _notes = new ArrayList<>();
 
 	/** The lines of this result that state the balance of their account, in the order of the result. */
 	private final List<Line> _lines = new ArrayList<>();
@@ -146,25 +223,34 @@ public class BookingStep {
 		_document.tUpdateByName("documentType", _result.documentType());
 		_document.tUpdateByName("parserVersion", _result.parserVersion());
 		_document.tUpdateByName("extractedJson", FieldsJson.toJson(_result.fields()));
+		_document.tUpdateByName("importNote", null);
 
 		List<String> contradictions = contradictions();
 		if (!contradictions.isEmpty()) {
+			recordMissing();
 			notBooked("Inconsistent", contradictions);
 			return;
 		}
 
 		loadBooks();
+		resolveDocumentAccount();
 		resolveAll();
+		_document.tUpdateByName("importNote", _notes.isEmpty() ? null : String.join("\n", _notes));
+		recordMissing();
 		if (!_stops.isEmpty()) {
 			notBooked("Failed", new ArrayList<>(_stops));
 			return;
 		}
 
 		removePreviousResult();
-		for (ProposedTransaction transaction : _result.transactions()) {
-			book(transaction);
-		}
+		recognize();
 		List<String> differences = new ArrayList<>();
+		List<TLObject> duplicates = new ArrayList<>();
+		for (ProposedTransaction transaction : _result.transactions()) {
+			book(transaction, differences, duplicates);
+		}
+		replaceParts("possibleDuplicates", duplicates);
+		// The reconciliations are the safety net of the recognition above: they run after it.
 		for (ProposedSnapshot snapshot : _result.snapshots()) {
 			differences.addAll(book(snapshot));
 		}
@@ -179,7 +265,7 @@ public class BookingStep {
 
 	private void notBooked(String status, List<String> reasons) {
 		List<String> lines = new ArrayList<>(reasons);
-		int transactions = previousTransactions().size();
+		int transactions = PostingSources.transactionsOf(_document).size();
 		int snapshots = previousSnapshots().size();
 		if (transactions + snapshots > 0) {
 			lines.add("The result of the previous import was kept: " + transactions + " transaction(s), " + snapshots
@@ -193,6 +279,17 @@ public class BookingStep {
 		_document.tUpdateByName("parseError", reason);
 	}
 
+	/** Replaces the parts of a composition of the document. */
+	private void replaceParts(String reference, List<TLObject> parts) {
+		List<TLObject> old = new ArrayList<>(Fin.list(_document, reference));
+		_document.tUpdateByName(reference, parts);
+		for (TLObject part : old) {
+			if (part.tValid() && !parts.contains(part)) {
+				part.tDelete();
+			}
+		}
+	}
+
 	// Phase 1: checks.
 
 	private List<String> contradictions() {
@@ -202,7 +299,7 @@ public class BookingStep {
 		}
 		int index = 1;
 		for (ProposedTransaction transaction : _result.transactions()) {
-			if (transaction.postings().size() >= 2 && !transaction.balanced()) {
+			if (!transaction.incompleteByDesign() && !transaction.balanced()) {
 				result.add("Transaction " + index + describe(transaction) + " is not balanced: the values of its "
 					+ transaction.postings().size() + " postings sum up to " + transaction.valueSum().toPlainString()
 					+ " instead of 0.");
@@ -269,6 +366,151 @@ public class BookingStep {
 		return isin.replaceAll("\\s+", "").toUpperCase();
 	}
 
+	/**
+	 * The account the document names as its own, as the script says or else derived: the account of
+	 * the first snapshot; otherwise the one depot the postings name (a settlement belongs to the
+	 * depot, not to the settlement account); otherwise the one bank account they name. A position of
+	 * a depot stands for the depot.
+	 *
+	 * @return The reference ({@link AccountRef.Iban}, {@link AccountRef.Depot} or
+	 *         {@link AccountRef.DocumentAccount}), <code>null</code> if the document names none or
+	 *         several.
+	 */
+	AccountRef ownRef() {
+		if (_result.account() != null) {
+			return whole(_result.account());
+		}
+		for (ProposedSnapshot snapshot : _result.snapshots()) {
+			return whole(snapshot.account());
+		}
+		Set<String> depots = new LinkedHashSet<>();
+		Set<String> ibans = new LinkedHashSet<>();
+		boolean unnamed = false;
+		for (ProposedTransaction transaction : _result.transactions()) {
+			for (ProposedPosting posting : transaction.postings()) {
+				AccountRef ref = posting.account();
+				if (ref instanceof AccountRef.Depot depot) {
+					depots.add(normalize(DEPOT_NUMBER, depot.depot()));
+				} else if (ref instanceof AccountRef.DepotPosition position) {
+					depots.add(normalize(DEPOT_NUMBER, position.depot()));
+				} else if (ref instanceof AccountRef.Iban iban) {
+					ibans.add(normalize(IBAN, iban.iban()));
+				} else if (ref instanceof AccountRef.DocumentAccount) {
+					unnamed = true;
+				}
+			}
+		}
+		if (unnamed) {
+			return new AccountRef.DocumentAccount();
+		}
+		if (depots.size() == 1) {
+			return new AccountRef.Depot(depots.iterator().next());
+		}
+		if (depots.isEmpty() && ibans.size() == 1) {
+			return new AccountRef.Iban(ibans.iterator().next());
+		}
+		return null;
+	}
+
+	private static AccountRef whole(AccountRef ref) {
+		if (ref instanceof AccountRef.DepotPosition position) {
+			return new AccountRef.Depot(position.depot());
+		}
+		return ref instanceof AccountRef.Category ? null : ref;
+	}
+
+	/**
+	 * Brings the account of the document and the account the document names together, see
+	 * {@link BookingStep}.
+	 */
+	private void resolveDocumentAccount() {
+		_documentAccount = (TLObject) _document.tValueByName("account");
+		AccountRef own = ownRef();
+		String kind;
+		String value;
+		if (own instanceof AccountRef.Iban iban) {
+			kind = IBAN;
+			value = normalize(IBAN, iban.iban());
+		} else if (own instanceof AccountRef.Depot depot) {
+			kind = DEPOT_NUMBER;
+			value = normalize(DEPOT_NUMBER, depot.depot());
+		} else {
+			return;
+		}
+		List<TLObject> named = accounts(kind, value);
+		if (_documentAccount == null) {
+			if (named.size() == 1) {
+				_documentAccount = named.get(0);
+				_document.tUpdateByName("account", _documentAccount);
+			}
+			return;
+		}
+		if (named.size() > 1) {
+			// Reported as ambiguous where the reference is resolved.
+			return;
+		}
+		if (named.size() == 1) {
+			TLObject account = named.get(0);
+			if (account != _documentAccount && !isAbove(account, _documentAccount)) {
+				_refused = key(kind, value);
+				_stops.add("The document names the " + kind + " " + value + " of the account " + label(account)
+					+ ", but it belongs to the account " + label(_documentAccount)
+					+ " (it was uploaded there, or that account was assigned to it). Nothing was booked. Assign the account "
+					+ label(account) + " to the document, or correct the identifiers of the accounts, and run the import again.");
+			}
+			return;
+		}
+
+		// No account has the identifier: the account the user chose gets it, if nothing speaks against it.
+		String otherKind = IBAN.equals(kind) ? DEPOT_NUMBER : IBAN;
+		String existing = Accounts.identifier(_documentAccount, kind, LocalDate.now());
+		String sort = null;
+		if (_documentAccount.tValueByName("instrument") != null) {
+			sort = "the position of a security";
+		} else if (Accounts.hasIdentifier(_documentAccount, otherKind)) {
+			sort = IBAN.equals(otherKind) ? "a bank account (it has an IBAN)" : "a depot (it has a depot number)";
+		}
+		if (existing != null) {
+			_refused = key(kind, value);
+			_stops.add("The document names the " + kind + " " + value + ", but the account " + label(_documentAccount)
+				+ " it belongs to has the " + kind + " " + normalize(kind, existing)
+				+ ". Nothing was booked. Assign the right account to the document, or add the identifier to the account"
+				+ " if it has both, and run the import again.");
+		} else if (sort != null) {
+			_refused = key(kind, value);
+			_stops.add("The document names the " + kind + " " + value + ", but the account " + label(_documentAccount)
+				+ " it belongs to is " + sort + ". Nothing was booked. Upload the document in the view of the "
+				+ (IBAN.equals(kind) ? "bank account" : "depot") + " it belongs to, or assign that account to it.");
+		} else {
+			addIdentifier(_documentAccount, kind, value);
+			_accountsByIdentifier.computeIfAbsent(key(kind, value), x -> new ArrayList<>()).add(_documentAccount);
+			_notes.add("The " + kind + " " + value + " of the document was added to the account "
+				+ label(_documentAccount) + ".");
+		}
+	}
+
+	private static boolean isAbove(TLObject ancestor, TLObject account) {
+		Set<TLObject> seen = new LinkedHashSet<>();
+		for (TLObject current = (TLObject) account.tValueByName("parent"); current != null
+			&& seen.add(current); current = (TLObject) current.tValueByName("parent")) {
+			if (current == ancestor) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** Gives the account an identifier and makes it findable by it. */
+	static TLObject addIdentifier(TLObject account, String kind, String value) {
+		TLObject identifier = Fin.create("AccountIdentifier");
+		identifier.tUpdateByName("kind", Fin.classifier("IdentifierKind", kind));
+		identifier.tUpdateByName("value", normalize(kind, value));
+		List<TLObject> identifiers = new ArrayList<>(Fin.list(account, "identifiers"));
+		identifiers.add(identifier);
+		account.tUpdateByName("identifiers", identifiers);
+		return identifier;
+	}
+
 	private void resolveAll() {
 		for (ProposedTransaction transaction : _result.transactions()) {
 			for (ProposedPosting posting : transaction.postings()) {
@@ -304,11 +546,21 @@ public class BookingStep {
 			if (accounts.size() > 1) {
 				_stops.add(ambiguous(CATEGORY, category.category(), accounts));
 			}
+		} else if (_documentAccount == null) {
+			_stops.add("The document does not name its account. Upload it in the view of the account it belongs to,"
+				+ " or assign an account to the document, and run the import again.");
 		}
 	}
 
 	private List<TLObject> accounts(String kind, String value) {
-		return _accountsByIdentifier.getOrDefault(key(kind, value), List.of());
+		List<TLObject> result = new ArrayList<>();
+		// The index is filled before identifiers are added in this run: ask the accounts again.
+		for (TLObject account : _accountsByIdentifier.getOrDefault(key(kind, value), List.of())) {
+			if (account.tValid()) {
+				result.add(account);
+			}
+		}
+		return result;
 	}
 
 	/**
@@ -322,11 +574,16 @@ public class BookingStep {
 		if (accounts.size() == 1) {
 			return accounts.get(0);
 		}
+		if (key(kind, value).equals(_refused)) {
+			// The reason is recorded already.
+			return null;
+		}
 		if (accounts.isEmpty()) {
 			String what = IBAN.equals(kind) ? "bank account" : "depot";
 			_stops.add("Unknown " + what + ": no account has an identifier of kind " + kind + " with the value "
 				+ normalize(kind, value) + ". Create the account (or add this identifier to the existing account)"
 				+ " and run the import again.");
+			_missing.computeIfAbsent(key(kind, value), x -> new Missing(kind, normalize(kind, value)));
 		} else {
 			_stops.add(ambiguous(kind, value, accounts));
 		}
@@ -350,19 +607,78 @@ public class BookingStep {
 			.toList();
 	}
 
-	// Phase 3: booking.
+	/**
+	 * An identifier the document names that no account has.
+	 */
+	private record Missing(String kind, String value) {
+		// Pure data.
+	}
 
-	/** The transactions with a posting that names the document. */
-	private List<TLObject> previousTransactions() {
-		Set<TLObject> transactions = new LinkedHashSet<>();
-		for (TLObject posting : Fin.referers(_document, "Posting", "sourceDocument")) {
-			TLObject transaction = posting.tValid() ? posting.tContainer() : null;
-			if (transaction != null) {
-				transactions.add(transaction);
+	/**
+	 * Stores the identifiers without account in the document, each with the proposal for its
+	 * account: the type <code>Asset</code>; for the account of the document the name the document
+	 * states (field <code>accountName</code>) and the institution of the name it states (field
+	 * <code>bank</code>, compared without regard to case; as text if there is no such institution);
+	 * for another account the institution of the account of the document; and as name otherwise
+	 * the kind of account with the end of the identifier.
+	 */
+	private void recordMissing() {
+		List<TLObject> parts = new ArrayList<>();
+		AccountRef own = _missing.isEmpty() ? null : ownRef();
+		String ownKey = own instanceof AccountRef.Iban iban ? key(IBAN, iban.iban())
+			: own instanceof AccountRef.Depot depot ? key(DEPOT_NUMBER, depot.depot()) : null;
+		for (Map.Entry<String, Missing> entry : _missing.entrySet()) {
+			Missing missing = entry.getValue();
+			boolean isOwn = entry.getKey().equals(ownKey);
+			TLObject part = Fin.create("MissingIdentifier");
+			part.tUpdateByName("kind", Fin.classifier("IdentifierKind", missing.kind()));
+			part.tUpdateByName("value", missing.value());
+			part.tUpdateByName("role", Fin.classifier("IdentifierRole", isOwn ? "DocumentAccount" : "OtherAccount"));
+			part.tUpdateByName("accountType", Fin.classifier("AccountType", "Asset"));
+			String name = isOwn ? field("accountName") : null;
+			part.tUpdateByName("name", name != null ? name : defaultName(missing.kind(), missing.value()));
+			String bank = isOwn ? field("bank") : null;
+			TLObject institution = bank == null ? null : institution(bank);
+			if (institution == null && !isOwn && _documentAccount != null) {
+				institution = Accounts.institution(_documentAccount);
+			}
+			part.tUpdateByName("institution", institution);
+			part.tUpdateByName("institutionName", institution == null ? bank : null);
+			parts.add(part);
+		}
+		replaceParts("missingIdentifiers", parts);
+	}
+
+	private String field(String name) {
+		return _result.fields().get(name) instanceof String text && !text.isBlank() ? text.trim() : null;
+	}
+
+	/**
+	 * The institution with the given name, compared without regard to case.
+	 *
+	 * @return The institution, <code>null</code> if there is none.
+	 */
+	static TLObject institution(String name) {
+		for (TLObject institution : Fin.all("Institution")) {
+			String other = Fin.text(institution, "name");
+			if (other != null && other.equalsIgnoreCase(name.trim())) {
+				return institution;
 			}
 		}
-		return new ArrayList<>(transactions);
+		return null;
 	}
+
+	/**
+	 * The name proposed for the account of an identifier: the text of the resource key
+	 * {@value #ACCOUNT_NAME_PREFIX} + kind in the language of the importing user, with the end of
+	 * the identifier.
+	 */
+	static String defaultName(String kind, String value) {
+		ResKey key = ResKey.fallback(ResKey.legacy(ACCOUNT_NAME_PREFIX + kind), ResKey.text(kind + " {0}"));
+		return Resources.getInstance().getString(key).replace("{0}", Accounts.mask(value));
+	}
+
+	// Phase 3: booking.
 
 	private List<TLObject> previousSnapshots() {
 		return new ArrayList<>(Fin.referers(_document, "Snapshot", "sourceDocument"));
@@ -375,10 +691,10 @@ public class BookingStep {
 	 * did with it.
 	 */
 	private void removePreviousResult() {
-		for (TLObject transaction : previousTransactions()) {
+		for (TLObject transaction : PostingSources.transactionsOf(_document)) {
 			boolean keyed = false;
 			for (TLObject posting : Fin.list(transaction, "postings")) {
-				keyed |= Fin.text(posting, "sourceLineHash") != null;
+				keyed |= !PostingSources.keys(posting).isEmpty();
 			}
 			if (!keyed) {
 				transaction.tDelete();
@@ -389,24 +705,213 @@ public class BookingStep {
 		}
 	}
 
-	private void book(ProposedTransaction proposal) {
-		List<TLObject> accounts = new ArrayList<>();
-		for (ProposedPosting posting : proposal.postings()) {
-			accounts.add(account(posting.account()));
+	/**
+	 * Finds the lines of the result that are booked already: by their row key, and the others by
+	 * comparison with the lines of other sources, see {@link BookingStep}.
+	 */
+	private void recognize() {
+		List<ProposedPosting> open = new ArrayList<>();
+		for (ProposedTransaction proposal : _result.transactions()) {
+			boolean known = false;
+			List<ProposedPosting> keyed = new ArrayList<>();
+			for (ProposedPosting proposed : proposal.postings()) {
+				TLObject account = account(proposed.account(), proposed.value());
+				_accounts.put(proposed, account);
+				String rowKey = rowKey(proposed);
+				TLObject existing = booked(rowKey, account);
+				if (existing != null) {
+					known = true;
+					_known.put(proposed, existing);
+					_own.add(existing);
+				} else if (rowKey != null) {
+					keyed.add(proposed);
+				}
+			}
+			if (!known) {
+				// A transaction with a line known by its key is known as a whole.
+				open.addAll(keyed);
+			}
+		}
+
+		// What the user decided about lines an earlier import left open.
+		Map<String, TLObject> decisions = new HashMap<>();
+		for (TLObject duplicate : Fin.list(_document, "possibleDuplicates")) {
+			if (duplicate.tValueByName("decision") != null) {
+				decisions.put(Fin.text(duplicate, "lineHash"), duplicate);
+			}
+		}
+		Map<TLObject, Map<String, List<ProposedPosting>>> buckets = new LinkedHashMap<>();
+		for (ProposedPosting proposed : open) {
+			TLObject account = _accounts.get(proposed);
+			TLObject decision = decisions.get(rowKey(proposed));
+			if (decision != null && decision.tValueByName("account") == account) {
+				if ("SeparateBooking".equals(((TLClassifier) decision.tValueByName("decision")).getName())) {
+					continue;
+				}
+				TLObject target = (TLObject) decision.tValueByName("target");
+				if (target != null && target.tValid() && target.tValueByName("account") == account
+					&& !_own.contains(target)) {
+					recognized(proposed, target);
+					continue;
+				}
+			}
+			buckets.computeIfAbsent(account, x -> new LinkedHashMap<>())
+				.computeIfAbsent(canonical(proposed.amount()), x -> new ArrayList<>()).add(proposed);
+		}
+		for (Map.Entry<TLObject, Map<String, List<ProposedPosting>>> byAccount : buckets.entrySet()) {
+			for (Map.Entry<String, List<ProposedPosting>> bucket : byAccount.getValue().entrySet()) {
+				compare(bucket.getValue(), candidates(byAccount.getKey(), bucket.getKey()));
+			}
+		}
+	}
+
+	private void recognized(ProposedPosting proposed, TLObject posting) {
+		_known.put(proposed, posting);
+		_compared.add(proposed);
+		_own.add(posting);
+	}
+
+	/** The canonical text of an amount: without trailing zeros. */
+	private static String canonical(BigDecimal amount) {
+		return amount.signum() == 0 ? "0" : amount.stripTrailingZeros().toPlainString();
+	}
+
+	/**
+	 * The postings on the account with the given amount that were read from a statement line (they
+	 * have a row key) and are not yet recognized as a line of this document, in the order of the
+	 * ledger.
+	 */
+	private List<TLObject> candidates(TLObject account, String amount) {
+		Map<String, List<TLObject>> byAmount = _linesByAmount.get(account);
+		if (byAmount == null) {
+			byAmount = new HashMap<>();
+			for (TLObject posting : PostingOrder.sorted(Fin.referers(account, "Posting", "account"))) {
+				if (!posting.tValid() || posting.tContainer() == null || PostingSources.keys(posting).isEmpty()) {
+					continue;
+				}
+				String key = canonical(BigDecimal.valueOf(((Number) posting.tValueByName("amount")).doubleValue()));
+				byAmount.computeIfAbsent(key, x -> new ArrayList<>()).add(posting);
+			}
+			_linesByAmount.put(account, byAmount);
+		}
+		return byAmount.getOrDefault(amount, List.of()).stream().filter(posting -> !_own.contains(posting)).toList();
+	}
+
+	/** Decides the lines of one account and amount against the candidates. */
+	private void compare(List<ProposedPosting> proposals, List<TLObject> candidates) {
+		if (candidates.isEmpty()) {
+			return;
+		}
+		List<ProposedPosting> lines = new ArrayList<>(proposals);
+		if (lines.stream().allMatch(line -> line.sourceLine() != null)) {
+			lines.sort(Comparator.comparing(ProposedPosting::sourceLine));
+		}
+		Agreement[][] table = new Agreement[lines.size()][candidates.size()];
+		for (int n = 0; n < lines.size(); n++) {
+			ProposedPosting line = lines.get(n);
+			LocalDate[] days = days(line);
+			for (int m = 0; m < candidates.size(); m++) {
+				TLObject candidate = candidates.get(m);
+				LocalDate valueDate = Fin.day((Date) candidate.tValueByName("valueDate"));
+				LocalDate bookingDate = Fin.day((Date) candidate.tValueByName("bookingDate"));
+				if (valueDate == null && bookingDate == null) {
+					bookingDate = transactionDay(candidate);
+				}
+				if (sameDay(days[0], days[1], valueDate, bookingDate)) {
+					table[n][m] = BookingTexts.compare(line.counterparty(), line.purpose(),
+						Fin.text(candidate, "counterparty"), Fin.text(candidate, "purpose"));
+				}
+			}
+		}
+		int[] decided = LineMatching.assign(table);
+		for (int n = 0; n < lines.size(); n++) {
+			if (decided[n] >= 0) {
+				recognized(lines.get(n), candidates.get(decided[n]));
+			} else if (decided[n] == LineMatching.UNDECIDED) {
+				List<TLObject> comparable = new ArrayList<>();
+				for (int m = 0; m < candidates.size(); m++) {
+					if (table[n][m] != null) {
+						comparable.add(candidates.get(m));
+					}
+				}
+				_undecided.put(lines.get(n), comparable);
+			}
+		}
+	}
+
+	/** Value date and booking date of a proposed line; the day of its transaction, if it states neither. */
+	private LocalDate[] days(ProposedPosting line) {
+		LocalDate valueDate = line.valueDate();
+		LocalDate bookingDate = line.bookingDate();
+		if (valueDate == null && bookingDate == null) {
+			for (ProposedTransaction proposal : _result.transactions()) {
+				if (proposal.postings().stream().anyMatch(posting -> posting == line)) {
+					bookingDate = proposal.executedAt();
+				}
+			}
+		}
+		return new LocalDate[] { valueDate, bookingDate };
+	}
+
+	/**
+	 * Whether two lines are of the same day. Two lines that state value date and booking date have
+	 * the same value date. A line that states one date only (a format prints a single date, whatever
+	 * it calls it) has that date as one of the dates of the other line.
+	 */
+	static boolean sameDay(LocalDate valueDate, LocalDate bookingDate, LocalDate otherValueDate,
+			LocalDate otherBookingDate) {
+		boolean both = valueDate != null && bookingDate != null;
+		boolean otherBoth = otherValueDate != null && otherBookingDate != null;
+		if (both && otherBoth) {
+			return valueDate.equals(otherValueDate);
+		}
+		LocalDate single = valueDate != null ? valueDate : bookingDate;
+		LocalDate otherSingle = otherValueDate != null ? otherValueDate : otherBookingDate;
+		if (single == null || otherSingle == null) {
+			return false;
+		}
+		if (both) {
+			return otherSingle.equals(valueDate) || otherSingle.equals(bookingDate);
+		}
+		if (otherBoth) {
+			return single.equals(otherValueDate) || single.equals(otherBookingDate);
+		}
+		return single.equals(otherSingle);
+	}
+
+	private void book(ProposedTransaction proposal, List<String> reasons, List<TLObject> duplicates) {
+		boolean undecided = false;
+		for (ProposedPosting proposed : proposal.postings()) {
+			List<TLObject> candidates = _undecided.get(proposed);
+			if (candidates != null) {
+				undecided = true;
+				duplicates.add(possibleDuplicate(proposal, proposed, candidates, reasons));
+			}
+		}
+		if (undecided) {
+			// Not booked and not merged: the user decides.
+			return;
 		}
 
 		// The lines of the proposal that are booked already.
+		TLObject compared = null;
 		boolean known = false;
-		for (int n = 0; n < accounts.size(); n++) {
-			ProposedPosting proposed = proposal.postings().get(n);
-			TLObject existing = booked(rowKey(proposed), accounts.get(n));
+		for (ProposedPosting proposed : proposal.postings()) {
+			TLObject existing = _known.get(proposed);
 			if (existing != null) {
 				known = true;
-				refresh(existing, proposed);
+				merge(existing, proposed);
+				source(existing, proposed);
 				seen(existing, proposed, proposal);
+				if (compared == null && _compared.contains(proposed)) {
+					compared = existing.tContainer();
+				}
 			}
 		}
 		if (known) {
+			if (compared != null) {
+				complete(compared, proposal);
+			}
 			return;
 		}
 
@@ -417,29 +922,129 @@ public class BookingStep {
 			proposal.kind() == null ? null : Fin.classifier("TransactionKind", proposal.kind()));
 
 		List<TLObject> postings = new ArrayList<>();
-		for (int n = 0; n < accounts.size(); n++) {
-			ProposedPosting proposed = proposal.postings().get(n);
-			String rowKey = rowKey(proposed);
-			TLObject posting = Fin.create("Posting");
-			posting.tUpdateByName("account", accounts.get(n));
-			posting.tUpdateByName("amount", Double.valueOf(proposed.amount().doubleValue()));
-			posting.tUpdateByName("value", Double.valueOf(proposed.value().doubleValue()));
-			posting.tUpdateByName("memo", memo(proposed));
-			posting.tUpdateByName("sourceDocument", _document);
-			// The position in this document; it stays with the document the posting names.
-			posting.tUpdateByName("sourceLine", proposed.sourceLine());
-			posting.tUpdateByName("sourceLineHash", rowKey);
-			refresh(posting, proposed);
-			postings.add(posting);
-			if (rowKey != null) {
-				_postingsByRowKey.computeIfAbsent(rowKey, x -> new ArrayList<>()).add(posting);
-			}
-			seen(posting, proposed, proposal);
+		for (ProposedPosting proposed : proposal.postings()) {
+			postings.add(create(proposed, proposal));
 		}
 		transaction.tUpdateByName("postings", postings);
 		// The same rule the model applies in the commit; set here so that the status is right
 		// for whoever reads the transaction before the commit.
 		BalanceStatusRule.update(transaction);
+	}
+
+	private TLObject create(ProposedPosting proposed, ProposedTransaction proposal) {
+		String rowKey = rowKey(proposed);
+		TLObject posting = Fin.create("Posting");
+		posting.tUpdateByName("account", _accounts.get(proposed));
+		posting.tUpdateByName("amount", Double.valueOf(proposed.amount().doubleValue()));
+		posting.tUpdateByName("value", Double.valueOf(proposed.value().doubleValue()));
+		posting.tUpdateByName("memo", memo(proposed));
+		for (Map.Entry<String, Object> attribute : proposed.bankAttributes().entrySet()) {
+			posting.tUpdateByName(attribute.getKey(), stored(attribute.getValue()));
+		}
+		source(posting, proposed);
+		if (rowKey != null) {
+			_postingsByRowKey.computeIfAbsent(rowKey, x -> new ArrayList<>()).add(posting);
+		}
+		seen(posting, proposed, proposal);
+		return posting;
+	}
+
+	/**
+	 * A line recognized by comparison came with further postings (the fee of a statement line): the
+	 * transaction of the line gets those on an account it has no posting on yet. A transaction is
+	 * never completed for a line known by its row key: it was booked with all its postings, and what
+	 * it lacks now the user removed.
+	 */
+	private void complete(TLObject transaction, ProposedTransaction proposal) {
+		List<TLObject> postings = new ArrayList<>(Fin.list(transaction, "postings"));
+		boolean changed = false;
+		for (ProposedPosting proposed : proposal.postings()) {
+			TLObject account = _accounts.get(proposed);
+			if (_known.containsKey(proposed)
+				|| postings.stream().anyMatch(posting -> posting.tValueByName("account") == account)) {
+				continue;
+			}
+			postings.add(create(proposed, proposal));
+			changed = true;
+		}
+		if (changed) {
+			transaction.tUpdateByName("postings", postings);
+			BalanceStatusRule.update(transaction);
+		}
+	}
+
+	/**
+	 * Records that this document states the posting: a source with the position and the row key of
+	 * the line in this document. The source of an earlier import of the document is brought up to
+	 * date.
+	 */
+	private void source(TLObject posting, ProposedPosting proposed) {
+		TLObject source = PostingSources.of(posting, _document);
+		if (source == null) {
+			source = Fin.create("PostingSource");
+			source.tUpdateByName("document", _document);
+			List<TLObject> sources = PostingSources.of(posting);
+			sources.add(source);
+			posting.tUpdateByName("sources", sources);
+		}
+		update(source, "documentType", _result.documentType());
+		update(source, "line", proposed.sourceLine());
+		update(source, "lineHash", rowKey(proposed));
+	}
+
+	private static void update(TLObject object, String attribute, Object value) {
+		Object current = object.tValueByName(attribute);
+		boolean same = current instanceof Number number && value instanceof Number other
+			? number.longValue() == other.longValue() : current == null ? value == null : current.equals(value);
+		if (!same) {
+			object.tUpdateByName(attribute, value);
+		}
+	}
+
+	/** Stores a line that may be booked already, and adds the reason. */
+	private TLObject possibleDuplicate(ProposedTransaction proposal, ProposedPosting proposed,
+			List<TLObject> candidates, List<String> reasons) {
+		TLObject account = _accounts.get(proposed);
+		LocalDate[] days = days(proposed);
+		LocalDate day = days[0] != null ? days[0] : days[1];
+		String text = title(proposed.counterparty(), proposed.purpose());
+		if (text == null) {
+			text = proposal.description();
+		}
+		TLObject duplicate = Fin.create("PossibleDuplicate");
+		duplicate.tUpdateByName("account", account);
+		duplicate.tUpdateByName("lineHash", rowKey(proposed));
+		duplicate.tUpdateByName("line", proposed.sourceLine());
+		duplicate.tUpdateByName("day", Fin.date(day));
+		duplicate.tUpdateByName("amount", Double.valueOf(proposed.amount().doubleValue()));
+		duplicate.tUpdateByName("text", text);
+		duplicate.tUpdateByName("candidates", candidates);
+
+		List<String> named = new ArrayList<>();
+		for (TLObject candidate : candidates) {
+			TLObject from = PostingSources.firstDocument(candidate);
+			String title = title(Fin.text(candidate, "counterparty"), Fin.text(candidate, "purpose"));
+			named.add("\"" + (title == null ? "" : title) + "\" of " + PostingOrder.day(candidate)
+				+ (from == null ? "" : " from " + from.tValueByName("fileName")));
+		}
+		reasons.add("Possible duplicate: the line of " + day + " over " + money(proposed.amount().doubleValue())
+			+ " on " + label(account) + " (\"" + (text == null ? "" : text) + "\") was not booked. It may be the same booking"
+			+ " as one of " + candidates.size() + " posting(s) of that amount and day from another source ("
+			+ String.join("; ", named) + "), and the texts do not decide it. Decide on the page of the document: the"
+			+ " same booking or a separate one.");
+		return duplicate;
+	}
+
+	/** Counterparty and purpose as one line, <code>null</code> if there is neither. */
+	private static String title(String counterparty, String purpose) {
+		List<String> parts = new ArrayList<>();
+		if (counterparty != null && !counterparty.isBlank()) {
+			parts.add(counterparty.trim().replaceAll("\\s+", " "));
+		}
+		if (purpose != null && !purpose.isBlank()) {
+			parts.add(purpose.trim().replaceAll("\\s+", " "));
+		}
+		return parts.isEmpty() ? null : String.join(": ", parts);
 	}
 
 	private static String rowKey(ProposedPosting posting) {
@@ -455,24 +1060,58 @@ public class BookingStep {
 		return posting.account() instanceof AccountRef.Category category ? category.label() : null;
 	}
 
+	private static Object stored(Object value) {
+		if (value instanceof LocalDate day) {
+			return Fin.date(day);
+		} else if (value instanceof LocalDateTime time) {
+			return Fin.dateTime(time);
+		} else if (value instanceof BigDecimal number) {
+			return number(number);
+		}
+		return value;
+	}
+
 	/**
-	 * Writes the bank attributes the proposal states to the posting. An attribute the proposal does
-	 * not state keeps its value.
+	 * Gives a posting that is booked already what this document states about its line.
+	 *
+	 * <ul>
+	 * <li>An attribute the document does not state keeps its value: a value is never replaced by
+	 * none.</li>
+	 * <li>An attribute the posting lacks is set.</li>
+	 * <li>Two texts that agree ({@link BookingTexts#moreComplete(String, String)}): the more
+	 * complete one is kept, so that a format that cuts or transliterates takes nothing away.</li>
+	 * <li>Values that really differ: if the line has the row key the posting was booked with (the key
+	 * of its first source: the same line in the same format, from this or an overlapping document),
+	 * its value is written - the bank states the line anew. A line of another format, recognized by
+	 * comparison or by a later key, changes nothing: the first source keeps its word.</li>
+	 * </ul>
 	 */
-	private static void refresh(TLObject posting, ProposedPosting proposed) {
+	private void merge(TLObject posting, ProposedPosting proposed) {
+		TLObject first = PostingSources.first(posting);
+		String rowKey = rowKey(proposed);
+		boolean authoritative = rowKey != null && first != null && rowKey.equals(Fin.text(first, "lineHash"));
 		for (Map.Entry<String, Object> attribute : proposed.bankAttributes().entrySet()) {
-			Object value = attribute.getValue();
-			Object stored;
-			if (value instanceof LocalDate day) {
-				stored = Fin.date(day);
-			} else if (value instanceof LocalDateTime time) {
-				stored = Fin.dateTime(time);
-			} else if (value instanceof BigDecimal number) {
-				stored = number(number);
-			} else {
-				stored = value;
+			String name = attribute.getKey();
+			Object stated = stored(attribute.getValue());
+			Object current = posting.tValueByName(name);
+			if (current instanceof String text && text.isBlank()) {
+				current = null;
 			}
-			posting.tUpdateByName(attribute.getKey(), stored);
+			if (current == null) {
+				posting.tUpdateByName(name, stated);
+			} else if (current.equals(stated)) {
+				continue;
+			} else if (current instanceof String text && stated instanceof String other) {
+				String kept = BookingTexts.moreComplete(text, other);
+				if (kept == null) {
+					kept = authoritative ? other : text;
+				}
+				if (!kept.equals(text)) {
+					posting.tUpdateByName(name, kept);
+				}
+			} else if (authoritative) {
+				posting.tUpdateByName(name, stated);
+			}
 		}
 	}
 
@@ -487,21 +1126,23 @@ public class BookingStep {
 
 	/**
 	 * The posting with the given row key on the given account, whichever document it was imported
-	 * from.
+	 * from: the key is one of the keys of its sources.
 	 *
 	 * @return The posting, <code>null</code> if the line is not booked (or has no row key).
 	 */
 	private TLObject booked(String rowKey, TLObject account) {
 		if (_postingsByRowKey == null) {
 			_postingsByRowKey = new HashMap<>();
-			for (TLObject posting : Fin.all("Posting")) {
-				if (!posting.tValid()) {
+			for (TLObject source : Fin.all("PostingSource")) {
+				String key = source.tValid() ? Fin.text(source, "lineHash") : null;
+				TLObject posting = key == null ? null : source.tContainer();
+				if (posting == null || !posting.tValid()) {
 					// Deleted with the previous result of the document.
 					continue;
 				}
-				String key = Fin.text(posting, "sourceLineHash");
-				if (key != null) {
-					_postingsByRowKey.computeIfAbsent(key, x -> new ArrayList<>()).add(posting);
+				List<TLObject> postings = _postingsByRowKey.computeIfAbsent(key, x -> new ArrayList<>());
+				if (!postings.contains(posting)) {
+					postings.add(posting);
 				}
 			}
 		}
@@ -516,12 +1157,19 @@ public class BookingStep {
 		return null;
 	}
 
-	/** The account for the given reference, created if it is one the import creates. */
-	private TLObject account(AccountRef ref) {
+	/**
+	 * The account for the given reference, created if it is one the import creates.
+	 *
+	 * @param value
+	 *        The value of the posting the account is needed for, <code>null</code> for a snapshot.
+	 */
+	private TLObject account(AccountRef ref, BigDecimal value) {
 		if (ref instanceof AccountRef.Iban iban) {
 			return accounts(IBAN, iban.iban()).get(0);
 		} else if (ref instanceof AccountRef.Depot depot) {
 			return accounts(DEPOT_NUMBER, depot.depot()).get(0);
+		} else if (ref instanceof AccountRef.DocumentAccount) {
+			return _documentAccount;
 		} else if (ref instanceof AccountRef.DepotPosition position) {
 			TLObject depot = accounts(DEPOT_NUMBER, position.depot()).get(0);
 			TLObject instrument = instrument(position.isin(), position.wkn(), position.name());
@@ -549,12 +1197,32 @@ public class BookingStep {
 
 			TLObject account = Fin.create("Account");
 			account.tUpdateByName("name", categoryName(key));
-			account.tUpdateByName("accountType",
-				Fin.classifier("AccountType", INCOME_CATEGORIES.contains(key) ? "Income" : "Expense"));
+			account.tUpdateByName("accountType", Fin.classifier("AccountType", categoryType(category, value)));
 			account.tUpdateByName("identifiers", List.of(identifier));
 			index(account);
 			return account;
 		}
+	}
+
+	/**
+	 * The type of the account created for a category: the one the script states; otherwise
+	 * <code>Income</code> or <code>Expense</code> for a category whose name says so
+	 * ({@link #INCOME_CATEGORIES}, {@link #EXPENSE_CATEGORIES}); otherwise by the sign of the first
+	 * posting on it: a positive value (a debit: something paid) makes an <code>Expense</code>, a
+	 * negative one (a credit: something received) an <code>Income</code>.
+	 */
+	static String categoryType(AccountRef.Category category, BigDecimal value) {
+		if (category.accountType() != null) {
+			return category.accountType();
+		}
+		String key = normalize(CATEGORY, category.category());
+		if (INCOME_CATEGORIES.contains(key)) {
+			return "Income";
+		}
+		if (EXPENSE_CATEGORIES.contains(key)) {
+			return "Expense";
+		}
+		return value != null && value.signum() < 0 ? "Income" : "Expense";
 	}
 
 	/**
@@ -588,7 +1256,7 @@ public class BookingStep {
 	 * @return The differences, empty if the books explain the snapshot.
 	 */
 	private List<String> book(ProposedSnapshot proposal) {
-		TLObject account = account(proposal.account());
+		TLObject account = account(proposal.account(), null);
 		Date snapshotDate = Fin.date(proposal.snapshotDate());
 
 		TLObject snapshot = Fin.create("Snapshot");
@@ -611,11 +1279,12 @@ public class BookingStep {
 		}
 		snapshot.tUpdateByName("positions", positions);
 
-		if (proposal.account() instanceof AccountRef.Iban) {
+		if (proposal.account() instanceof AccountRef.Iban
+			|| (proposal.account() instanceof AccountRef.DocumentAccount && positions.isEmpty())) {
 			return reconcileCash(proposal, account);
 		}
 		// The snapshot of a single position is compared within its depot, like the one of a depot.
-		boolean wholeDepot = proposal.account() instanceof AccountRef.Depot;
+		boolean wholeDepot = !(proposal.account() instanceof AccountRef.DepotPosition);
 		TLObject depot = wholeDepot ? account : (TLObject) account.tValueByName("parent");
 		return reconcile(proposal, depot, quantities, wholeDepot);
 	}
@@ -704,7 +1373,8 @@ public class BookingStep {
 		if (Math.abs(booked - stated) >= BalanceStatusRule.TOLERANCE) {
 			double own = 0;
 			for (TLObject posting : _own) {
-				if (posting.tValueByName("account") == account && !transactionDay(posting).isAfter(proposal.snapshotDate())) {
+				if (posting.tValueByName("account") == account
+					&& !PostingOrder.day(posting).isAfter(proposal.snapshotDate())) {
 					own += ((Number) posting.tValueByName("value")).doubleValue();
 				}
 			}
@@ -883,7 +1553,8 @@ public class BookingStep {
 
 	/**
 	 * The sum of the given attribute (<code>amount</code> or <code>value</code>) of the postings on
-	 * the account up to and including the given day.
+	 * the account up to and including the given day. A posting counts at the day of
+	 * {@link PostingOrder#day(TLObject)}.
 	 */
 	private static double booked(TLObject account, String attribute, LocalDate day) {
 		double sum = 0;
@@ -892,8 +1563,8 @@ public class BookingStep {
 			if (transaction == null) {
 				continue;
 			}
-			LocalDate executedAt = Fin.day((Date) transaction.tValueByName("executedAt"));
-			if (executedAt != null && executedAt.isAfter(day)) {
+			LocalDate counted = PostingOrder.day(posting);
+			if (counted != null && counted.isAfter(day)) {
 				continue;
 			}
 			sum += ((Number) posting.tValueByName(attribute)).doubleValue();

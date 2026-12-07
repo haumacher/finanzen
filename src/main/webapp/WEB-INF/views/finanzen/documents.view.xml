@@ -8,11 +8,26 @@
 	reason why not. The same content is never taken twice. "Import / re-parse" runs the import of the
 	selected document again, e.g. after the missing account was created or the document type was set
 	by hand.
+
+	A document belongs to an account (Document.account): the one it was uploaded into in the view of
+	that account, the one it names, or the one "Assign account" gives it. For a document that failed
+	because it names identifiers no account has (Document.missingIdentifiers), "Create account from
+	document" opens the dialog creating the accounts and imports again. The tab "Possible duplicates"
+	lists the lines the import did not book because another source may have booked them already
+	(Document.possibleDuplicates) with their candidates; the user decides per line: the same booking
+	as the selected candidate, or a booking of its own. Each decision runs the import again.
 -->
 <view>
 	<channels>
 		<channel name="selectedDocument"
 			type="finanzen:Document"
+		/>
+		<!-- The line that may be booked already, and the posting it may be. -->
+		<channel name="selectedDuplicate"
+			type="finanzen:PossibleDuplicate"
+		/>
+		<channel name="selectedCandidate"
+			type="finanzen:Posting"
 		/>
 	</channels>
 	<adaptive-detail id="main"
@@ -93,7 +108,7 @@
 							<de>Löschen</de>
 						</label>
 						<executability>
-							<disabled-if expr="if(!$selectedDocument.referers(`finanzen:Posting#sourceDocument`).isEmpty(), #('There are postings booked from the document.'@en, 'Es gibt Postings aus dem Dokument.'@de), null)"/>
+							<disabled-if expr="if(!$selectedDocument.referers(`finanzen:PostingSource#document`).isEmpty(), #('There are postings booked from the document.'@en, 'Es gibt Postings aus dem Dokument.'@de), null)"/>
 							<disabled-if expr="if(!$selectedDocument.referers(`finanzen:Snapshot#sourceDocument`).isEmpty(), #('There are snapshots taken from the document.'@en, 'Es gibt Snapshots aus dem Dokument.'@de), null)"/>
 						</executability>
 						<confirm expr="#('Delete document {0}?'@en, 'Dokument {0} löschen?'@de).fill($selectedDocument.get(`finanzen:Document#fileName`))"/>
@@ -119,6 +134,10 @@
 							hide-when-compact="true"
 						/>
 						<column attribute="parseStatus"/>
+						<column
+							attribute="account"
+							hide-when-compact="true"
+						/>
 						<column
 							attribute="uploadedAt"
 							hide-when-compact="true"
@@ -185,6 +204,56 @@
 										</with-result>
 									</execute-script>
 								</generic-command>
+								<generic-command name="assign-account"
+									image="css:bi bi-link-45deg"
+									inputs="selectedDocument"
+									placement="TOOLBAR"
+								>
+									<label>
+										<en>Assign account</en>
+										<de>Konto zuweisen</de>
+									</label>
+									<executability>
+										<null-input-disabled/>
+										<disabled-if expr="if($selectedDocument.get(`finanzen:Document#category`) == `finanzen:DocumentCategory#Receipt`, #('A receipt is only attached, it is not parsed.'@en, 'Ein Beleg wird nur angehängt, nicht geparst.'@de), null)"/>
+									</executability>
+									<access>
+										<operation name="Write"
+											object="$selectedDocument"
+											type="finanzen:Document"
+										/>
+										<create type="finanzen:Transaction"/>
+									</access>
+									<open-dialog
+										bind-input-to="model"
+										dialog-view="finanzen/assign-account.view.xml"
+									/>
+								</generic-command>
+								<generic-command name="create-accounts"
+									image="css:bi bi-node-plus"
+									inputs="selectedDocument"
+									placement="TOOLBAR"
+								>
+									<label>
+										<en>Create account from document</en>
+										<de>Konto aus Dokument anlegen</de>
+									</label>
+									<executability>
+										<null-input-disabled/>
+										<disabled-if expr="if($selectedDocument.get(`finanzen:Document#missingIdentifiers`).isEmpty(), #('The last import of the document missed no account.'@en, 'Dem letzten Import des Dokuments hat kein Konto gefehlt.'@de), null)"/>
+									</executability>
+									<access>
+										<operation name="Write"
+											object="$selectedDocument"
+											type="finanzen:Document"
+										/>
+										<create type="finanzen:Account"/>
+									</access>
+									<open-dialog
+										bind-input-to="model"
+										dialog-view="finanzen/create-accounts-from-document.view.xml"
+									/>
+								</generic-command>
 							</commands>
 							<form id="form"
 								input="selectedDocument"
@@ -210,6 +279,13 @@
 										attribute="parseError"
 										readonly="true"
 									/>
+									<!-- What the import did besides booking, e.g. an identifier it gave to the account. -->
+									<field
+										attribute="importNote"
+										readonly="true"
+									/>
+									<!-- The account the document belongs to; changed here or with "Assign account". -->
+									<field attribute="account"/>
 									<!-- Detected by the import; set by hand if no or several parsers fit, emptied to detect again. -->
 									<field attribute="documentType"/>
 									<field
@@ -258,7 +334,7 @@
 							</title>
 							<table id="transactions-table"
 								inputs="selectedDocument"
-								observed-types="finanzen:Transaction, finanzen:Posting"
+								observed-types="finanzen:Transaction, finanzen:Posting, finanzen:PostingSource"
 								types="finanzen:Transaction"
 							>
 								<columns>
@@ -267,13 +343,43 @@
 										sort="DESC"
 									/>
 									<column attribute="description"/>
+									<computed-column name="accounts"
+										hide-when-compact="true"
+										multiple="true"
+										type="finanzen:Account"
+									>
+										<label>
+											<en>Account</en>
+											<de>Konto</de>
+										</label>
+										<tooltip>#('The accounts of the postings of the transaction.'@en, 'Die Konten der Postings der Buchung.'@de)</tooltip>
+										<value>finLedgerAccounts($row)</value>
+									</computed-column>
+									<computed-column name="turnover"
+										type="tl.core:Double"
+									>
+										<label>
+											<en>Turnover</en>
+											<de>Umsatz</de>
+										</label>
+										<tooltip>#('How much the transaction moves in EUR: the sum of the positive values of its postings or of the negative ones without sign, whichever is larger.'@en, 'Wie viel die Buchung bewegt, in EUR: die Summe der positiven Werte ihrer Postings oder der negativen ohne Vorzeichen, je nachdem, welche größer ist.'@de)</tooltip>
+										<value>finLedgerTurnover($row)</value>
+										<annotations>
+											<format>
+												<decimal pattern="#,##0.00"/>
+											</format>
+										</annotations>
+									</computed-column>
 									<column
 										attribute="kind"
 										hide-when-compact="true"
 									/>
-									<column attribute="balanceStatus"/>
+									<column
+										attribute="balanceStatus"
+										hide-when-compact="true"
+									/>
 								</columns>
-								<rows>$selectedDocument.referers(`finanzen:Posting#sourceDocument`).map(p -> $p.container()).toSet()</rows>
+								<rows>finLedgerTransactionsOf($selectedDocument)</rows>
 								<on-activate class="com.top_logic.layout.view.command.GenericViewCommand"
 									image="css:bi bi-box-arrow-up-right"
 								>
@@ -287,6 +393,161 @@
 								</on-activate>
 							</table>
 						</panel>
+					</tab>
+					<tab id="duplicates"
+						route="none"
+					>
+						<label>
+							<en>Possible duplicates</en>
+							<de>Mögliche Dubletten</de>
+						</label>
+						<split-panel id="duplicates-split"
+							orientation="vertical"
+						>
+							<panes>
+								<pane id="duplicate-lines"
+									size="50"
+								>
+									<panel id="duplicates-panel">
+										<title>
+											<en>Lines that may be booked already</en>
+											<de>Zeilen, die schon gebucht sein können</de>
+										</title>
+										<commands>
+											<generic-command name="same-booking"
+												image="css:bi bi-intersect"
+												inputs="selectedDuplicate, selectedCandidate"
+												placement="TOOLBAR"
+											>
+												<label>
+													<en>Same booking as the selected candidate</en>
+													<de>Dieselbe Buchung wie der gewählte Kandidat</de>
+												</label>
+												<executability>
+													<null-input-disabled inputs="selectedDuplicate, selectedCandidate"/>
+												</executability>
+												<access>
+													<operation name="Write"
+														object="$selectedDuplicate"
+														type="finanzen:PossibleDuplicate"
+													/>
+												</access>
+												<!-- The import function commits by itself, so it runs outside of a transaction. -->
+												<execute-script function="finImportDecide($selectedDuplicate, $selectedCandidate)">
+													<with-result as="document">
+													<if test="$document.get(`finanzen:Document#parseStatus`) == `finanzen:ParseStatus#Parsed`">
+														<then>
+															<notify expr="#('{0} was imported and booked.'@en, '{0} wurde importiert und gebucht.'@de).fill($document.get(`finanzen:Document#fileName`))"/>
+														</then>
+														<else>
+															<notify
+																expr="#('{0} was not booked completely ({1}):\n{2}'@en, '{0} wurde nicht vollständig gebucht ({1}):\n{2}'@de).fill($document.get(`finanzen:Document#fileName`), $document.get(`finanzen:Document#parseStatus`).label(), $document.get(`finanzen:Document#parseError`))"
+																kind="warning"
+															/>
+														</else>
+													</if>
+													</with-result>
+												</execute-script>
+											</generic-command>
+											<generic-command name="separate-booking"
+												image="css:bi bi-plus-square"
+												inputs="selectedDuplicate"
+												placement="TOOLBAR"
+											>
+												<label>
+													<en>Book as a separate booking</en>
+													<de>Als eigene Buchung buchen</de>
+												</label>
+												<executability>
+													<null-input-disabled/>
+												</executability>
+												<access>
+													<operation name="Write"
+														object="$selectedDuplicate"
+														type="finanzen:PossibleDuplicate"
+													/>
+													<create type="finanzen:Transaction"/>
+												</access>
+												<execute-script function="finImportDecide($selectedDuplicate, null)">
+													<with-result as="document">
+													<if test="$document.get(`finanzen:Document#parseStatus`) == `finanzen:ParseStatus#Parsed`">
+														<then>
+															<notify expr="#('{0} was imported and booked.'@en, '{0} wurde importiert und gebucht.'@de).fill($document.get(`finanzen:Document#fileName`))"/>
+														</then>
+														<else>
+															<notify
+																expr="#('{0} was not booked completely ({1}):\n{2}'@en, '{0} wurde nicht vollständig gebucht ({1}):\n{2}'@de).fill($document.get(`finanzen:Document#fileName`), $document.get(`finanzen:Document#parseStatus`).label(), $document.get(`finanzen:Document#parseError`))"
+																kind="warning"
+															/>
+														</else>
+													</if>
+													</with-result>
+												</execute-script>
+											</generic-command>
+										</commands>
+										<table id="duplicates-table"
+											inputs="selectedDocument"
+											observed-types="finanzen:PossibleDuplicate, finanzen:Document"
+											selection="selectedDuplicate"
+											types="finanzen:PossibleDuplicate"
+										>
+											<columns>
+												<column
+													attribute="day"
+													sort="DESC"
+												/>
+												<column attribute="text"/>
+												<column attribute="amount"/>
+												<column
+													attribute="account"
+													hide-when-compact="true"
+												/>
+												<column
+													attribute="line"
+													visible="false"
+												/>
+											</columns>
+											<rows>if($selectedDocument == null, [], $selectedDocument.get(`finanzen:Document#possibleDuplicates`))</rows>
+										</table>
+									</panel>
+								</pane>
+								<pane id="duplicate-candidates"
+									size="50"
+								>
+									<panel id="candidates-panel">
+										<title>
+											<en>Candidates: postings of that amount and day</en>
+											<de>Kandidaten: Postings mit diesem Betrag und Tag</de>
+										</title>
+										<table id="candidates-table"
+											inputs="selectedDuplicate"
+											observed-types="finanzen:PossibleDuplicate, finanzen:Posting"
+											selection="selectedCandidate"
+											types="finanzen:Posting"
+										>
+											<columns>
+												<column attribute="bookingDate"/>
+												<column attribute="counterparty"/>
+												<column
+													attribute="purpose"
+													hide-when-compact="true"
+												/>
+												<column attribute="amount"/>
+												<column
+													attribute="valueDate"
+													hide-when-compact="true"
+												/>
+												<column
+													attribute="sourceDocuments"
+													hide-when-compact="true"
+												/>
+											</columns>
+											<rows>if($selectedDuplicate == null, [], $selectedDuplicate.get(`finanzen:PossibleDuplicate#candidates`))</rows>
+										</table>
+									</panel>
+								</pane>
+							</panes>
+						</split-panel>
 					</tab>
 					<tab id="snapshots"
 						route="none"

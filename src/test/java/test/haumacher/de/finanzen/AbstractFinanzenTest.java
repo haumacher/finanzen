@@ -21,6 +21,7 @@ import com.top_logic.model.search.expr.config.SearchBuilder;
 import com.top_logic.util.model.ModelService;
 
 import haumacher.de.finanzen.importer.Fin;
+import haumacher.de.finanzen.ledger.PostingSources;
 
 /**
  * Base class of tests working with objects of the model <code>finanzen</code>: every test starts and
@@ -35,8 +36,9 @@ public abstract class AbstractFinanzenTest extends BasicTestCase {
 	/** The depot number the artificial fixtures print. */
 	protected static final String DEPOT = "1234567890";
 
-	private static final String[] TYPES = { "Transaction", "Posting", "Snapshot", "SnapshotPosition", "Document", "Account", "AccountIdentifier",
-		"Instrument", "Institution" };
+	private static final String[] TYPES = { "Transaction", "Posting", "PostingSource", "Snapshot", "SnapshotPosition",
+		"Document", "MissingIdentifier", "PossibleDuplicate", "Account", "AccountIdentifier", "Instrument",
+		"Institution" };
 
 	@Override
 	protected void tearDown() throws Exception {
@@ -68,6 +70,27 @@ public abstract class AbstractFinanzenTest extends BasicTestCase {
 			tx.commit();
 			return account;
 		}
+	}
+
+	/** The document a posting was booked from: the one of its first source. */
+	protected static TLObject sourceDocument(TLObject posting) {
+		return PostingSources.firstDocument(posting);
+	}
+
+	/** The position of the line of a posting in the document it was booked from. */
+	protected static int sourceLine(TLObject posting) {
+		return PostingSources.firstLine(posting).intValue();
+	}
+
+	/** The row key of a posting in the document it was booked from, <code>null</code> if it has none. */
+	protected static String sourceKey(TLObject posting) {
+		TLObject source = PostingSources.first(posting);
+		return source == null ? null : (String) source.tValueByName("lineHash");
+	}
+
+	/** The documents stating a posting, in the order they were recorded. */
+	protected static List<TLObject> sourceDocuments(TLObject posting) {
+		return PostingSources.of(posting).stream().map(s -> (TLObject) s.tValueByName("document")).toList();
 	}
 
 	protected static List<TLObject> postings(TLObject transaction) {

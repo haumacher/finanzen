@@ -14,6 +14,8 @@ import java.util.Date;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 import junit.framework.Test;
 
@@ -73,7 +75,7 @@ public class TestDocumentImporter extends AbstractFinanzenTest {
 	 * <code>views/finanzen/documents.view.xml</code>: the transactions with a posting from it.
 	 */
 	private static final String DOCUMENT_TRANSACTIONS =
-		"$selectedDocument.referers(`finanzen:Posting#sourceDocument`).map(p -> $p.container()).toSet()";
+		"finLedgerTransactionsOf($selectedDocument)";
 
 	/** One file: a generated PDF carries its creation time, so every generation has other bytes. */
 	private static final byte[] SINGLE_ORDER = ArtificialBuySettlement.SINGLE_ORDER.toPdf();
@@ -251,8 +253,8 @@ public class TestDocumentImporter extends AbstractFinanzenTest {
 		assertNull(security.tValueByName("valueDate"));
 		assertNull(security.tValueByName("memo"));
 		for (TLObject posting : postings) {
-			assertSame(document, posting.tValueByName("sourceDocument"));
-			assertNull(posting.tValueByName("sourceLineHash"));
+			assertSame(document, sourceDocument(posting));
+			assertNull(sourceKey(posting));
 			assertNull(posting.tValueByName("bookingDate"));
 		}
 		TLObject position = (TLObject) security.tValueByName("account");
@@ -582,7 +584,7 @@ public class TestDocumentImporter extends AbstractFinanzenTest {
 		importer.book(january, result(List.of(first, second), List.of()));
 		assertEquals(2, all("Transaction").size());
 		TLObject booked = transactionsOf(january).stream()
-			.filter(t -> "key:row 1".equals(single(postings(t)).tValueByName("sourceLineHash"))).findFirst().get();
+			.filter(t -> "key:row 1".equals(sourceKey(single(postings(t))))).findFirst().get();
 		try (Transaction tx = begin()) {
 			booked.tUpdateByName("notes", "categorized by the user");
 			tx.commit();
@@ -593,7 +595,9 @@ public class TestDocumentImporter extends AbstractFinanzenTest {
 		importer.book(overlap, result(List.of(second, third), List.of()));
 		assertParsed(overlap);
 		assertEquals(3, all("Transaction").size());
-		assertEquals("row 3", single(transactionsOf(overlap)).tValueByName("description"));
+		// The overlapping document states both of its rows; row 2 has two sources now.
+		assertEquals(Set.of("row 2", "row 3"),
+			transactionsOf(overlap).stream().map(t -> t.tValueByName("description")).collect(Collectors.toSet()));
 
 		// Re-import keeps the rows and what the user did with them.
 		importer.book(january, result(List.of(first, second), List.of()));

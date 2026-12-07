@@ -67,6 +67,66 @@ public class ImportFunctions extends TLScriptFunctions {
 		return document;
 	}
 
+	/**
+	 * Creates the document for a file uploaded in the view of an account and imports it at once: the
+	 * document belongs to that account. A document that does not name its account is booked on it; an
+	 * account without identifier gets the one the document names.
+	 *
+	 * @param file
+	 *        An uploaded file.
+	 * @param account
+	 *        The <code>finanzen:Account</code> the file was uploaded into.
+	 * @return The document, new or existing.
+	 */
+	public static TLObject uploadInto(@Mandatory BinaryData file, @Mandatory TLObject account) {
+		return new DocumentImporter().upload(file.getName(), file.getContentType(), bytes(file), account);
+	}
+
+	/**
+	 * Says which account a document belongs to and imports it again.
+	 *
+	 * @param document
+	 *        A <code>finanzen:Document</code>.
+	 * @param account
+	 *        The <code>finanzen:Account</code>; nothing to let the import find the account by the
+	 *        identifier the document names.
+	 * @return The document.
+	 */
+	public static TLObject assignAccount(@Mandatory TLObject document, TLObject account) {
+		new DocumentImporter().assignAccount(document, account);
+		return document;
+	}
+
+	/**
+	 * Creates the accounts for the identifiers the import of a document found no account for, as its
+	 * missing identifiers describe them, and imports the document again. An identifier with an
+	 * existing account chosen is given to that account; one that an account has by now is skipped.
+	 *
+	 * @param document
+	 *        A <code>finanzen:Document</code>.
+	 * @return The document.
+	 */
+	public static TLObject createAccounts(@Mandatory TLObject document) {
+		new DocumentImporter().createAccounts(document);
+		return document;
+	}
+
+	/**
+	 * Decides a possible duplicate and imports its document again.
+	 *
+	 * @param duplicate
+	 *        A <code>finanzen:PossibleDuplicate</code>.
+	 * @param target
+	 *        The candidate posting the line is the same booking as; nothing if the line is a booking
+	 *        of its own.
+	 * @return The document of the line.
+	 */
+	public static TLObject decide(@Mandatory TLObject duplicate, TLObject target) {
+		TLObject document = duplicate.tContainer();
+		new DocumentImporter().decide(duplicate, target);
+		return document;
+	}
+
 	private static byte[] bytes(BinaryData file) {
 		try (InputStream in = file.getStream()) {
 			return in.readAllBytes();

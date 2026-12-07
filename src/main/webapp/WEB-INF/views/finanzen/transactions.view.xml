@@ -3,7 +3,10 @@
 <!--
 	The journal: all transactions, newest first, beside the selected transaction with its postings.
 	A posting carries what the bank states about its movement (dates, counterparty, purpose,
-	references, the document it came from); the transaction has the title and what is common.
+	references, the documents it came from); the transaction has the title and what is common. The
+	list shows per transaction what its postings say, computed by the functions finLedger...
+	(haumacher.de.finanzen.ledger.Transactions): the accounts, the counterparty, the turnover (how
+	much it moves) and the open amount (the sum of the posting values, empty when balanced).
 	The sum of the values of the postings is computed here from the stored postings for display. The
 	balance status is not set by this view: the model computes it in every commit that changes the
 	postings (haumacher.de.finanzen.ledger.BalanceStatusRule), so that an unbalanced transaction is
@@ -82,7 +85,7 @@
 					</generic-command>
 				</commands>
 				<table id="table"
-					observed-types="finanzen:Transaction"
+					observed-types="finanzen:Transaction, finanzen:Posting"
 					selection="selectedTransaction"
 					types="finanzen:Transaction"
 				>
@@ -92,11 +95,67 @@
 							sort="DESC"
 						/>
 						<column attribute="description"/>
+						<computed-column name="accounts"
+							hide-when-compact="true"
+							multiple="true"
+							type="finanzen:Account"
+						>
+							<label>
+								<en>Accounts</en>
+								<de>Konten</de>
+							</label>
+							<tooltip>#('The accounts of the postings of the transaction.'@en, 'Die Konten der Postings der Buchung.'@de)</tooltip>
+							<value>finLedgerAccounts($row)</value>
+						</computed-column>
+						<computed-column name="counterparty"
+							hide-when-compact="true"
+							type="tl.core:String"
+						>
+							<label>
+								<en>Counterparty</en>
+								<de>Auftraggeber/Empfänger</de>
+							</label>
+							<value>finLedgerCounterparty($row)</value>
+						</computed-column>
+						<computed-column name="turnover"
+							type="tl.core:Double"
+						>
+							<label>
+								<en>Turnover</en>
+								<de>Umsatz</de>
+							</label>
+							<tooltip>#('How much the transaction moves in EUR: the sum of the positive values of its postings or of the negative ones without sign, whichever is larger.'@en, 'Wie viel die Buchung bewegt, in EUR: die Summe der positiven Werte ihrer Postings oder der negativen ohne Vorzeichen, je nachdem, welche größer ist.'@de)</tooltip>
+							<value>finLedgerTurnover($row)</value>
+							<annotations>
+								<format>
+									<decimal pattern="#,##0.00"/>
+								</format>
+							</annotations>
+						</computed-column>
+						<computed-column name="openAmount"
+							hide-when-compact="true"
+							type="tl.core:Double"
+						>
+							<label>
+								<en>Open</en>
+								<de>Offen</de>
+							</label>
+							<tooltip>#('The open amount in EUR: the sum of the values of the postings; empty for a balanced transaction. For a statement line that is not categorized yet, the amount of the line with its sign.'@en, 'Der offene Betrag in EUR: die Summe der Werte der Postings; leer bei einer ausgeglichenen Buchung. Bei einer noch nicht kategorisierten Auszugszeile der Betrag der Zeile mit Vorzeichen.'@de)</tooltip>
+							<value>finLedgerOpenAmount($row)</value>
+							<annotations>
+								<format>
+									<decimal pattern="#,##0.00"/>
+								</format>
+							</annotations>
+						</computed-column>
 						<column
 							attribute="kind"
+							visible="false"
+						/>
+						<column
+							attribute="balanceStatus"
 							hide-when-compact="true"
 						/>
-						<column attribute="balanceStatus"/>
 					</columns>
 					<rows>all(`finanzen:Transaction`)</rows>
 				</table>
@@ -251,18 +310,13 @@
 								readonly="true"
 								visible="false"
 							/>
+							<!-- The documents stating the posting: several, when the booking arrived from several sources. -->
 							<column
-								attribute="sourceDocument"
+								attribute="sourceDocuments"
 								readonly="true"
-								visible="false"
 							/>
 							<column
-								attribute="sourceLine"
-								readonly="true"
-								visible="false"
-							/>
-							<column
-								attribute="sourceLineHash"
+								attribute="sources"
 								readonly="true"
 								visible="false"
 							/>

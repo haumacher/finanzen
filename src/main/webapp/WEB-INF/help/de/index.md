@@ -22,8 +22,10 @@ Sie der Anwendung, was Sie an diesem Tag besaßen; alles danach kommt aus Dokume
    - jedes Bankkonto, mit einer Kennung der Art *IBAN*;
    - jedes Depot, mit einer Kennung der Art *Depot-Nr.*
 
-   Über die Kennungen findet ein importiertes Dokument sein Konto. Fehlt eine, hält der Import an
-   und nennt die Kennung, die einzutragen ist.
+   Über die Kennungen findet ein importiertes Dokument sein Konto. Sie müssen sie nicht tippen:
+   Laden Sie das erste Dokument eines Kontos in dessen Sicht hoch (*Konten*, Reiter *Dokumente*),
+   dann trägt der Import die Kennung ein, die das Dokument nennt. Siehe
+   [Dokumente in der Sicht des Kontos hochladen](#dokumente-in-der-sicht-des-kontos-hochladen).
 3. **Ein Konto für Anfangsbestände anlegen**, Art *Eigenkapital*, zum Beispiel "Anfangsbestände".
 4. **Anfangsbestände buchen**, als Buchungen mit dem Datum des Starttags (Art *Eröffnung*):
    - Bankkonto: ein Posting auf dem Konto mit seinem Stand an diesem Tag (Betrag und Wert in EUR)
@@ -46,16 +48,20 @@ Worauf zu achten ist:
 - Nehmen Sie für Wertpapiere den Wert am Starttag, nicht den einstigen Kaufpreis, es sei denn, Sie
   kennen Ihre Anschaffungskosten: Mit dem Wert einer Position werden spätere Verkäufe verglichen.
 - Eine Umsatzanzeige darf sich mit einer schon importierten überschneiden; jede Zeile wird einmal
-  gebucht. Kommt eine Zeile erneut, werden nur die Angaben der Bank dazu aktualisiert; Ihre
-  Beschreibung, die Art und die von Ihnen ergänzten Postings bleiben.
+  gebucht. Das gilt auch, wenn dieselbe Buchung aus verschiedenen Formaten kommt, etwa als
+  CSV-Export und als PDF-Kontoauszug: Sie wird einmal gebucht, und das Posting merkt sich alle
+  Dokumente, die sie nennen. Kommt eine Zeile erneut, werden nur die Angaben der Bank dazu ergänzt;
+  Ihre Beschreibung, die Art und die von Ihnen ergänzten Postings bleiben.
 - Mehrere Depots oder Bankkonten sind einfach mehrere Konten. Dasselbe Wertpapier in zwei Depots
   hat in jedem ein Positionskonto.
 
 ## Der übliche Ablauf
 
-1. **Dokumente hochladen.** Öffnen Sie *Dokumente* und laden Sie die Dateien Ihrer Bank hoch
-   (Wertpapierabrechnungen, Depotauszüge, Umsatzanzeigen als CSV). Jede Datei wird sofort gelesen
-   und gebucht. Dieselbe Datei wird nie zweimal importiert.
+1. **Dokumente hochladen.** Am einfachsten dort, wo sie hingehören: Wählen Sie unter *Konten* (oder
+   *Depots*) das Konto, öffnen Sie den Reiter *Dokumente* und wählen Sie *In dieses Konto
+   hochladen* (Wertpapierabrechnungen, Depotauszüge, Umsatzanzeigen als CSV, PayPal-Aktivitäten als
+   CSV). Unter *Dokumente* lassen sich Dateien hochladen, die ihr Konto selbst nennen. Jede Datei
+   wird sofort gelesen und gebucht. Dieselbe Datei wird nie zweimal importiert.
 2. **Eingang abarbeiten.** Der *Eingang* zeigt, was Ihre Aufmerksamkeit braucht:
    - *Dokumente*, die nicht gebucht werden konnten oder nicht zu den Büchern passen, mit dem Grund.
    - *Buchungen*, die nicht ausgeglichen sind, zum Beispiel die Zeilen einer Umsatzanzeige, die nur
@@ -63,14 +69,39 @@ Worauf zu achten ist:
 3. **Ergebnis ansehen.** *Konten* zeigt den Kontenbaum mit Kontoblatt und Saldo je Konto,
    *Buchungen* das Journal, *Bestandsabgleich* die Bestände, die Ihre Bank genannt hat.
 
-   Das Kontoblatt zeigt jede Zeile Ihrer Auszüge mit Buchungstag, Auftraggeber/Empfänger,
-   Verwendungszweck und Betrag. Alles Weitere, was die Bank zu einer Zeile angibt - Valuta,
-   Buchungstext, Referenz, der Saldo nach der Zeile, das Dokument, aus dem sie stammt - ist
-   ebenfalls gespeichert: Blenden Sie diese Spalten über die Spaltenauswahl im Tabellenkopf ein.
+   Das Kontoblatt zeigt jede Zeile Ihrer Auszüge mit der Beschreibung der Buchung, Buchungstag,
+   Auftraggeber/Empfänger, Verwendungszweck und Betrag. Alles Weitere, was die Bank zu einer Zeile
+   angibt - Valuta, Buchungstext, Referenz, der Saldo nach der Zeile, die Dokumente, aus denen sie
+   stammt - ist ebenfalls gespeichert: Blenden Sie diese Spalten über die Spaltenauswahl im
+   Tabellenkopf ein.
+
+   Eingang und Journal zeigen je Buchung das Konto, Auftraggeber/Empfänger und den Betrag: im
+   Eingang den offenen Betrag (bei einer Auszugszeile ihr Betrag mit Vorzeichen), im Journal den
+   *Umsatz* (wie viel die Buchung bewegt) und unter *Offen*, was noch nicht ausgeglichen ist.
 
    *Depots* listet die Wertpapiere je Depot: die Stückzahl und den Wert, die auf jeder Position
    gebucht sind, und daneben, was der letzte Auszug Ihrer Bank nennt. Die Differenz ist 0, wenn die
    Buchungen den Auszug erklären. Das Öffnen einer Position führt zu ihrem Kontoblatt.
+
+## Dokumente in der Sicht des Kontos hochladen
+
+Der Reiter *Dokumente* eines Kontos (unter *Konten*, für ein Depot auch unter *Depots*) listet die
+Dokumente, die zu diesem Konto gehören, mit Status und Grund. *In dieses Konto hochladen* sagt dem
+Import, wohin die Datei gehört, bevor er sie liest:
+
+- **Ein Dokument, das sein Konto nicht nennt** - der Export der PayPal-Aktivitäten enthält keine
+  Kontonummer - wird auf dieses Konto gebucht.
+- **Ein Dokument, das sein Konto nennt**, und ein Konto, das noch keine Kennung dieser Art hat: Der
+  Import trägt die IBAN oder Depot-Nr. aus dem Dokument am Konto ein und vermerkt das am Dokument
+  (*Hinweis des Imports*). So entsteht ein neues Konto mit zwei Handgriffen: anlegen, erstes
+  Dokument hochladen. Bei einer Wertpapierabrechnung, hochgeladen in ein Depot, ist das die
+  Depot-Nr.; das Verrechnungskonto muss es schon geben oder wird über *Konto aus Dokument anlegen*
+  angelegt.
+- **Passt das Dokument nicht zum Konto** - es nennt die Kennung eines anderen Kontos, oder das Konto
+  hat schon eine andere IBAN oder Depot-Nr. -, wird nichts gebucht, und der Grund nennt beide.
+
+Am Dokument selbst (*Dokumente*) steht sein *Konto*; *Konto zuweisen* ändert es und importiert
+erneut.
 
 ## Wenn ein Dokument nicht gebucht wird
 
@@ -78,16 +109,40 @@ Der Grund steht im Eingang und am Dokument.
 
 | Status | Bedeutung | Was zu tun ist |
 |--------|-----------|----------------|
-| Fehlgeschlagen, unbekanntes Bankkonto oder Depot | Das Dokument nennt ein Konto, das die Anwendung nicht kennt. | Unter *Konten* das Konto anlegen (Art Vermögen) oder ein vorhandenes öffnen, die im Grund genannte Kennung (IBAN oder Depot-Nr.) eintragen und am Dokument *Importieren / neu parsen* wählen. |
+| Fehlgeschlagen, unbekanntes Bankkonto oder Depot | Das Dokument nennt ein Konto, das die Anwendung nicht kennt. | Am Dokument *Konto aus Dokument anlegen* wählen: Der Dialog listet die fehlenden Kennungen mit einem Vorschlag für Name, Art und Institut des Kontos (aus dem Dokument, soweit es sie nennt). Korrigieren Sie den Vorschlag, oder wählen Sie unter *Stattdessen bestehendes Konto* ein vorhandenes Konto, das die Kennung erhält. *Anlegen und importieren* legt die Konten an und importiert das Dokument erneut; *Abbrechen* legt nichts an. |
+| Fehlgeschlagen, das Dokument nennt sein Konto nicht | Die Datei enthält keine Kennung ihres Kontos (PayPal-Export) und wurde unter *Dokumente* hochgeladen. | Am Dokument *Konto zuweisen* wählen, oder die Datei in der Sicht ihres Kontos noch einmal hochladen. |
+| Fehlgeschlagen, das Dokument gehört zu einem anderen Konto | Die Kennung im Dokument gehört einem anderen Konto als dem, in das es hochgeladen wurde, oder das Konto hat schon eine andere Kennung dieser Art. | Mit *Konto zuweisen* das richtige Konto wählen. Hat ein Konto wirklich zwei IBANs, die zweite unter *Konten* → *Stammdaten* eintragen. |
 | Fehlgeschlagen, kein Parser passt | Diese Art von Dokument wird noch nicht unterstützt. | Es wird nichts gebucht; das Dokument bleibt im Eingang. |
 | Inkonsistent | Die Zahlen des Dokuments gehen nicht auf, oder eine Angabe Ihrer Bank weicht vom Gebuchten ab. | Den Grund lesen: Er nennt die Prüfung und beide Werte. Ein Depotauszug weicht ab, solange die Anfangsbestände nicht gebucht sind. Bei einem Bankkonto vergleicht „Balance of ...“ die Summe Ihrer Postings mit dem Saldo, den die Bank nennt; „opening difference ... before ...“ heißt, dass dem Konto die Buchungen (oder der Anfangsbestand) für die Zeit vor dem Auszug fehlen; „Stated balance ... on ...“ nennt den Tag, ab dem Bücher und Bank voneinander abweichen. |
 
 Wertpapiere und ihre Positionskonten unter einem Depot sowie Konten für Gebühren werden
 automatisch angelegt.
 
+### Mögliche Dublette
+
+Dieselbe Buchung kommt oft aus mehreren Quellen eines Kontos: aus zwei sich überschneidenden
+Exporten, als CSV und als PDF-Auszug. Die Anwendung erkennt sie an Konto, Betrag und Tag und am
+Text - auch wenn ein Format den Text kürzt, groß schreibt oder Umlaute umschreibt - und bucht sie
+einmal. Das Posting trägt dann jedes der Dokumente als Quelle.
+
+Selten bleibt eine Zeile unentscheidbar: Es gibt schon Postings mit demselben Betrag am selben Tag
+aus einer anderen Quelle, keiner der Texte passt, und die Anzahl der Zeilen auf beiden Seiten ist
+verschieden. Dann wird die Zeile **weder gebucht noch zusammengeführt**; das Dokument ist
+*Inkonsistent* mit dem Grund „Possible duplicate ...“, der die Kandidaten nennt. Öffnen Sie am
+Dokument den Reiter *Mögliche Dubletten*, wählen Sie die Zeile und entscheiden Sie:
+
+- *Dieselbe Buchung wie der gewählte Kandidat*: Die Zeile wird nicht gebucht; der Kandidat erhält
+  das Dokument als weitere Quelle und die Angaben, die ihm fehlten.
+- *Als eigene Buchung buchen*: Die Zeile wird gebucht.
+
+Der Import läuft danach sofort erneut. Der Saldo, den die Bank nennt, bleibt die Kontrolle: Eine
+doppelt gebuchte oder verschluckte Zeile zeigt sich als Differenz.
+
 ## Eine Buchung vervollständigen
 
-Eine Zeile einer Umsatzanzeige wird nur auf Ihrem Konto gebucht und ist *Unausgeglichen*. Öffnen
+Eine Zeile einer Umsatzanzeige wird nur auf Ihrem Konto gebucht und ist *Unausgeglichen*; bei
+einer PayPal-Zeile mit Entgelt steht das Entgelt schon als eigenes Posting dabei, offen ist der
+Bruttobetrag. Öffnen
 Sie sie unter *Buchungen*, ergänzen Sie ein Posting auf der Gegenseite (ein Aufwands- oder
 Einkommenskonto, bei einem Übertrag ein anderes eigenes Konto) mit dem entgegengesetzten Wert und
 speichern Sie. Sobald die Werte sich zu null summieren, ist die Buchung *Ausgeglichen* und

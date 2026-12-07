@@ -21,7 +21,8 @@
 		<!--
 			Access rights of the finanzen model: every member of the group "user" (default group of
 			new accounts, role SecurityStructure.user on the security root) may read and edit all
-			bookkeeping data. The composition parts (AccountIdentifier, Posting, SnapshotPosition)
+			bookkeeping data. The composition parts (AccountIdentifier, Posting, PostingSource, MissingIdentifier,
+			PossibleDuplicate, SnapshotPosition)
 			delegate to their container through an explicit access parent.
 		-->
 		<config service-class="com.top_logic.model.security.SecurityConfigurationService">
@@ -37,6 +38,15 @@
 						<access-parent><container/></access-parent>
 					</class>
 					<class name="finanzen:Posting">
+						<access-parent><container/></access-parent>
+					</class>
+					<class name="finanzen:PostingSource">
+						<access-parent><container/></access-parent>
+					</class>
+					<class name="finanzen:MissingIdentifier">
+						<access-parent><container/></access-parent>
+					</class>
+					<class name="finanzen:PossibleDuplicate">
 						<access-parent><container/></access-parent>
 					</class>
 					<class name="finanzen:SnapshotPosition">

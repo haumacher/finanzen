@@ -14,6 +14,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 
 /**
  * Validates the value a parser script returned and converts it to a {@link ParseResult}.
@@ -32,6 +33,8 @@ public final class ParseResultReader {
 	private static final String SNAPSHOTS = "snapshots";
 
 	private static final String CHECKS = "checks";
+
+	private static final String ACCOUNT = "account";
 
 	private ParseResultReader() {
 		// Static functions only.
@@ -52,7 +55,7 @@ public final class ParseResultReader {
 	public static ParseResult read(String documentType, String parserVersion, Object value)
 			throws MalformedResultException {
 		Map<?, ?> root = map("result", value);
-		checkKeys("result", root, FIELDS, TRANSACTIONS, SNAPSHOTS, CHECKS);
+		checkKeys("result", root, FIELDS, TRANSACTIONS, SNAPSHOTS, CHECKS, ACCOUNT);
 
 		Map<String, Object> fields = new LinkedHashMap<>();
 		for (Map.Entry<?, ?> entry : map(FIELDS, mandatory(FIELDS, root.get(FIELDS))).entrySet()) {
@@ -84,13 +87,22 @@ public final class ParseResultReader {
 			checks.add(check);
 		}
 
+		AccountRef account = root.get(ACCOUNT) == null ? null : account(ACCOUNT, root.get(ACCOUNT));
+		if (account instanceof AccountRef.Category) {
+			throw new MalformedResultException(ACCOUNT, "the account of a document is no category");
+		}
+
 		return new ParseResult(documentType, parserVersion, Collections.unmodifiableMap(fields),
-			List.copyOf(transactions), List.copyOf(snapshots), List.copyOf(checks));
+			List.copyOf(transactions), List.copyOf(snapshots), List.copyOf(checks), account);
 	}
 
 	private static ProposedTransaction transaction(String path, Object value) throws MalformedResultException {
 		Map<?, ?> map = map(path, value);
-		checkKeys(path, map, "executedAt", "kind", "description", "postings");
+		checkKeys(path, map, "executedAt", "kind", "description", "postings", "incomplete");
+		Object incomplete = map.get("incomplete");
+		if (incomplete != null && !(incomplete instanceof Boolean)) {
+			throw wrongType(path + ".incomplete", "boolean", incomplete);
+		}
 
 		List<ProposedPosting> postings = new ArrayList<>();
 		int index = 0;
@@ -104,7 +116,8 @@ public final class ParseResultReader {
 			date(path + ".executedAt", mandatory(path + ".executedAt", map.get("executedAt"))),
 			string(path + ".kind", map.get("kind")),
 			string(path + ".description", map.get("description")),
-			List.copyOf(postings));
+			List.copyOf(postings),
+			Boolean.TRUE.equals(incomplete));
 	}
 
 	private static ProposedPosting posting(String path, Object value) throws MalformedResultException {
@@ -162,13 +175,28 @@ public final class ParseResultReader {
 			return new AccountRef.Depot(nonEmpty(path + ".depot", map.get("depot")));
 		}
 		if (map.containsKey("category")) {
-			checkKeys(path, map, "category", "label");
+			checkKeys(path, map, "category", "label", "accountType");
+			String accountType = string(path + ".accountType", map.get("accountType"));
+			if (accountType != null && !AccountRef.Category.ACCOUNT_TYPES.contains(accountType)) {
+				throw new MalformedResultException(path + ".accountType", "one of "
+					+ new TreeSet<>(AccountRef.Category.ACCOUNT_TYPES) + " expected, found '" + accountType + "'");
+			}
 			return new AccountRef.Category(
 				nonEmpty(path + ".category", map.get("category")),
-				string(path + ".label", map.get("label")));
+				string(path + ".label", map.get("label")),
+				accountType);
+		}
+		if (map.containsKey("document")) {
+			checkKeys(path, map, "document");
+			if (!Boolean.TRUE.equals(map.get("document"))) {
+				throw new MalformedResultException(path + ".document",
+					"true expected (the account of the document), found " + describe(map.get("document")));
+			}
+			return new AccountRef.DocumentAccount();
 		}
 		throw new MalformedResultException(path,
-			"an account reference needs one of the entries 'iban', 'depot' or 'category', found " + map.keySet());
+			"an account reference needs one of the entries 'iban', 'depot', 'category' or 'document', found "
+				+ map.keySet());
 	}
 
 	private static ProposedSnapshot snapshot(String path, Object value) throws MalformedResultException {

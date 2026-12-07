@@ -18,6 +18,7 @@ import com.top_logic.basic.io.binary.BinaryData;
 import com.top_logic.basic.io.binary.BinaryDataFactory;
 import com.top_logic.knowledge.service.PersistencyLayer;
 import com.top_logic.knowledge.service.Transaction;
+import com.top_logic.model.TLClassifier;
 import com.top_logic.model.TLObject;
 
 import haumacher.de.finanzen.parser.DocumentParseException;
@@ -119,8 +120,33 @@ public class DocumentImporter {
 	 * @return The document, new or existing.
 	 */
 	public TLObject upload(String fileName, String mimeType, byte[] content) {
+		return upload(fileName, mimeType, content, null);
+	}
+
+	/**
+	 * Takes a file uploaded in the view of an account: like
+	 * {@link #upload(String, String, byte[])}, the new document belonging to the given account
+	 * (<code>Document.account</code>) before it is imported. A document without identity of its own
+	 * is booked on that account; one that names its account is compared with it, see
+	 * {@link BookingStep}.
+	 *
+	 * <p>
+	 * If a document with this content exists, it is not created again. If that document has no
+	 * account yet and is not booked, it gets the given account and is imported again: the upload
+	 * into the account is the assignment.
+	 * </p>
+	 *
+	 * @param account
+	 *        The <code>finanzen:Account</code> the document belongs to, <code>null</code> for none.
+	 * @return The document, new or existing.
+	 */
+	public TLObject upload(String fileName, String mimeType, byte[] content, TLObject account) {
 		TLObject existing = findByContent(content);
 		if (existing != null) {
+			boolean booked = Fin.classifier("ParseStatus", "Parsed") == existing.tValueByName("parseStatus");
+			if (account != null && existing.tValueByName("account") == null && !booked) {
+				assignAccount(existing, account);
+			}
 			return existing;
 		}
 		TLObject document;
@@ -134,10 +160,114 @@ public class DocumentImporter {
 			document.tUpdateByName("contentHash", contentHash(content));
 			document.tUpdateByName("category", Fin.classifier("DocumentCategory", "Source"));
 			document.tUpdateByName("parseStatus", Fin.classifier("ParseStatus", "Pending"));
+			document.tUpdateByName("account", account);
 			tx.commit();
 		}
 		importDocument(document);
 		return document;
+	}
+
+	/**
+	 * Says which account a document belongs to and imports it again.
+	 *
+	 * @param account
+	 *        The <code>finanzen:Account</code>, <code>null</code> to let the import find it by the
+	 *        identifier the document names.
+	 */
+	public void assignAccount(TLObject document, TLObject account) {
+		try (Transaction tx = PersistencyLayer.getKnowledgeBase().beginTransaction()) {
+			document.tUpdateByName("account", account);
+			tx.commit();
+		}
+		importDocument(document);
+	}
+
+	/**
+	 * Gives every identifier the last import of the document found no account for
+	 * (<code>Document.missingIdentifiers</code>) an account, as the user confirmed it there, and
+	 * imports the document again.
+	 *
+	 * <ul>
+	 * <li>An identifier that an account has by now is skipped: nothing is created twice.</li>
+	 * <li>With an existing account chosen, that account gets the identifier.</li>
+	 * <li>Otherwise an account is created with the name, type and institution of the proposal; if no
+	 * institution is chosen but the name of one is given, the institution of that name is taken or
+	 * created.</li>
+	 * </ul>
+	 *
+	 * @return The accounts that were created.
+	 */
+	public List<TLObject> createAccounts(TLObject document) {
+		List<TLObject> created = new ArrayList<>();
+		try (Transaction tx = PersistencyLayer.getKnowledgeBase().beginTransaction()) {
+			for (TLObject missing : new ArrayList<>(Fin.list(document, "missingIdentifiers"))) {
+				String kind = ((TLClassifier) missing.tValueByName("kind")).getName();
+				String value = BookingStep.normalize(kind, (String) missing.tValueByName("value"));
+				if (hasAccount(kind, value)) {
+					continue;
+				}
+				TLObject account = (TLObject) missing.tValueByName("existingAccount");
+				if (account == null) {
+					account = Fin.create("Account");
+					String name = Fin.text(missing, "name");
+					account.tUpdateByName("name", name != null ? name : BookingStep.defaultName(kind, value));
+					Object type = missing.tValueByName("accountType");
+					account.tUpdateByName("accountType", type != null ? type : Fin.classifier("AccountType", "Asset"));
+					account.tUpdateByName("institution", institution(missing));
+					created.add(account);
+				}
+				BookingStep.addIdentifier(account, kind, value);
+			}
+			tx.commit();
+		}
+		importDocument(document);
+		return created;
+	}
+
+	private static TLObject institution(TLObject missing) {
+		TLObject institution = (TLObject) missing.tValueByName("institution");
+		String name = Fin.text(missing, "institutionName");
+		if (institution != null || name == null) {
+			return institution;
+		}
+		institution = BookingStep.institution(name);
+		if (institution == null) {
+			institution = Fin.create("Institution");
+			institution.tUpdateByName("name", name);
+		}
+		return institution;
+	}
+
+	private static boolean hasAccount(String kind, String value) {
+		for (TLObject identifier : Fin.all("AccountIdentifier")) {
+			TLClassifier other = (TLClassifier) identifier.tValueByName("kind");
+			String otherValue = Fin.text(identifier, "value");
+			if (other != null && otherValue != null && kind.equals(other.getName())
+				&& value.equals(BookingStep.normalize(kind, otherValue)) && identifier.tContainer() != null) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Decides a line the import left open as possible duplicate, and imports its document again.
+	 *
+	 * @param duplicate
+	 *        The <code>finanzen:PossibleDuplicate</code>.
+	 * @param target
+	 *        The candidate the line is the same booking as; <code>null</code> if the line is a
+	 *        booking of its own.
+	 */
+	public void decide(TLObject duplicate, TLObject target) {
+		TLObject document = duplicate.tContainer();
+		try (Transaction tx = PersistencyLayer.getKnowledgeBase().beginTransaction()) {
+			duplicate.tUpdateByName("decision",
+				Fin.classifier("DuplicateDecision", target == null ? "SeparateBooking" : "SameBooking"));
+			duplicate.tUpdateByName("target", target);
+			tx.commit();
+		}
+		importDocument(document);
 	}
 
 	/**
@@ -260,6 +390,7 @@ public class DocumentImporter {
 		try (Transaction tx = PersistencyLayer.getKnowledgeBase().beginTransaction()) {
 			document.tUpdateByName("parseStatus", Fin.classifier("ParseStatus", "Failed"));
 			document.tUpdateByName("parseError", reason);
+			document.tUpdateByName("importNote", null);
 			tx.commit();
 		}
 	}

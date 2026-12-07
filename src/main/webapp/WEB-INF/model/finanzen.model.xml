@@ -78,6 +78,18 @@
 				<classifier name="Inconsistent"/>
 			</enum>
 
+			<!-- What an account a document names is for that document. -->
+			<enum name="IdentifierRole">
+				<classifier name="DocumentAccount"/>
+				<classifier name="OtherAccount"/>
+			</enum>
+
+			<!-- The decision of the user about a line that may be booked already. -->
+			<enum name="DuplicateDecision">
+				<classifier name="SameBooking"/>
+				<classifier name="SeparateBooking"/>
+			</enum>
+
 			<!-- ==================================================== -->
 			<!-- Account / Depot / Category                           -->
 			<!-- ==================================================== -->
@@ -210,6 +222,69 @@
 					</property>
 					<property name="extractedJson" type="tl.core:Text"/>
 					<property name="notes" type="tl.core:String"/>
+					<!--
+						The account the document belongs to: set by an upload in the view of the account
+						or by hand, and by the import for a document that names its account (a settlement:
+						the depot).
+					-->
+					<reference name="account" type="Account"/>
+					<!-- What the import did besides booking, e.g. an identifier it added to the account. -->
+					<property name="importNote" type="tl.core:String">
+						<annotations>
+							<multi-line/>
+						</annotations>
+					</property>
+					<!-- The identifiers the last import found no account for; empty after a successful import. -->
+					<reference name="missingIdentifiers" type="MissingIdentifier"
+						composite="true" kind="forwards" multiple="true" ordered="true"/>
+					<!-- The lines the last import did not book, because they may be booked already. -->
+					<reference name="possibleDuplicates" type="PossibleDuplicate"
+						composite="true" kind="forwards" multiple="true" ordered="true"/>
+				</attributes>
+			</class>
+
+			<!--
+				An identifier a document names that no account has: what the import looked up (kind and
+				value), and what the account to create for it is proposed to be. The user corrects the
+				proposal or names an existing account that gets the identifier.
+			-->
+			<class name="MissingIdentifier">
+				<annotations>
+					<id-column value="value"/>
+					<main-properties properties="kind,value,role,name,accountType,institution,institutionName,existingAccount"/>
+				</annotations>
+				<attributes>
+					<reference name="kind" type="finanzen:IdentifierKind" mandatory="true"/>
+					<property name="value" type="tl.core:String" mandatory="true"/>
+					<reference name="role" type="finanzen:IdentifierRole"/>
+					<property name="name" type="tl.core:String"/>
+					<reference name="accountType" type="finanzen:AccountType"/>
+					<reference name="institution" type="Institution"/>
+					<property name="institutionName" type="tl.core:String"/>
+					<reference name="existingAccount" type="Account"/>
+				</attributes>
+			</class>
+
+			<!--
+				A line of a document that was not booked, because postings of another source on the same
+				account with the same amount and day may be the same booking and the texts do not decide
+				it. The user decides; the next import of the document follows the decision.
+			-->
+			<class name="PossibleDuplicate">
+				<annotations>
+					<id-column value="text"/>
+					<main-properties properties="day,amount,text,account,decision,target"/>
+				</annotations>
+				<attributes>
+					<reference name="account" type="Account" mandatory="true"/>
+					<property name="lineHash" type="tl.core:String" mandatory="true"/>
+					<property name="line" type="tl.core:Integer"/>
+					<property name="day" type="tl.core:Date"/>
+					<property name="amount" type="tl.core:Double"/>
+					<property name="text" type="tl.core:String"/>
+					<reference name="candidates" type="Posting" multiple="true" ordered="true"/>
+					<reference name="decision" type="finanzen:DuplicateDecision"/>
+					<reference name="target" type="Posting"/>
 				</attributes>
 			</class>
 
@@ -219,7 +294,7 @@
 
 			<!--
 				A transaction holds what its postings have in common. What a bank says about a movement
-				on one account (dates, counterparty, purpose, references, the document and the line it
+				on one account (dates, counterparty, purpose, references, the documents and the lines it
 				came from) belongs to the posting on that account.
 
 				The balance status is computed by BalanceStatusRule in the commit of every transaction
@@ -309,15 +384,46 @@
 					<property name="tradingVenue" type="tl.core:String"/>
 					<property name="executionTime" type="tl.core:DateTime"/>
 
-					<!-- Where the posting came from, and the identity of its line for the idempotent import. -->
-					<reference name="sourceDocument" type="Document"/>
 					<!--
-						The position of the line in the source document, 1 = its oldest line: the order of
-						the lines of one day. Comparable within one document only; it belongs to
-						sourceDocument and is never changed without it.
+						Where the posting came from: one source per document that stated the movement,
+						the first one being the document it was booked from. A posting entered by hand
+						has none.
 					-->
-					<property name="sourceLine" type="tl.core:Integer"/>
-					<property name="sourceLineHash" type="tl.core:String"/>
+					<reference name="sources" type="PostingSource"
+						composite="true" kind="forwards" multiple="true" ordered="true"/>
+					<!-- Computed: the documents of the sources. -->
+					<reference name="sourceDocuments" type="Document" multiple="true" ordered="true">
+						<annotations>
+							<storage-algorithm>
+								<query>
+									<expr><![CDATA[posting -> $posting.get(`finanzen:Posting#sources`).map(source -> $source.get(`finanzen:PostingSource#document`))]]></expr>
+								</query>
+							</storage-algorithm>
+						</annotations>
+					</reference>
+				</attributes>
+			</class>
+
+			<!--
+				A document that states the movement of a posting, with the identity of its line in that
+				format: the same booking arrives from several formats (CSV export, PDF statement) with
+				different texts, so each format has its own key.
+			-->
+			<class name="PostingSource">
+				<annotations>
+					<main-properties properties="document,documentType,line,lineHash"/>
+				</annotations>
+				<attributes>
+					<reference name="document" type="Document" mandatory="true"/>
+					<!-- The document type (format) the line was read as. -->
+					<property name="documentType" type="tl.core:String"/>
+					<!--
+						The position of the line in the document, 1 = its oldest line: the order of the
+						lines of one day. Comparable within one document only.
+					-->
+					<property name="line" type="tl.core:Integer"/>
+					<!-- The stable identity of the line in its format, for the idempotent import. -->
+					<property name="lineHash" type="tl.core:String"/>
 				</attributes>
 			</class>
 

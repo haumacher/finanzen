@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="utf-8" ?>
+
+<!--
+	The dialog creating the accounts a failed document needs: the identifiers the import found no
+	account for (Document.missingIdentifiers of the document in "model"), each with the proposal for
+	its account - name, type, institution. The user corrects the proposal or chooses an existing
+	account that gets the identifier instead. "Create and import" stores the rows, creates the
+	accounts and imports the document again in one action
+	(haumacher.de.finanzen.importer.DocumentImporter#createAccounts); an identifier an account has by
+	then is skipped. Cancel creates nothing.
+-->
+<view>
+	<channels>
+		<channel name="model"/>
+	</channels>
+	<window width="960px">
+		<title>
+			<en>Create account from document</en>
+			<de>Konto aus Dokument anlegen</de>
+		</title>
+		<form id="form"
+			initial-edit-mode="true"
+			input="model"
+			max-columns="1"
+			mode-switch="false"
+			with-inset="true"
+		>
+			<field
+				attribute="fileName"
+				readonly="true"
+			/>
+			<composition-table attribute="missingIdentifiers">
+				<columns>
+					<column
+						attribute="kind"
+						readonly="true"
+					/>
+					<column
+						attribute="value"
+						readonly="true"
+					/>
+					<column attribute="name"/>
+					<column attribute="accountType"/>
+					<column attribute="institution"/>
+					<column attribute="institutionName"/>
+					<column attribute="existingAccount"/>
+					<column
+						attribute="role"
+						readonly="true"
+						visible="false"
+					/>
+				</columns>
+			</composition-table>
+			<commands>
+				<generic-command name="create-accounts"
+					image="css:bi bi-check-lg"
+					inputs="model"
+					placement="BUTTON_BAR"
+				>
+					<label>
+						<en>Create and import</en>
+						<de>Anlegen und importieren</de>
+					</label>
+					<access>
+						<create type="finanzen:Account"/>
+					</access>
+					<store-form-state>
+						<with-result as="stored">
+							<!-- The import function commits by itself, so it runs outside of a transaction. -->
+							<execute-script function="finImportCreateAccounts($stored)">
+								<with-result as="document">
+									<if test="$document.get(`finanzen:Document#parseStatus`) == `finanzen:ParseStatus#Parsed`">
+										<then>
+											<notify expr="#('{0} was imported and booked.'@en, '{0} wurde importiert und gebucht.'@de).fill($document.get(`finanzen:Document#fileName`))"/>
+										</then>
+										<else>
+											<notify
+												expr="#('{0} was not booked completely ({1}):\n{2}'@en, '{0} wurde nicht vollständig gebucht ({1}):\n{2}'@de).fill($document.get(`finanzen:Document#fileName`), $document.get(`finanzen:Document#parseStatus`).label(), $document.get(`finanzen:Document#parseError`))"
+												kind="warning"
+											/>
+										</else>
+									</if>
+									<discard-form-state/>
+									<close-dialog/>
+								</with-result>
+							</execute-script>
+						</with-result>
+					</store-form-state>
+				</generic-command>
+			</commands>
+		</form>
+		<actions>
+			<button>
+				<action class="com.top_logic.layout.view.command.CancelDialogCommand"
+					image="css:bi bi-x-lg"
+				>
+					<label>
+						<en>Cancel</en>
+						<de>Abbrechen</de>
+					</label>
+				</action>
+			</button>
+		</actions>
+	</window>
+</view>

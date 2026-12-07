@@ -254,4 +254,76 @@ public class LedgerFunctions extends TLScriptFunctions {
 	public static List<TLObject> sorted(Collection<? extends TLObject> postings) {
 		return postings == null ? List.of() : PostingOrder.sorted(postings);
 	}
+
+	/**
+	 * The open amount of a transaction: the sum of the values of its postings in EUR. For a
+	 * one-sided transaction that is the amount of its line with its sign.
+	 *
+	 * @param transaction
+	 *        A <code>finanzen:Transaction</code>.
+	 * @return The amount, nothing for a balanced transaction.
+	 */
+	@SideEffectFree
+	public static Double openAmount(@Mandatory TLObject transaction) {
+		return Transactions.openAmount(transaction);
+	}
+
+	/**
+	 * The turnover of a transaction in EUR: the sum of the positive values of its postings or of the
+	 * negative ones without sign, whichever is larger.
+	 *
+	 * @param transaction
+	 *        A <code>finanzen:Transaction</code>.
+	 * @return The turnover, nothing for a transaction without postings.
+	 */
+	@SideEffectFree
+	public static Double turnover(@Mandatory TLObject transaction) {
+		return Transactions.turnover(transaction);
+	}
+
+	/**
+	 * The accounts of the postings of a transaction in their order, each once.
+	 *
+	 * @param transaction
+	 *        A <code>finanzen:Transaction</code>.
+	 */
+	@SideEffectFree
+	public static List<TLObject> accounts(@Mandatory TLObject transaction) {
+		return Transactions.accounts(transaction);
+	}
+
+	/**
+	 * The counterparty of a transaction: the one of its first posting that states one.
+	 *
+	 * @param transaction
+	 *        A <code>finanzen:Transaction</code>.
+	 * @return The name, nothing if no posting states one.
+	 */
+	@SideEffectFree
+	public static String counterparty(@Mandatory TLObject transaction) {
+		return Transactions.counterparty(transaction);
+	}
+
+	/**
+	 * The purpose of a transaction: the one of its first posting that states one, as one line.
+	 *
+	 * @param transaction
+	 *        A <code>finanzen:Transaction</code>.
+	 * @return The purpose, nothing if no posting states one.
+	 */
+	@SideEffectFree
+	public static String purpose(@Mandatory TLObject transaction) {
+		return Transactions.purpose(transaction);
+	}
+
+	/**
+	 * The transactions of a document: those with a posting that has a source naming the document.
+	 *
+	 * @param document
+	 *        A <code>finanzen:Document</code>.
+	 */
+	@SideEffectFree
+	public static List<TLObject> transactionsOf(@Mandatory TLObject document) {
+		return PostingSources.transactionsOf(document);
+	}
 }

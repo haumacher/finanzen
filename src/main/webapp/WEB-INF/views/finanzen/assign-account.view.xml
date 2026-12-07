@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="utf-8" ?>
+
+<!--
+	The dialog saying which account the document in "model" belongs to. The import of the document
+	runs again at once: a document that does not name its account is booked on the chosen account;
+	one that names an identifier no account has gives it to the chosen account.
+-->
+<view>
+	<channels>
+		<channel name="model"/>
+		<channel name="chosen"
+			type="finanzen:Account"
+		/>
+	</channels>
+	<window width="500px">
+		<title>
+			<en>Assign account</en>
+			<de>Konto zuweisen</de>
+		</title>
+		<fields
+			max-columns="1"
+			with-inset="true"
+		>
+			<value-input
+				type="finanzen:Account"
+				value="chosen"
+			>
+				<label>
+					<en>Account of the document</en>
+					<de>Konto des Dokuments</de>
+				</label>
+			</value-input>
+		</fields>
+		<actions>
+			<button>
+				<action class="com.top_logic.layout.view.command.GenericViewCommand"
+					image="css:bi bi-check-lg"
+					inputs="chosen, model"
+				>
+					<label>
+						<en>Assign and import</en>
+						<de>Zuweisen und importieren</de>
+					</label>
+					<executability>
+						<null-input-disabled inputs="chosen"/>
+					</executability>
+					<!-- The import function commits by itself, so it runs outside of a transaction. -->
+					<execute-script function="finImportAssignAccount($model, $chosen)">
+						<with-result as="document">
+							<if test="$document.get(`finanzen:Document#parseStatus`) == `finanzen:ParseStatus#Parsed`">
+								<then>
+									<notify expr="#('{0} was imported and booked.\n{1}'@en, '{0} wurde importiert und gebucht.\n{1}'@de).fill($document.get(`finanzen:Document#fileName`), $document.get(`finanzen:Document#importNote`) == null ? '' : $document.get(`finanzen:Document#importNote`))"/>
+								</then>
+								<else>
+									<notify
+										expr="#('{0} was not booked completely ({1}):\n{2}'@en, '{0} wurde nicht vollständig gebucht ({1}):\n{2}'@de).fill($document.get(`finanzen:Document#fileName`), $document.get(`finanzen:Document#parseStatus`).label(), $document.get(`finanzen:Document#parseError`))"
+										kind="warning"
+									/>
+								</else>
+							</if>
+							<close-dialog/>
+						</with-result>
+					</execute-script>
+				</action>
+			</button>
+			<button>
+				<action class="com.top_logic.layout.view.command.CancelDialogCommand"
+					image="css:bi bi-x-lg"
+				>
+					<label>
+						<en>Cancel</en>
+						<de>Abbrechen</de>
+					</label>
+				</action>
+			</button>
+		</actions>
+	</window>
+</view>
