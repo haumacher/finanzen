@@ -55,4 +55,4 @@ Everything is declarative configuration under `src/main/webapp/WEB-INF/`:
 - Design principles from the README that constrain implementation:
   - No LLMs in the runtime parsing path. LLMs only propose parser configs when parsing fails.
   - Plausibility failures (parser checks, unbalanced transactions, snapshot mismatch) go to an inbox. They are never silently booked.
-  - Parsers should be compositions of small building blocks and are ultimately declarative config, not monolithic code per document type.
+  - Parsers are compositions of small building blocks: Java primitives exposed as TL-Script functions, and one side-effect-free TL-Script expression per document type that returns fields, proposed postings and named checks (decided 2026-12-07, replacing the planned XML/JSON config). A generic Java step books the result or sends it to the inbox. No monolithic code per document type.

@@ -91,47 +91,72 @@ PDF ──► Glyphen + Positionen
    Transaction mit Postings
 ```
 
-Ein konkreter Parser ist dann eine Konfiguration — versionierbar,
-persistierbar, im Editor anpassbar:
+Ein konkreter Parser ist dann ein **TL-Script-Ausdruck** über diesen
+Bausteinen — versionierbar, persistierbar, in der laufenden App anpassbar und
+ohne Build gegen ein Dokument ausprobierbar (Entscheidung 2026-12-07; ersetzt
+die ursprünglich geplante reine XML/JSON-Konfiguration, die für
+Layout-Varianten, optionale Felder, wiederholte Zeilen und
+Plausibilitätsausdrücke ohnehin eine eigene Ausdruckssprache gebraucht hätte).
 
-```xml
-<parser type="ing-wertpapierabrechnung">
-  <region name="main">
-    <topAnchor>"Wertpapierabrechnung"</topAnchor>
-    <bottomAnchor>"Valuta"</bottomAnchor>
-    <bottomOffset>1 line</bottomOffset>
-  </region>
-  <field name="orderNumber" label="Ordernummer" type="string"/>
-  <field name="isin" label="ISIN (WKN)" parser="parseIsinWkn.isin"/>
-  <field name="quantity" label="Nominale" parser="parseQuantity.amount"/>
-  ...
-  <validation>quantity * price ≈ grossValue (±0.01)</validation>
-</parser>
+Die Aufteilung:
+
+- **Java liefert die Primitive als TL-Script-Funktionen**: Seitentext laden,
+  Anker finden, Region/Spalte relativ zu Ankern schneiden, Label-Value lesen,
+  Tabellenzeilen lesen, deutsche Zahlen und Daten parsen (heute `PageText`,
+  `Region`; geplant Spalten- und Feld-Bausteine).
+- **Ein Parser ist ein Skript pro `documentType`**: Dokument rein, ein
+  Ergebnis fester Struktur raus — extrahierte Felder, vorgeschlagene Postings
+  bzw. Snapshot-Positionen und eine Liste benannter Checks mit Ergebnis. Das
+  Skript ist seiteneffektfrei: es liest nur das Dokument und legt keine
+  Objekte an.
+- **Ein generischer Buchungsschritt in Java** nimmt das Ergebnis und bucht es
+  oder legt es mit dem fehlgeschlagenen Check in die Inbox. Σ `value` = 0 und
+  der Snapshot-Abgleich werden dort für jeden Parser geprüft; kein Skript kann
+  sie überspringen.
+
+Skizze (Funktionsnamen noch nicht festgelegt):
+
 ```
+doc -> {
+  main = $doc.region(anchor("Wertpapierabrechnung"), anchor("Valuta"));
+  quantity = $main.field("Nominale").parseDecimalDe();
+  price = $main.field("Kurs").parseMoney();
+  gross = $main.field("Kurswert").parseMoney();
+  {
+    "fields": {"isin": $main.field("ISIN (WKN)").isin(), "quantity": $quantity},
+    "postings": [...],
+    "checks": {"quantity * price ≈ gross": abs($quantity * $price - $gross) <= 0.01}
+  }
+}
+```
+
+Jedes Skript hat künstliche Fixtures als Regressionstests;
+`Document.parserVersion` identifiziert die Skriptversion, damit ein erneutes
+Parsen nachvollziehbar ist.
 
 ### LLMs nur am Rand, nie im Hot Path
 
 Zur Laufzeit werden **keine LLMs** für technisch erzeugte (nicht-OCR)
 Dokumente eingesetzt. Stattdessen:
 
-- **Standardfall**: das Dokument wird vom passenden Konfig-Parser zerlegt,
+- **Standardfall**: das Dokument wird vom passenden Parser-Skript zerlegt,
   Plausibilität geprüft, Transaction(s) und/oder Snapshot erzeugt.
 - **Fehlerfall** (kein Parser passt oder Plausibilität bricht): ein LLM
   bekommt das Dokument plus den Bausteinkatalog und schlägt vor:
-    - eine **neue Parser-Konfig** für einen unbekannten Dokumenttyp, oder
-    - eine **Anpassung** einer bestehenden Konfig (Label-Variante, neue
+    - ein **neues Parser-Skript** für einen unbekannten Dokumenttyp, oder
+    - eine **Anpassung** eines bestehenden Skripts (Label-Variante, neue
       Spalte, verschobene Region).
-- Der Nutzer reviewt und akzeptiert die Konfig — sie geht in die
-  versionierte Konfig-Sammlung über.
+- Der Nutzer reviewt und akzeptiert das Skript — es geht in die
+  versionierte Parser-Sammlung über.
 
 Damit ist der laufende Betrieb deterministisch, kostenlos, schnell. LLMs
 unterstützen die Wartung, ersetzen sie nicht.
 
 ### Parser-Marketplace
 
-Konfig-Parser sind reine Daten und enthalten keine Geheimnisse —
+Parser-Skripte sind reine Daten und enthalten keine Geheimnisse —
 Nutzer derselben Bank können sie teilen. Geplant: ein einfacher
-Konfig-Katalog (Git-Repo oder Server) pro Institut. Updates kommen als
+Parser-Katalog (Git-Repo oder Server) pro Institut. Updates kommen als
 neue Versionen rein, nicht als App-Releases.
 
 ## Plausibilität als Sicherheitsnetz
@@ -220,7 +245,7 @@ Drei Designentscheidungen, die das Verhalten prägen:
 
 - **Plattform**: [TopLogic](https://github.com/top-logic/tl-engine) (Java/JVM, dynamisches
   Datenmodell als XML, deklarative Layouts, TL-Script für derived attributes —
-  passt zu Bausteine-als-Konfig und Komposition).
+  passt zu Bausteinen als TL-Script-Funktionen und Komposition).
 - **PDF**: Apache PDFBox (Default-Stripper liefert deutlich saubereren Text
   als Python-Alternativen; `PDFTextStripperByArea` für regionsbasierte
   Extraktion; eigene Stripper-Subklasse für Glyph-Positionen).
@@ -259,7 +284,7 @@ Drei Designentscheidungen, die das Verhalten prägen:
 | Parser ING-Bestandsdetails (Python) | funktioniert für 1 Beispiel |
 | Plausibilitätsprüfung Parser | Basis-Checks in beiden Parsern |
 | Bilanz-Plausibilität / Snapshot-Abgleich | noch nicht angefangen |
-| Deklarative Parser-Konfig (XML/JSON) | noch nicht angefangen |
+| Parser als TL-Script über Baustein-Funktionen | noch nicht angefangen |
 | Buchungs-Store + Aggregation | Datenmodell steht, Pipeline noch offen |
 | UI (React-Views) | Shell vorhanden, eigene Seiten noch nicht angefangen |
 
@@ -304,7 +329,7 @@ finanzen/
 - [ ] X-Anker-Bausteine: `Column.aroundAnchor(...)` für die drei Spalten
 - [ ] `FieldExtractor`-Baustein: Label-Value-Mapping als wiederverwendbarer Baustein
 - [ ] `Validator`-Baustein: Plausibilitätsausdruck als Daten (statt Code)
-- [ ] Deklarative Parser-Konfig (XML oder JSON) — Java-Parser nur noch Interpreter
+- [ ] Bausteine als TL-Script-Funktionen; Parser als TL-Script-Ausdruck pro Dokumenttyp, generischer Buchungsschritt in Java
 
 ### Phase 2 — Mehr Dokumenttypen
 - [ ] ING-Wertpapierabrechnung Verkauf (Steuer-Adjustments)
@@ -325,10 +350,10 @@ finanzen/
 ### Phase 4 — UI + Tooling
 - [ ] Document-Upload + Erkennungs-Pipeline
 - [ ] Depot- und Konto-Ansichten
-- [ ] Parser-Konfig-Editor (deklarative Bausteine zusammenklicken)
-- [ ] LLM-Assist: aus unbekanntem Dokument einen Konfig-Entwurf generieren,
+- [ ] Parser-Editor (Skript in der App bearbeiten und gegen ein Dokument ausprobieren)
+- [ ] LLM-Assist: aus unbekanntem Dokument einen Skript-Entwurf generieren,
       Nutzer reviewt
-- [ ] Konfig-Sharing / Marketplace (Konfig-Katalog pro Institut)
+- [ ] Parser-Sharing / Marketplace (Parser-Katalog pro Institut)
 
 ## Designprinzipien
 
@@ -342,8 +367,10 @@ finanzen/
   als stillschweigend falsche Zahlen.
 - **Bausteine vor Monolithen.** Jeder Parser ist eine Komposition aus
   wenigen, gut getesteten Funktionen.
-- **Konfig statt Code.** Parser sind Daten, nicht Compile-Units. Damit
-  versionierbar, teilbar, durch LLM einmalig generierbar.
+- **Daten statt Code.** Parser sind TL-Script-Ausdrücke über getesteten
+  Baustein-Funktionen, keine Compile-Units. Damit versionierbar, teilbar,
+  durch LLM einmalig generierbar. Ein Skript extrahiert nur; gebucht wird in
+  einem generischen Schritt.
 - **Englische Bezeichner, lokalisierte Labels.** Klassen, Attribute und
   Enum-Classifier im Modell sind durchgehend Englisch; Anzeigetexte und
   Tooltips kommen aus den `messages_<lang>.properties`-Bundles.

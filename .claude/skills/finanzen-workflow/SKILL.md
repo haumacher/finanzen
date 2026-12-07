@@ -227,11 +227,14 @@ context path is `/finanzen`; the login on a fresh database is `root` / `root1234
   go to the inbox with a visible reason. Nothing is booked silently, and nothing declines
   silently.
 - **Deterministic in the hot path.** No LLM and no online service between upload and booking. An
-  LLM only proposes a parser configuration for a document that failed to parse, and the user
+  LLM only proposes a parser script for a document that failed to parse, and the user
   reviews it.
-- **Building blocks before monoliths, configuration instead of code.** A parser is a composition
-  of small, tested blocks and ultimately declarative data; a fix shaped like one bank's document
-  is not done. A new block is proven on at least two document layouts.
+- **Building blocks before monoliths, data instead of code.** The blocks are Java primitives
+  exposed as TL-Script functions; a parser is one side-effect-free TL-Script expression per
+  document type that returns fields, proposed postings and named checks, and a generic Java
+  step books the result or sends it to the inbox (README, "Parser als Komposition aus
+  Bausteinen"; decided 2026-12-07). A fix shaped like one bank's document is not done. A new
+  block is proven on at least two document layouts.
 - **The model XML is the single source of truth.** English identifiers; every type, attribute
   and classifier has a label and a tooltip in both bundles; the README model overview is kept in
   sync. `Document.documentType` stays a free-form string. Wrappers, once generated, are never
