@@ -22,7 +22,7 @@
 			Access rights of the finanzen model: every member of the group "user" (default group of
 			new accounts, role SecurityStructure.user on the security root) may read and edit all
 			bookkeeping data. The composition parts (AccountIdentifier, Posting, SnapshotPosition)
-			follow the decision of their container.
+			delegate to their container through an explicit access parent.
 		-->
 		<config service-class="com.top_logic.model.security.SecurityConfigurationService">
 			<instance>
@@ -33,6 +33,15 @@
 						<grant operation="Create" roles="SecurityStructure.user" inherit="true"/>
 						<grant operation="Delete" roles="SecurityStructure.user" inherit="true"/>
 					</module>
+					<class name="finanzen:AccountIdentifier">
+						<access-parent><container/></access-parent>
+					</class>
+					<class name="finanzen:Posting">
+						<access-parent><container/></access-parent>
+					</class>
+					<class name="finanzen:SnapshotPosition">
+						<access-parent><container/></access-parent>
+					</class>
 				</security-config>
 			</instance>
 		</config>

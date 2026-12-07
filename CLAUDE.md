@@ -14,20 +14,20 @@ The product is the **TopLogic application** in the repository root (`pom.xml`, `
 
 ## Build & Run
 
-Maven project with parent `com.top-logic:tl-parent-app:8.0.0-alpha13` (Java 21, generated from `tl-archetype-app`). TopLogic 8 releases come from the TopLogic Nexus, declared as repository in `pom.xml`. Maven 3.8.9 or newer is required.
+Maven project with parent `com.top-logic:tl-parent-app:8.0.0-rc1` (Java 21, generated from `tl-archetype-app`). TopLogic 8 releases come from the TopLogic Nexus, declared as repository in `pom.xml`. Maven 3.8.9 or newer is required.
 
 ```bash
 mvn install -DskipTests=false               # build + tests, produces target/finanzen-1.0-SNAPSHOT-app.war
 mvn test -DskipTests=false -Dtest=TestApp   # run a single test class
 ```
 
-Tests are **skipped by default**: without `-DskipTests=false` the build is green with zero tests. The suite is the engine's `test.TestAll` (JUnit 3). It collects only tests under `src/test/java/test/...`; a test elsewhere (e.g. `haumacher.de.finanzen.TestApp`) runs only with `-Dtest`. It also checks that every Java file starts with `Copyright (c) <year> haumacher.de. All Rights Reserved`.
+Tests are **skipped by default**: without `-DskipTests=false` the build is green with zero tests. The suite is the engine's `test.TestAll` (JUnit 3). Since 8.0.0-rc1 it collects every `TestCase` in the test tree, also outside `src/test/java/test/...` (e.g. `haumacher.de.finanzen.TestApp`); new tests still go under `test.haumacher.de.finanzen...`. It also checks that every Java file starts with `Copyright (c) <year> haumacher.de. All Rights Reserved`.
 
 From the command line, start the app with the `tl-claude-tools:tl-app` skill. It picks a free port, so read the URL it prints; 8080 is often taken by another app. `tmp/` holds the developer database (`tmp/h2.mv.db`): never delete it, move it aside after asking.
 
 The Eclipse launch configs in `bin/launch/` define the dev tooling. The main ones:
 
-- **Start Finanzen**: main class `com.top_logic.ide.jetty.Bootstrap`, args `-port 8080 -contextPath /finanzen`. The app is then served at `http://localhost:8080/finanzen/`. Local dev uses H2 (`deploy/local/.../metaConf.txt` → `db-h2.xml`, `devel-h2.xml`, `devel-secrets.xml` for the H2 password).
+- **Start Finanzen**: main class `com.top_logic.ide.jetty.Bootstrap`, args `-port 8080 -contextPath /finanzen`. The app is then served at `http://localhost:8080/finanzen/`. Local dev uses H2 (`deploy/local/.../metaConf.txt` → `db-h2.xml`, `devel-h2.xml`, `devel-secrets.xml`). The password of an existing `tmp/h2` database is no longer shipped: it comes from the secret `h2_passwd` (file `~/.top-logic/secrets/h2_passwd` with the content `password`); a new database is created without password.
 - **Generate finanzen**: `com.top_logic.element.model.generate.WrapperGenerator -out src/main/java -languages de,en -module finanzen`. It generates Java wrapper interfaces/impls for the model into `haumacher.de.finanzen.model[.impl]` (package binding declared in the model file). No wrappers are generated yet.
 - **Test Finanzen**: JUnit 3 (`test.TestAll`) with `-Dtl_operation_mode=development`.
 
@@ -37,7 +37,7 @@ Everything is declarative configuration under `src/main/webapp/WEB-INF/`:
 
 - `model/finanzen.model.xml`: **the** data model (module `finanzen`). It implements double-entry bookkeeping: `Account` (hierarchical, typed Asset/Liability/Income/Expense/Equity, optionally bound to an `Instrument`), `Transaction` with composite `Posting`s (Σ `value` must be 0), `Document` (source file + parse status), and `Snapshot`/`SnapshotPosition` (reference balances for validation). A posting carries both `amount` (in the account's commodity: EUR or number of shares) and `value` (EUR). This file is authoritative. Keep the model overview in `README.md` in sync when you change it.
 - `autoconf/model.finanzen.config.xml`: registers the model with `DynamicModelService` and the `model.finanzen.messages` bundle. Files in `autoconf/` load automatically in alphabetical order. Don't use order-dependent directives (`config:override`, `config:position`) there.
-- `conf/finanzen.conf.config.xml`: app-level config (the `finanzen.app-messages` bundle, the migration module `finanzen`, the DB schema `kbase/finanzenMeta.xml`, and the model access rights: grants on module `finanzen` for role `SecurityStructure.user` plus role-parent rules from the top-level types to the security root). Access is deny-by-default: a new top-level type needs a `<security-parents>` rule there, a new composition part follows its container automatically. `conf/metaConf.txt` lists its sibling `finanzen.conf.xml` (aliases only).
+- `conf/finanzen.conf.config.xml`: app-level config (the `finanzen.app-messages` bundle, the migration module `finanzen`, the DB schema `kbase/finanzenMeta.xml`, and the model access rights: grants on module `finanzen` for role `SecurityStructure.user` plus role-parent rules from the top-level types to the security root). Access is deny-by-default: a new top-level type needs a `<security-parents>` rule there, a new composition part needs `<access-parent><container/></access-parent>` in the `<security-config>` there (since 8.0.0-rc1 a part no longer follows its container implicitly). `conf/metaConf.txt` lists its sibling `finanzen.conf.xml` (aliases only).
 - `conf/resources/model.finanzen.messages_{de,en}.properties`: labels and tooltips for every type, attribute, and enum classifier (`model.finanzen.<Type>[.<attr>][.tooltip]`).
 - `layouts/finanzen/`: UI layouts (still empty, so the app currently shows default layouts).
 - `kbase/migration/finanzen/`: DB migration scripts (empty so far).

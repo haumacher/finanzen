@@ -14,3 +14,4 @@ fixtures/
 /src/main/webapp/style/_*.css
 /.settings/com.gwtplugins.gwt.eclipse.core.prefs
 /**/*~
+/tmp.bak-*

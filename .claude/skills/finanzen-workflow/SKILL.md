@@ -85,9 +85,9 @@ in order:
     default). Measured on 2026-12-07: `mvn test -DskipTests=false` takes 11 s for 14 tests, all
     of them engine conformance checks — the app has no tests of its own yet. Measure a new test
     against that; a test class over 5 s names the reason in its javadoc.
-  - The suite is `test.TestAll` from the engine and collects only tests under
-    `src/test/java/test/...` (package `test.haumacher.de.finanzen...`). A test anywhere else
-    (the stub `haumacher.de.finanzen.TestApp`) runs only when named with `-Dtest=<Class>`.
+  - The suite is `test.TestAll` from the engine. Since 8.0.0-rc1 it collects every `TestCase`
+    in the test tree (also the stub `haumacher.de.finanzen.TestApp`); new tests go under
+    `src/test/java/test/...` (package `test.haumacher.de.finanzen...`).
   - While iterating, `-Dtest=<Class>` is fine; the gate before a commit is the full suite.
   - Unused imports fail the build (checkstyle runs in the `validate` phase of every build).
   - A run whose inputs did not change is not repeated "to be sure". Batch independent lookups.
@@ -139,7 +139,8 @@ Keep passing probes as permanent tests (`Test<Feature>Probe`, under `src/test/ja
 
 - **Nothing ran.** `mvn test` without `-DskipTests=false` is green with zero tests. Read the
   `Tests run:` line, not the banner.
-- **The test is not in the suite.** A test outside `src/test/java/test/` is never collected (§2).
+- **The test is not in the suite.** `TestAll` collects classes extending `TestCase` (§2); check
+  the surefire report (`target/surefire-reports/TEST-test.TestAll.xml`) for the class name.
 - **Hygiene failures look like feature failures.** `test.TestAll` runs the engine's conformance
   checks (switched on in `src/test/webapp/WEB-INF/conf/finanzen.test.config.xml`): the copyright
   comment, normalized layouts, JSP content. Fix the hygiene, then judge the feature.
@@ -187,7 +188,7 @@ edits; check `git status` first.
   into `master` (fast-forward where possible), run the gate on the merged tree unless the merge
   was a fast-forward of a gated tree, and push `master`. `Closes #N` in the body closes the issue.
 - House style, read from the log: a one-line title in the imperative naming the change ("Upgrade
-  TopLogic 7.10.2 -> 8.0.0-alpha13"), then the why in prose or a short list of what was applied,
+  TopLogic 8.0.0-alpha13 -> 8.0.0-rc1"), then the why in prose or a short list of what was applied,
   with the TL ticket numbers where an engine change was the reason, ending with the
   Co-Authored-By line from the harness rules.
 - There is no CI: the local gate is the only gate.
