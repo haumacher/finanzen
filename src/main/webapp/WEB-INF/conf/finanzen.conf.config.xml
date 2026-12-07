@@ -68,6 +68,18 @@
 				</security-parents>
 			</instance>
 		</config>
+
+		<!--
+			The MCP endpoint /mcp for external agents is always served; who may reach it and what it
+			publishes is configured in autoconf/com.top_logic.ai.mcp.server.MCPServerService.config.xml.
+		-->
+		<config service-class="com.top_logic.basic.module.ModuleSystem">
+			<instance>
+				<modules>
+					<module key="com.top_logic.ai.mcp.server.MCPServerService$Module" value="true"/>
+				</modules>
+			</instance>
+		</config>
 	</services>
 
 	<configs>

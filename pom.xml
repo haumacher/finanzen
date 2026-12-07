@@ -67,6 +67,24 @@
 			<groupId>com.top-logic</groupId>
 			<artifactId>tl-layout-react-chartjs</artifactId>
 		</dependency>
+		<!--
+			AI agents: the in-app assistant Albert (tl-ai-core, tl-chat), the MCP endpoint /mcp for
+			external agents (tl-ai-mcp-server), /agent-api to drive a running session
+			(tl-layout-view-agent). The OAuth server lets an MCP client sign in by itself.
+		-->
+		<dependency>
+			<groupId>com.top-logic</groupId>
+			<artifactId>tl-starter-ai</artifactId>
+			<type>pom</type>
+		</dependency>
+		<dependency>
+			<groupId>com.top-logic</groupId>
+			<artifactId>tl-oauth-server</artifactId>
+		</dependency>
+		<dependency>
+			<groupId>com.top-logic</groupId>
+			<artifactId>tl-oauth-server-view</artifactId>
+		</dependency>
 		<!-- Allow to integrate REST services through OpenAPI interface definitions. -->
         <dependency>
                 <groupId>com.top-logic</groupId>

@@ -83,6 +83,15 @@
 						<de>Bestandsabgleich</de>
 					</label>
 				</nav-item>
+				<nav-item id="albert"
+					icon="css:bi bi-chat-dots"
+				>
+					<label>
+						<en>Albert</en>
+						<de>Albert</de>
+					</label>
+					<view-ref view="tl-chat/albert.view.xml"/>
+				</nav-item>
 			</section>
 		</items>
 	</sidebar>

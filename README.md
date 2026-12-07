@@ -259,6 +259,11 @@ Drei Designentscheidungen, die das Verhalten prägen:
   unter `views/finanzen/`.
   Die klassischen Layout-Module sind entfernt (Entscheidung 2026-12-07); eine mit
   ihnen angelegte Datenbank startet nicht mehr, die Entwicklungs-DB wurde neu angelegt.
+- **KI-Agenten**: In-App-Assistent Albert (Seite in der Sidebar, Anbieter Anthropic,
+  Schlüssel als Secret `tl_anthropic_api_key`) und MCP-Endpunkt `/finanzen/mcp` für
+  externe Agenten (OAuth-Anmeldung oder persönliches Zugriffstoken; Werkzeuge zum
+  Lesen des Modells, Abfragen und Ändern von Daten). Die Daten, die Albert liest,
+  gehen an den Anbieter. Verbinden: `claude mcp add -t http finanzen http://<host>/finanzen/mcp`.
 - **Engine-Version**: TopLogic 8.0.0-rc1 auf Java 21 (Releases aus dem
   TopLogic-Nexus, im `pom.xml` als Repository eingetragen). Hochgezogen von
   7.10.2 entlang der Migrationsguides
