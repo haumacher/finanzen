@@ -337,6 +337,72 @@ public class TestStatementBlocks extends TestCase {
 		assertTrue(footer.text().startsWith("Artificial Test Bank AG"));
 	}
 
+	/**
+	 * A table of texts of a bank, looked up tolerant of spelling: the booking texts of the export of an
+	 * account and of the printed statement.
+	 */
+	public void testFindEntry() {
+		Map<String, Object> kinds = row("Gutschrift", "Credit", "Lastschrift", "DirectDebit", "Lastschrifteinzug",
+			"Debit", "Zins / Dividende WP", "Payout", "Gutschrift aus Dauerauftrag", "Standing");
+		// The texts of the export.
+		assertEquals("Credit", ParserFunctions.findEntry(kinds, "Gutschrift"));
+		assertEquals("Credit", ParserFunctions.findEntry(kinds, " GUTSCHRIFT "));
+		assertEquals("Credit", ParserFunctions.findEntry(kinds, "Gutschrift Echtzeitüberweisung"));
+		assertEquals("Standing", ParserFunctions.findEntry(kinds, "Gutschrift aus Dauerauftrag"));
+		assertEquals("Standing", ParserFunctions.findEntry(kinds, "Gutschrift  aus Dauerauftrag (SEPA)"));
+		assertEquals("Debit", ParserFunctions.findEntry(kinds, "Lastschrifteinzug"));
+		assertEquals("DirectDebit", ParserFunctions.findEntry(kinds, "Lastschrift"));
+		assertEquals("Payout", ParserFunctions.findEntry(kinds, "Zins / Dividende WP"));
+		// The same text as the statement prints it.
+		assertEquals("Payout", ParserFunctions.findEntry(kinds, "Zins//Dividende WP"));
+		assertEquals("Payout", ParserFunctions.findEntry(kinds, "Zins/Dividende WP 2031"));
+		// A longer word is another word.
+		for (String text : new String[] { null, "", " / ", "Gutschriften", "Sammelgutschrift", "Zins", "Zins Dividende",
+			"Umbuchung" }) {
+			assertNull(text, ParserFunctions.findEntry(kinds, text));
+		}
+		assertNull(ParserFunctions.findEntry(Map.of(), "Gutschrift"));
+	}
+
+	/**
+	 * Charset and separator of a file of separated values are found out from its content: the two
+	 * layouts of the export, written in several ways.
+	 */
+	public void testCsvDetect() {
+		Map<String, Object> layouts = row("Konto", List.of("Buchung", "Valuta", "Währung"), "IBAN",
+			List.of("Buchung", "Wertstellungsdatum", "Währung"));
+		String konto = ArtificialAccountCsv.EXPORT.text();
+		String iban = ArtificialIbanAccountCsv.EXPORT.text();
+		Object[][] files = {
+			{ konto.getBytes(ArtificialAccountCsv.CHARSET), "Konto", "ISO-8859-15", ";" },
+			{ konto.getBytes(java.nio.charset.StandardCharsets.UTF_8), "Konto", "UTF-8", ";" },
+			{ ("\uFEFF" + konto).getBytes(java.nio.charset.StandardCharsets.UTF_8), "Konto", "UTF-8", ";" },
+			{ konto.replace("\";\"", "\",\"").getBytes(ArtificialAccountCsv.CHARSET), "Konto", "ISO-8859-15", "," },
+			{ iban.getBytes(ArtificialAccountCsv.CHARSET), "IBAN", "ISO-8859-15", ";" },
+			{ ArtificialIbanAccountCsv.EXPORT.toTabBytes(), "IBAN", "UTF-8", "\t" },
+			{ ArtificialIbanAccountCsv.EXPORT.tabText().getBytes(ArtificialAccountCsv.CHARSET), "IBAN", "ISO-8859-15",
+				"\t" } };
+		for (Object[] file : files) {
+			Map<String, Object> found =
+				ParserFunctions.csvDetect(DocumentText.ofText((byte[]) file[0]), layouts, null, null, null);
+			assertEquals(file[1], found.get("layout"));
+			assertEquals(file[2], found.get("charset"));
+			assertEquals(file[3], found.get("separator"));
+			assertEquals(5, ParserFunctions.csvTable((haumacher.de.finanzen.parser.CsvText) found.get("csv"),
+				List.of("Buchung", "Währung")).size());
+		}
+		// Only the given separators, and the given charset for a file that is no UTF-8.
+		try {
+			ParserFunctions.csvDetect(DocumentText.ofText((byte[]) files[0][0]), layouts, List.of(",", "\t"), "ISO-8859-1",
+				null);
+			fail("Not separated by comma or tab.");
+		} catch (ParseBlockException ex) {
+			assertEquals("Table header not found: no line has the columns of one of the layouts 'Konto' [Buchung, "
+				+ "Valuta, Währung], 'IBAN' [Buchung, Wertstellungsdatum, Währung]; read as ISO-8859-1 separated by ',', "
+				+ "tab", ex.getMessage());
+		}
+	}
+
 	public void testRequire() {
 		assertEquals("x", ParserFunctions.require("x", "a text"));
 		assertEquals(Integer.valueOf(0), ParserFunctions.require(Integer.valueOf(0), "a number"));

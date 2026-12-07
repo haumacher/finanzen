@@ -101,14 +101,21 @@ doc -> {
 	// Lines above the table with a number that is not the one of the account.
 	otherNumberWords = ["Auszug", "Kunde", "Depot", "Telefon", "Steuer", "Seite", "Blatt"];
 	purposeLabels = ["Mandat:", "Referenz:", "Gläubiger-ID:"];
-	// Booking text of the bank -> classifier of finanzen:TransactionKind.
+	// Booking text of the bank -> classifier of finanzen:TransactionKind. Compared tolerant of case
+	// and punctuation; a text that goes on behind a key has the kind of the longest key it starts
+	// with (finFindEntry). The same table as in "ING:Umsatzanzeige": keep them equal.
 	kinds = {
 		"Gutschrift": "Credit",
 		"Lastschrift": "DirectDebit",
 		"Lastschrifteinzug": "DirectDebit",
 		"Überweisung": "Transfer",
+		"Echtzeitüberweisung": "Transfer",
 		"Dauerauftrag": "StandingOrder",
-		"Abschluss": "Interest"
+		"Terminüberweisung": "StandingOrder",
+		"Entgelt": "Fee",
+		"Abschluss": "Interest",
+		"Zinsen": "Interest",
+		"Bargeldauszahlung": "Cash"
 	};
 	// Further booking texts, to find the booking text in a first line printed word by word.
 	bookingTexts = concat($kinds.keySet().toList(), ["Umbuchung", "Zins//Dividende WP", "Zins / Dividende WP"]);
@@ -483,7 +490,7 @@ doc -> {
 			row = $rows[$index];
 			{
 				"executedAt": $row["date"],
-				"kind": $kinds[$row["bookingText"]],
+				"kind": $kinds.finFindEntry($row["bookingText"]),
 				"description": [$row["counterparty"], $spaces($row["purpose"])]
 					.filter(text -> $text != "")
 					.join(": "),

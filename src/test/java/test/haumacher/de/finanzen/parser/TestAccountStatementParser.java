@@ -9,6 +9,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
@@ -248,7 +249,7 @@ public class TestAccountStatementParser extends BasicTestCase {
 			+ "no line has the columns of one of the layouts 'Konto' [Buchung, Valuta, Auftraggeber/Empfänger, "
 			+ "Buchungstext, Verwendungszweck, Betrag, Währung], 'IBAN' [Buchung, Wertstellungsdatum, "
 			+ "Auftraggeber/Empfänger, Buchungstext, Verwendungszweck, Referenz, Saldo, Währung, Betrag]; "
-			+ "read as ISO-8859-15 separated by ';', UTF-8 separated by tab", ex.getMessage());
+			+ "read as UTF-8 separated by ';', tab, ','", ex.getMessage());
 
 		// The second layout without the lines before its table, and with a line too short.
 		String ibanText = ArtificialIbanAccountCsv.EXPORT.text();
@@ -278,9 +279,11 @@ public class TestAccountStatementParser extends BasicTestCase {
 		ex = assertFails(Reason.EVALUATION_FAILED, EXPORT, shortLine, "short.csv");
 		assertTrue(ex.getMessage(), ex.getMessage().contains("Table row 1 has 6 cell(s), the header row has 7"));
 
-		// The file in another charset: the umlauts of the header row are not found.
-		ex = assertFails(Reason.EVALUATION_FAILED, EXPORT, text.getBytes(StandardCharsets.UTF_8), "utf8.csv");
+		// A file whose umlauts were destroyed: the header row is not found, nothing is repaired.
+		ex = assertFails(Reason.EVALUATION_FAILED, EXPORT,
+			text.replace('ä', '?').replace('ü', '?').getBytes(StandardCharsets.UTF_8), "damaged.csv");
 		assertTrue(ex.getMessage(), ex.getMessage().contains("Table header not found"));
+		assertTrue(ex.getMessage(), ex.getMessage().endsWith("read as UTF-8 separated by ';', tab, ','"));
 
 		// A PDF is no text file, whatever the API is told.
 		ex = assertFails(Reason.EVALUATION_FAILED, EXPORT, ArtificialHoldings.SINGLE.toPdf(), "Umsatzanzeige.csv");
@@ -542,12 +545,10 @@ public class TestAccountStatementParser extends BasicTestCase {
 		assertEquals(keys(semicolons), keys(tabs));
 		assertEquals(semicolons, tabs);
 
-		// The tab-separated file in the charset of the bank is not read: its header row has no umlauts
-		// in UTF-8, and it is no line of the reading with semicolons.
-		DocumentParseException ex = assertFails(Reason.EVALUATION_FAILED, EXPORT,
+		// The tab-separated file in the charset of the bank: charset and separator are independent.
+		ParseResult latin = DocumentParser.getInstance().parse(EXPORT,
 			export.tabText().getBytes(ArtificialAccountCsv.CHARSET), "latin-tabs.csv");
-		assertTrue(ex.getMessage(), ex.getMessage().contains("Table header not found"));
-		assertTrue(ex.getMessage(), ex.getMessage().contains("UTF-8 separated by tab (no text in this charset)"));
+		assertEquals(semicolons, latin);
 	}
 
 	/**
@@ -618,22 +619,27 @@ public class TestAccountStatementParser extends BasicTestCase {
 		assertEquals("other currencies: CHF",
 			assertFailed(parseIban(export.withLines(lines)), "amounts in EUR").message());
 
-		// A line after the exported period, and therefore no balance of the day of the export.
+		// A line after the exported period: the balance is not the one of the day of the export, but the
+		// one of the day of the newest line, whose running balance it is.
 		result = parseIban(export.withPeriod("23.03.2031 - 31.08.2031"));
 		assertEquals("2 of 5 booking(s) outside 23.03.2031 - 31.08.2031",
 			assertFailed(result, "bookings within the period").message());
-		assertEquals(List.of(), result.snapshots());
+		assertEquals(LocalDate.of(2031, 9, 12), result.snapshots().get(0).snapshotDate());
 
 		// An IBAN with wrong check digits.
 		result = parseIban(export.withIban("DE71 5001 0517 1234 5678 90"));
 		assertEquals("IBAN DE71500105171234567890", assertFailed(result, "IBAN check digits").message());
 
-		// An export of an earlier period: all checks pass, the balance is a field only.
+		// An export of an earlier period: all checks pass. The stated balance is the running balance of
+		// the newest line, so it is the balance of the day of that line.
 		List<ArtificialAccountCsv.Row> rows = ArtificialAccountCsv.EXPORT.rows();
 		result = parseIban(ArtificialIbanAccountCsv.descending("18.12.2031 00:20", "01.06.2031 - 30.09.2031",
 			"-849,62", rows));
 		assertPassed(result, IBAN_CHECKS);
-		assertEquals(List.of(), result.snapshots());
+		assertEquals(1, result.snapshots().size());
+		assertEquals(LocalDate.of(2031, 9, 12), result.snapshots().get(0).snapshotDate());
+		assertNumber("-849.62", result.snapshots().get(0).totalValue());
+		assertEquals(LocalDate.of(2031, 9, 12), result.fields().get("balanceDate"));
 		assertNumber("-849.62", result.fields().get("balance"));
 
 		// No line at all.
@@ -656,15 +662,107 @@ public class TestAccountStatementParser extends BasicTestCase {
 		assertEquals(descending.transactions(), reversed);
 		assertEquals(descending.snapshots(), ascending.snapshots());
 
-		// The lines in the other order than stated.
+		// The lines in the other order than stated: the dates of the lines decide, the label is a hint.
 		ParseResult wrong = parseIban(export.ascending().withSorting(ArtificialIbanAccountCsv.DESCENDING));
-		assertEquals(List.of("running balance", "balance of the newest line"),
-			wrong.failedChecks().stream().map(check -> check.name()).toList());
+		assertPassed(wrong, IBAN_CHECKS);
+		assertEquals(ascending.transactions(), wrong.transactions());
+		assertEquals("oldest line first (by the dates of the lines); the file says 'Datum absteigend'",
+			wrong.check("sorting").message());
+		assertEquals("newest line first (by the dates of the lines); the file says 'Datum absteigend'",
+			descending.check("sorting").message());
 
-		// A sorting the script does not know: nothing is taken for granted.
+		// A sorting the script does not know does not block the file.
 		ParseResult unknown = parseIban(export.withSorting("Betrag absteigend"));
-		assertEquals("unknown sorting: Betrag absteigend", assertFailed(unknown, "sorting").message());
-		assertEquals(5, unknown.transactions().size());
+		assertPassed(unknown, IBAN_CHECKS);
+		assertEquals(descending.transactions(), unknown.transactions());
+		assertEquals("newest line first (by the dates of the lines); the file says 'Betrag absteigend'",
+			unknown.check("sorting").message());
+
+		// Lines that are not sorted by date at all.
+		List<ArtificialIbanAccountCsv.Line> mixed = new ArrayList<>(export.lines());
+		Collections.swap(mixed, 1, 3);
+		ParseResult unsorted = parseIban(export.withLines(mixed));
+		assertFalse(unsorted.check("sorting").passed());
+		assertTrue(unsorted.check("sorting").message(),
+			unsorted.check("sorting").message().startsWith("the lines are not sorted by date: "));
+
+		// The lines of one day only: the running balance says which one is the older one, whatever
+		// the file states; the numbers of the lines follow.
+		List<ArtificialIbanAccountCsv.Line> day = export.lines().subList(0, 2);
+		for (String stated : List.of(ArtificialIbanAccountCsv.DESCENDING, "Datum aufsteigend", "unbekannt")) {
+			ParseResult newestFirst = parseIban(export.withLines(day).withSorting(stated));
+			assertEquals(newestFirst.failedChecks().toString(), List.of(), newestFirst.failedChecks().stream()
+				.filter(check -> !check.name().equals("bookings within the period")).toList());
+			assertEquals("newest line first (by the running balance); the file says '" + stated + "'",
+				newestFirst.check("sorting").message());
+			assertEquals(List.of(Integer.valueOf(2), Integer.valueOf(1)), newestFirst.transactions().stream()
+				.map(tx -> tx.postings().get(0).sourceLine()).toList());
+
+			List<ArtificialIbanAccountCsv.Line> turned = new ArrayList<>(day);
+			Collections.reverse(turned);
+			ParseResult oldestFirst = parseIban(export.withLines(turned).withSorting(stated));
+			assertEquals("oldest line first (by the running balance); the file says '" + stated + "'",
+				oldestFirst.check("sorting").message());
+			assertEquals(List.of(Integer.valueOf(1), Integer.valueOf(2)), oldestFirst.transactions().stream()
+				.map(tx -> tx.postings().get(0).sourceLine()).toList());
+			assertTrue(oldestFirst.check("running balance").passed());
+			assertTrue(oldestFirst.check("balance of the newest line").passed());
+		}
+	}
+
+	/**
+	 * Charset and separator are found out from the file: the export saved as UTF-8 with and without
+	 * byte order mark, separated by semicolons, tabs or commas, has the same result.
+	 */
+	public void testCharsetAndSeparator() throws DocumentParseException {
+		String text = ArtificialAccountCsv.EXPORT.text();
+		ParseResult expected = parse(ArtificialAccountCsv.EXPORT);
+		ParseResult ibanExpected = parseIban(ArtificialIbanAccountCsv.EXPORT);
+		String ibanText = ArtificialIbanAccountCsv.EXPORT.text();
+
+		List<byte[]> files = List.of(
+			text.getBytes(StandardCharsets.UTF_8),
+			("\uFEFF" + text).getBytes(StandardCharsets.UTF_8),
+			text.replace("\";\"", "\",\"").getBytes(StandardCharsets.UTF_8),
+			text.replace("\";\"", "\",\"").getBytes(ArtificialAccountCsv.CHARSET),
+			text.replace("\";\"", "\"\t\"").getBytes(ArtificialAccountCsv.CHARSET));
+		for (byte[] file : files) {
+			ParseResult result = DocumentParser.getInstance().parse(EXPORT, file, "Umsatzanzeige.csv");
+			assertPassed(result, CHECKS);
+			assertEquals(expected.transactions(), result.transactions());
+			assertEquals(expected.snapshots(), result.snapshots());
+			assertEquals(expected.fields(), result.fields());
+		}
+		assertEquals(PINNED_KEYS, keys(DocumentParser.getInstance().parse(EXPORT, files.get(2), "Umsatzanzeige.csv")));
+
+		for (byte[] file : List.of(ibanText.getBytes(StandardCharsets.UTF_8),
+			("\uFEFF" + ibanText).getBytes(StandardCharsets.UTF_8))) {
+			ParseResult result = DocumentParser.getInstance().parse(EXPORT, file, "Umsatzanzeige.csv");
+			assertPassed(result, IBAN_CHECKS);
+			assertEquals(ibanExpected.transactions(), result.transactions());
+			assertEquals(ibanExpected.snapshots(), result.snapshots());
+		}
+	}
+
+	/**
+	 * The booking text names the kind tolerant of its spelling; a text that goes on behind a known
+	 * one has its kind.
+	 */
+	public void testKinds() throws DocumentParseException {
+		ArtificialAccountCsv export = ArtificialAccountCsv.EXPORT;
+		ArtificialAccountCsv.Row bonus = ArtificialAccountCsv.BONUS;
+		List<String> texts = List.of("Gutschrift", "GUTSCHRIFT", "Gutschrift aus Dauerauftrag",
+			"Gutschrift Echtzeitüberweisung", "Lastschrift", "Lastschrifteinzug", "Echtzeitüberweisung", "Dauerauftrag",
+			"Entgelt", "Abschluss", "Zinsen", "Gehalt/Rente", "Zins / Dividende WP", "Wertpapierkauf", "Gutschriften");
+		List<String> kinds = Arrays.asList("Credit", "Credit", "Credit", "Credit", "DirectDebit", "DirectDebit",
+			"Transfer", "StandingOrder", "Fee", "Interest", "Interest", null, null, null, null);
+		List<ArtificialAccountCsv.Row> rows = new ArrayList<>();
+		for (String text : texts) {
+			rows.add(new ArtificialAccountCsv.Row(bonus.booking(), bonus.valueDate(), bonus.counterparty(), text,
+				bonus.purpose(), bonus.amount(), bonus.currency()));
+		}
+		ParseResult result = parse(export.withRows(rows));
+		assertEquals(kinds, result.transactions().stream().map(ProposedTransaction::kind).toList());
 	}
 
 	public void testDeterministic() throws DocumentParseException {

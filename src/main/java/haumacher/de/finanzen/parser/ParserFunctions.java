@@ -565,6 +565,106 @@ public class ParserFunctions extends TLScriptFunctions {
 		throw new ParseBlockException(message.toString());
 	}
 
+	/**
+	 * Reads a text file of separated values (CSV) of one of several layouts, finding out by itself
+	 * how the file is written: the charset from the content (UTF-8 if the file is valid UTF-8, with
+	 * or without byte order mark; the fallback charset otherwise) and the separator from the header
+	 * row (the first of the given separators with which a line has all columns of a layout).
+	 *
+	 * @param doc
+	 *        The document, a text file.
+	 * @param layouts
+	 *        The layouts the file may have: dictionary from the name of a layout to the names of
+	 *        columns of the header row of its table, see
+	 *        {@link #csvLayout(DocumentText, List, Map, String)}.
+	 * @param separators
+	 *        The characters that may separate the cells, in the order they are tried; semicolon, tab
+	 *        and comma if not given.
+	 * @param fallbackCharset
+	 *        The charset of a file that is no valid UTF-8; <code>ISO-8859-15</code> if not given.
+	 * @param quote
+	 *        The character that may enclose a cell; the double quote if not given.
+	 * @return Dictionary with the entries of {@link #csvLayout(DocumentText, List, Map, String)}:
+	 *         <code>csv</code>, <code>layout</code>, <code>charset</code>, <code>separator</code>.
+	 *         Fails naming the layouts, if the file has none of them with any separator.
+	 */
+	@SideEffectFree
+	public static Map<String, Object> csvDetect(@Mandatory DocumentText doc, @Mandatory Map<?, ?> layouts,
+			List<String> separators, String fallbackCharset, String quote) {
+		if (layouts.isEmpty()) {
+			throw new ParseBlockException("No layouts given to read the file");
+		}
+		char quoteChar = quote == null || quote.isEmpty() ? '"' : character(quote, "quote");
+		List<String> candidates = separators == null || separators.isEmpty() ? List.of(";", "\t", ",") : separators;
+		String charset = "UTF-8";
+		String text = doc.findText(charset);
+		if (text == null) {
+			charset = fallbackCharset == null || fallbackCharset.isEmpty() ? "ISO-8859-15" : fallbackCharset;
+			text = doc.text(charset);
+		}
+		List<String> tried = new ArrayList<>();
+		for (String separator : candidates) {
+			char separatorChar = character(separator, "separator");
+			tried.add(separatorChar == '\t' ? "tab" : "'" + separator + "'");
+			CsvText csv = CsvText.parse(text, separatorChar, quoteChar);
+			for (Map.Entry<?, ?> layout : layouts.entrySet()) {
+				if (csv.hasTable(columnNames(layout.getValue()))) {
+					return dict("csv", csv, "layout", String.valueOf(layout.getKey()), "charset", charset,
+						"separator", separator);
+				}
+			}
+		}
+		StringBuilder message =
+			new StringBuilder("Table header not found: no line has the columns of one of the layouts");
+		String delimiter = " ";
+		for (Map.Entry<?, ?> layout : layouts.entrySet()) {
+			message.append(delimiter).append('\'').append(layout.getKey()).append("' ")
+				.append(columnNames(layout.getValue()));
+			delimiter = ", ";
+		}
+		message.append("; read as ").append(charset).append(" separated by ").append(String.join(", ", tried));
+		throw new ParseBlockException(message.toString());
+	}
+
+	/**
+	 * The value of the entry of a dictionary that a text names, compared tolerant of the way the
+	 * text is written: upper and lower case do not matter, and every run of characters that are
+	 * neither letters nor digits counts as one space. An entry matches if its key is the text or the
+	 * text starts with the key and goes on with another word; of several such entries the one with
+	 * the longest key. For a table that maps the texts of a bank to something, e.g. booking texts to
+	 * kinds of transactions: <code>Lastschrift</code>, <code>Gutschrift aus Dauerauftrag</code>.
+	 *
+	 * @param mapping
+	 *        The dictionary from a text to a value.
+	 * @param text
+	 *        The text of the document.
+	 * @return The value, <code>null</code> if no key matches or the text is empty.
+	 */
+	@SideEffectFree
+	public static Object findEntry(@Mandatory Map<?, ?> mapping, String text) {
+		String wanted = text == null ? "" : words(text);
+		if (wanted.isEmpty()) {
+			return null;
+		}
+		Object result = null;
+		int length = -1;
+		for (Map.Entry<?, ?> entry : mapping.entrySet()) {
+			String key = words(String.valueOf(entry.getKey()));
+			if (key.isEmpty() || key.length() <= length) {
+				continue;
+			}
+			if (wanted.equals(key) || wanted.startsWith(key + " ")) {
+				result = entry.getValue();
+				length = key.length();
+			}
+		}
+		return result;
+	}
+
+	private static String words(String text) {
+		return text.toLowerCase(java.util.Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]+", " ").strip();
+	}
+
 	private static List<String> columnNames(Object columns) {
 		if (!(columns instanceof Collection<?> names)) {
 			throw new ParseBlockException("The columns of a layout are a list of names, found " + columns);
