@@ -1,0 +1,123 @@
+/*
+ * Parser for the document type "ING:Umsatzanzeige": the export of the turnovers of a current
+ * account of ING-DiBa as CSV file (semicolon-separated, every cell in double quotes, ISO-8859-15,
+ * the texts padded with spaces).
+ *
+ * Layout: a block of key/value lines ("Umsatzanzeige vom" with the time of the export, "Kunde",
+ * "Konto" with "<kind of account>: <account number>", "Zeitraum: <from> - <to>" in a single cell,
+ * "Kontosaldo" with amount and currency), an empty line, the header row and one line per turnover,
+ * the newest first. Amounts are German decimals with the sign of the account: negative for money
+ * leaving the account.
+ *
+ * Result: one transaction per line with ONE posting on the current account. The other side is
+ * deliberately not proposed: the booking step books such a transaction as unbalanced, to be
+ * categorized later.
+ *  - Account: the file names the account by its number only. The IBAN is computed from the bank
+ *    code of ING-DiBa (50010517) and the account number by the standard rule.
+ *  - Identity: "sourceLineHash" is the row key of finKeyRows over all columns of the line, scoped
+ *    by the IBAN, so that a line gets the same key in every export containing it. Lines that are
+ *    equal in all columns are counted; see finKeyRows in ../README.md.
+ *  - Kind: the column "Buchungstext" is mapped to a transaction kind where its text names one (see
+ *    "kinds" below); any other text leaves the kind empty. The text itself is the memo of the
+ *    posting.
+ *  - Balance: "Kontosaldo" is the balance of the account at the time of the export. It is proposed
+ *    as snapshot of the account at the day of the export, if the exported period ends on that day;
+ *    for an export of an earlier period it is a field only. The file states no opening balance, so
+ *    there is no check of the balance against the lines; comparing it with the booked postings is
+ *    the snapshot reconciliation of the booking step.
+ *
+ * Result structure and functions: see ../README.md.
+ */
+doc -> {
+	columns = ["Buchung", "Valuta", "Auftraggeber/Empfänger", "Buchungstext", "Verwendungszweck", "Betrag", "Währung"];
+	// Booking text of the bank -> classifier of finanzen:TransactionKind.
+	kinds = {
+		"Gutschrift": "Credit",
+		"Lastschrift": "DirectDebit",
+		"Lastschrifteinzug": "DirectDebit",
+		"Überweisung": "Transfer",
+		"Dauerauftrag": "StandingOrder"
+	};
+
+	csv = $doc.finCsv("ISO-8859-15", ";");
+	header = $csv.finCsvFields($columns);
+
+	exported = $header.finField("Umsatzanzeige vom").firstElement();
+	exportDate = $exported.finDate();
+	account = $header.finField("Konto").firstElement().split(":");
+	accountNumber = $account.lastElement();
+	iban = finGermanIban("50010517", $accountNumber);
+	period = $header.finField("Zeitraum").firstElement().split(" - ");
+	periodStart = $period[0].finDate();
+	periodEnd = $period[1].finDate();
+	balance = $header.finField("Kontosaldo");
+	balanceAmount = $balance[0].finDecimal();
+	balanceCurrency = $balance[1];
+	balanceIsCurrent = finDays($periodEnd, $exportDate) == 0;
+
+	rows = $csv
+		.finCsvTable($columns)
+		.finKeyRows($columns, $iban)
+		.map(row -> {
+			"key": $row["rowKey"],
+			"bookingDate": $row["Buchung"].finDate(),
+			"valueDate": $row["Valuta"].finDate(),
+			"counterparty": $row["Auftraggeber/Empfänger"],
+			"bookingText": $row["Buchungstext"],
+			// The purpose is a sequence of lines of fixed width.
+			"purpose": regex("\\s+").regexReplace($row["Verwendungszweck"], " "),
+			"amount": $row["Betrag"].finDecimal(),
+			"currency": $row["Währung"]
+		});
+
+	outside = $rows.filter(row -> finDays($periodStart, $row["bookingDate"]) < 0
+		|| finDays($row["bookingDate"], $periodEnd) < 0);
+	foreign = concat($rows.map(row -> $row["currency"]), $balanceCurrency)
+		.filter(currency -> $currency != "EUR");
+
+	{
+		"fields": {
+			"exportedAt": $exported.finFindDateTime(),
+			"customer": $header.finField("Kunde").firstElement(),
+			"accountType": $account.firstElement(),
+			"accountNumber": $accountNumber,
+			"iban": $iban,
+			"periodStart": $periodStart,
+			"periodEnd": $periodEnd,
+			"balance": $balanceAmount,
+			"balanceCurrency": $balanceCurrency,
+			"balanceDate": $exportDate,
+			"rowCount": $rows.size()
+		},
+		"transactions": $rows.map(row -> {
+			"executedAt": $row["bookingDate"],
+			"valueDate": $row["valueDate"],
+			"kind": $kinds[$row["bookingText"]],
+			"description": [$row["counterparty"], $row["purpose"]].filter(text -> $text != "").join(": "),
+			"postings": [
+				{
+					"account": {"iban": $iban},
+					"amount": $row["amount"],
+					"value": $row["amount"],
+					"memo": $row["bookingText"]
+				}
+			],
+			"sourceLineHash": $row["key"]
+		}),
+		"snapshots": $balanceIsCurrent
+			? [{"account": {"iban": $iban}, "snapshotDate": $exportDate, "totalValue": $balanceAmount}]
+			: [],
+		"checks": [
+			finCheck(
+				"amounts in EUR",
+				$foreign.isEmpty(),
+				$foreign.isEmpty() ? "all amounts in EUR" : "other currencies: " + $foreign.toSet().join(", ")
+			),
+			finCheck(
+				"bookings within the period",
+				$outside.isEmpty(),
+				$outside.size() + " of " + $rows.size() + " booking(s) outside " + $period[0] + " - " + $period[1]
+			)
+		]
+	}
+}

@@ -1,0 +1,171 @@
+/*
+ * Parser for the document type "ING:Jahresdepotauszug": the annual depot statement of ING-DiBa,
+ * one or more pages. The result is a snapshot of the depot at the statement date with one position
+ * per security and the stated total value.
+ *
+ * Layout: on the first page the depot header on the upper right (labels ending with a colon, the
+ * holders on several lines) next to the address block, the title "Jahresdepotauszug" and a
+ * paragraph of running text naming the statement date ("... zum <date> abgeschlossene
+ * Aufstellung ..."). Then the table with the header row "Depotbestand", "Wertpapier-Informationen",
+ * "Kurs/Dev.kurs", "Kurswert". A position spans several lines: the first one has the quantity with
+ * its unit, the first line of the name, the price and the value (amount and currency in one run,
+ * right-aligned); the following lines have further lines of the name and "ISIN (WKN):" with its
+ * value, all in the column "Wertpapier-Informationen". Price and value may be missing. The table
+ * continues on the following pages below a repeated depot header and header row; a page that is
+ * continued ends with "Übertrag Kurswert", the last one with "Anzahl Posten: <n>" and
+ * "Gesamtkurswert" with the total value. No position is split by a page break.
+ *
+ * Result structure and functions: see ../README.md.
+ */
+doc -> {
+	first = $doc.finPage(0);
+
+	// The depot header, the title and the statement date on the first page.
+	title = $first.finAnchor("Jahresdepotauszug");
+	holder = $first.finAnchor("Depotinhaber:");
+	firstTable = $first.finAnchor("Depotbestand", $title);
+	header = $first
+		.finRegion(left: $holder.finLeft() - 5, top: $holder.finTop() - 5, bottom: $title.finTop() - 10)
+		.finText()
+		.finFields(["Depotinhaber:", "Direkt-Depot Nr.:", "Datum:", "Seite:"], ["Depotinhaber:"]);
+	depot = $header.finField("Direkt-Depot Nr.:");
+	// The only date of the paragraph between the title and the table.
+	statementDate = $first
+		.finRegion(top: $title.finBottom() + 5, bottom: $firstTable.finTop() - 5)
+		.finText()
+		.finDate();
+
+	// The rows of the table on all pages: a row starts with a line that has a quantity.
+	rows = $doc.finPages().flatMap(page -> {
+		tableHeader = $page.finFindAnchor("Depotbestand");
+		$tableHeader == null ? [] : {
+			infoHeader = $page.finAnchor("Wertpapier-Informationen");
+			priceHeader = $page.finAnchor("Kurs/Dev.kurs");
+			// The table ends with the closing line, or with the carry-over on a page that is continued.
+			closingLine = $page.finFindAnchorPrefix("Anzahl Posten:", $tableHeader);
+			tableEnd = $closingLine != null ? $closingLine : $page.finAnchor("Übertrag Kurswert", $tableHeader);
+			$page
+				.finRegion(top: $tableHeader.finBottom() + 2, bottom: $tableEnd.finTop() - 3)
+				.finTable({
+					"quantity": $tableHeader.finLeft() - 2,
+					"info": $infoHeader.finLeft() - 2,
+					"price": $priceHeader.finLeft() - 25,
+					"value": $priceHeader.finRight() + 5
+				}, "quantity")
+		}
+	});
+
+	positions = $rows.map(row -> {
+		info = $row.finField("info");
+		security = $info.finFields(["ISIN (WKN):"]).finField("ISIN (WKN):").finIsinWkn();
+		quantity = $row.finField("quantity").finAmount();
+		price = $row["price"] == null ? null : $row["price"].finAmount();
+		value = $row["value"] == null ? null : $row["value"].finAmount();
+		{
+			"isin": $security["isin"],
+			"wkn": $security["wkn"],
+			"name": $info.finLines().filter(line -> !$line.stringStartsWith("ISIN (WKN):")).join(" "),
+			"quantity": $quantity["amount"],
+			"quantityUnit": $quantity["unit"],
+			"price": $price == null ? null : $price["amount"],
+			"priceCurrency": $price == null ? null : $price["unit"],
+			"value": $value == null ? null : $value["amount"],
+			"valueCurrency": $value == null ? null : $value["unit"]
+		}
+	});
+
+	// The closing line of the table, on the page the table ends on.
+	closingPages = $doc.finPages().filter(page -> $page.finFindAnchor("Gesamtkurswert") != null);
+	closing = $closingPages.isEmpty() ? $doc.finPage($doc.finPageCount() - 1) : $closingPages.firstElement();
+	totalLabel = $closing.finAnchor("Gesamtkurswert");
+	countLabel = $closing.finAnchorPrefix("Anzahl Posten:");
+	total = $closing
+		.finRegion(left: $totalLabel.finRight() + 2, top: $totalLabel.finTop() - 3, bottom: $totalLabel.finBottom() + 3)
+		.finText()
+		.finAmount();
+	statedCount = $closing
+		.finRegion(
+			left: $countLabel.finLeft() - 2, right: $totalLabel.finLeft() - 2,
+			top: $countLabel.finTop() - 3, bottom: $countLabel.finBottom() + 3)
+		.finText()
+		.finFields(["Anzahl Posten:"])
+		.finField("Anzahl Posten:")
+		.finDecimal();
+
+	valued = $positions.filter(position -> $position["value"] != null);
+	// Differences of more than a cent between quantity * price and the value, where both are stated.
+	differences = $positions
+		.filter(position -> $position["price"] != null && $position["value"] != null)
+		.map(position -> {
+			"isin": $position["isin"],
+			"difference": round($position["quantity"] * $position["price"] - $position["value"], 2)
+		})
+		.filter(entry -> $entry["difference"] > 0.01 || $entry["difference"] < -0.01);
+	invalidIsins = $positions.filter(position -> !$position["isin"].finIsinValid());
+	foreign = concat(
+		$positions.map(position -> $position["priceCurrency"]),
+		$positions.map(position -> $position["valueCurrency"]),
+		$total["unit"]
+	).filter(currency -> $currency != null && $currency != "EUR");
+
+	{
+		"fields": {
+			"documentDate": $header.finField("Datum:").finDate(),
+			"statementDate": $statementDate,
+			"depotId": $depot,
+			"depotHolders": $header.finField("Depotinhaber:").finLines(),
+			"positionCount": $statedCount,
+			"totalValue": $total["amount"],
+			"positions": $positions
+		},
+		"snapshots": [
+			{
+				"account": {"depot": $depot},
+				"snapshotDate": $statementDate,
+				"totalValue": $total["amount"],
+				"positions": $positions.map(position -> {
+					"isin": $position["isin"],
+					"wkn": $position["wkn"],
+					"name": $position["name"],
+					"quantity": $position["quantity"],
+					"price": $position["price"],
+					"value": $position["value"]
+				})
+			}
+		],
+		"checks": [
+			finCheck(
+				"amounts in EUR",
+				$foreign.isEmpty(),
+				$foreign.isEmpty() ? "all amounts in EUR" : "other currencies: " + $foreign.toSet().join(", ")
+			),
+			finCheck(
+				"ISIN check digits",
+				$invalidIsins.isEmpty(),
+				$invalidIsins.isEmpty()
+					? $positions.size() + " ISIN(s) valid"
+					: "invalid: " + $invalidIsins.map(position -> $position["isin"]).join(", ")
+			),
+			finCheckNear(
+				"number of positions = stated number",
+				"positions read", $positions.size(),
+				"stated number", $statedCount,
+				0
+			),
+			finCheck(
+				"quantity * price = value",
+				$differences.isEmpty(),
+				$differences.isEmpty()
+					? "no difference of more than 0.01"
+					: "differing by more than 0.01: "
+						+ $differences.map(entry -> $entry["isin"] + " (" + $entry["difference"] + ")").join(", ")
+			),
+			finCheckNear(
+				"sum of position values = total value",
+				"sum of position values", round($valued.map(position -> $position["value"]).sum(), 2),
+				"total value", $total["amount"],
+				0.01
+			)
+		]
+	}
+}

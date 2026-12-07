@@ -21,9 +21,22 @@ import java.util.List;
  *        A description, <code>null</code> for none.
  * @param postings
  *        The postings, at least one.
+ * @param sourceLineHash
+ *        The stable identity of the line of the document the transaction was read from (for
+ *        <code>Transaction.sourceLineHash</code>): the same line has the same value in every export
+ *        that contains it, so that it is booked once. <code>null</code> for a document that is
+ *        imported as a whole.
  */
 public record ProposedTransaction(LocalDate executedAt, LocalDate valueDate, String kind, String description,
-		List<ProposedPosting> postings) {
+		List<ProposedPosting> postings, String sourceLineHash) {
+
+	/**
+	 * Creates a {@link ProposedTransaction} without {@link #sourceLineHash()}.
+	 */
+	public ProposedTransaction(LocalDate executedAt, LocalDate valueDate, String kind, String description,
+			List<ProposedPosting> postings) {
+		this(executedAt, valueDate, kind, description, postings, null);
+	}
 
 	/**
 	 * The sum of the {@link ProposedPosting#value() values} of the postings. A transaction that can
