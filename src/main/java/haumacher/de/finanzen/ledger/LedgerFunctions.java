@@ -4,11 +4,20 @@
 package haumacher.de.finanzen.ledger;
 
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 import com.top_logic.basic.config.annotation.Mandatory;
+import com.top_logic.basic.util.ResKey;
 import com.top_logic.model.TLObject;
+import com.top_logic.model.impl.TransientObjectFactory;
+import com.top_logic.util.Resources;
+
+import haumacher.de.finanzen.importer.Fin;
 import com.top_logic.model.search.expr.config.operations.ScriptPrefix;
 import com.top_logic.model.search.expr.config.operations.SideEffectFree;
 import com.top_logic.model.search.expr.config.operations.TLScriptFunctions;
@@ -266,6 +275,114 @@ public class LedgerFunctions extends TLScriptFunctions {
 	@SideEffectFree
 	public static List<TLObject> sorted(Collection<? extends TLObject> postings) {
 		return postings == null ? List.of() : PostingOrder.sorted(postings);
+	}
+
+	/**
+	 * The periods the ledger of an account can be shown for: <code>"last12"</code> (the last twelve
+	 * months), the years with postings on the account from the newest to the oldest, and
+	 * <code>"all"</code>.
+	 *
+	 * @param account
+	 *        A <code>finanzen:Account</code>; without one only the two fixed periods.
+	 */
+	@SideEffectFree
+	public static List<String> periods(TLObject account) {
+		return Ledger.periods(account);
+	}
+
+	/**
+	 * The period the ledger of an account is shown with at first: the last twelve months if the
+	 * account has a posting in them, otherwise the newest year with postings, and
+	 * <code>"all"</code> for an account without postings.
+	 *
+	 * @param account
+	 *        A <code>finanzen:Account</code>.
+	 */
+	@SideEffectFree
+	public static String defaultPeriod(TLObject account) {
+		return Ledger.defaultPeriod(account, LocalDate.now());
+	}
+
+	/**
+	 * The ledger of an account for a period: the postings of the period in the order of the ledger,
+	 * the balance carried forward into it, the balance after each line and the closing balance. All
+	 * of it is computed from the postings, see {@link Ledger}.
+	 *
+	 * @param account
+	 *        A <code>finanzen:Account</code>; without one the ledger is empty.
+	 * @param period
+	 *        <code>"last12"</code>, a year (<code>"2026"</code>) or <code>"all"</code>.
+	 * @param carryLabel
+	 *        The purpose text of the line carrying the balance forward.
+	 * @return A dictionary with the entries <code>rows</code> (the lines: for a period with a
+	 *         beginning first a line that is no stored posting and carries the balance of all
+	 *         postings before the period as its amount and value, then the postings of the period),
+	 *         <code>runningAmount</code> and <code>runningValue</code> (the balance after each line,
+	 *         by line), <code>carryAmount</code>, <code>carryValue</code>,
+	 *         <code>closingAmount</code>, <code>closingValue</code> (the balance at the end of the
+	 *         period), <code>amount</code> and <code>value</code> (the sums over all postings of the
+	 *         account).
+	 */
+	@SideEffectFree
+	public static Map<String, Object> sheet(TLObject account, String period, Object carryLabel) {
+		Map<String, Object> result = new LinkedHashMap<>();
+		List<TLObject> rows = new ArrayList<>();
+		Map<TLObject, Double> runningAmount = new HashMap<>();
+		Map<TLObject, Double> runningValue = new HashMap<>();
+		result.put("rows", rows);
+		result.put("runningAmount", runningAmount);
+		result.put("runningValue", runningValue);
+		if (account == null) {
+			for (String sum : new String[] { "carryAmount", "carryValue", "closingAmount", "closingValue", "amount",
+				"value" }) {
+				result.put(sum, Double.valueOf(0));
+			}
+			return result;
+		}
+		Ledger.Sheet sheet = Ledger.sheet(account, period, LocalDate.now());
+		if (sheet.period().from() != null) {
+			// Not stored: a line for display that states the balance the period starts with.
+			TLObject carry = TransientObjectFactory.INSTANCE.createObject(Fin.type("Posting"));
+			carry.tUpdateByName("account", account);
+			carry.tUpdateByName("amount", Double.valueOf(sheet.carryAmount().doubleValue()));
+			carry.tUpdateByName("value", Double.valueOf(sheet.carryValue().doubleValue()));
+			carry.tUpdateByName("bookingDate", Ledger.firstDay(sheet.period()));
+			carry.tUpdateByName("purpose", carryLabel instanceof ResKey key ? Resources.getInstance().getString(key)
+				: carryLabel == null ? null : carryLabel.toString());
+			rows.add(carry);
+			runningAmount.put(carry, Double.valueOf(sheet.carryAmount().doubleValue()));
+			runningValue.put(carry, Double.valueOf(sheet.carryValue().doubleValue()));
+		}
+		for (TLObject posting : sheet.rows()) {
+			rows.add(posting);
+			runningAmount.put(posting, Double.valueOf(sheet.runningAmount(posting).doubleValue()));
+			runningValue.put(posting, Double.valueOf(sheet.runningValue(posting).doubleValue()));
+		}
+		result.put("carryAmount", Double.valueOf(sheet.carryAmount().doubleValue()));
+		result.put("carryValue", Double.valueOf(sheet.carryValue().doubleValue()));
+		result.put("closingAmount", Double.valueOf(sheet.closingAmount().doubleValue()));
+		result.put("closingValue", Double.valueOf(sheet.closingValue().doubleValue()));
+		result.put("amount", Double.valueOf(sheet.totalAmount().doubleValue()));
+		result.put("value", Double.valueOf(sheet.totalValue().doubleValue()));
+		return result;
+	}
+
+	/**
+	 * The transactions that are not balanced, for the inbox: found through their balance status
+	 * without reading the balanced ones.
+	 */
+	@SideEffectFree
+	public static List<TLObject> unbalanced() {
+		return Transactions.unbalanced();
+	}
+
+	/**
+	 * The documents that need attention, for the inbox: those not parsed yet, parsed with an error
+	 * or with inconsistent content, found through their parse status.
+	 */
+	@SideEffectFree
+	public static List<TLObject> documentsToCheck() {
+		return Transactions.documentsToCheck();
 	}
 
 	/**

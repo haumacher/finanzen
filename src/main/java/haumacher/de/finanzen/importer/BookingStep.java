@@ -191,8 +191,11 @@ public class BookingStep {
 
 	private final Map<String, TLObject> _instrumentsByIsin = new HashMap<>();
 
-	/** The postings that have a row key, by each of their keys; filled when first needed. */
-	private Map<String, List<TLObject>> _postingsByRowKey;
+	/** The postings by row key, see {@link #booked(String, TLObject)}; chosen when first needed. */
+	private RowKeyIndex _rowKeys;
+
+	/** Whether the transaction had changes before this run: the shared indexes do not see them. */
+	private boolean _dirty;
 
 	/** The postings this run created or recognized as a line of the document. */
 	private final Set<TLObject> _own = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -215,8 +218,8 @@ public class BookingStep {
 	/** The transactions this run created. */
 	private final List<TLObject> _booked = new ArrayList<>();
 
-	/** The statement lines booked on an account, by the canonical text of their amount. */
-	private final Map<TLObject, Map<String, List<TLObject>>> _linesByAmount = new IdentityHashMap<>();
+	/** The postings on an account as this run found them, see {@link Booked}. */
+	private final Map<TLObject, Booked> _bookedByAccount = new IdentityHashMap<>();
 
 	/** The account the document belongs to, <code>null</code> if it has none. */
 	private TLObject _documentAccount;
@@ -251,6 +254,7 @@ public class BookingStep {
 	 * Books the result or records the reason in the document. Must be called in a transaction.
 	 */
 	public void run() {
+		_dirty = RowKeyIndex.hasUncommittedChanges();
 		_document.tUpdateByName("documentType", _result.documentType());
 		_document.tUpdateByName("parserVersion", _result.parserVersion());
 		_document.tUpdateByName("extractedJson", FieldsJson.toJson(_result.fields()));
@@ -861,23 +865,20 @@ public class BookingStep {
 		if (ordered.stream().allMatch(line -> line.sourceLine() != null)) {
 			ordered.sort(Comparator.comparing(ProposedPosting::sourceLine));
 		}
-		Map<TLObject, List<TLObject>> assigned = new IdentityHashMap<>();
 		for (ProposedPosting line : ordered) {
 			TLObject account = _accounts.get(line);
-			List<TLObject> postings = assigned.get(account);
-			if (postings == null) {
-				postings = new ArrayList<>();
-				for (TLObject posting : PostingOrder.sorted(Fin.referers(account, "Posting", "account"))) {
-					if (posting.tValid() && posting.tContainer() != null && posting.tValueByName("assignedBy") != null
-						&& PostingSources.first(posting) == null) {
-						postings.add(posting);
-					}
+			// The postings an assignment created on the account with the amount of the line.
+			List<TLObject> halves = new ArrayList<>();
+			for (TLObject posting : booked(account).withAmount(line.amount().doubleValue())) {
+				if (!_own.contains(posting) && posting.tValueByName("assignedBy") != null
+					&& PostingSources.first(posting) == null) {
+					halves.add(posting);
 				}
-				assigned.put(account, postings);
 			}
-			if (postings.isEmpty()) {
+			if (halves.isEmpty()) {
 				continue;
 			}
+			List<TLObject> postings = PostingOrder.sorted(halves);
 			Set<LocalDate> days = new LinkedHashSet<>();
 			for (LocalDate day : days(line)) {
 				if (day != null) {
@@ -887,10 +888,6 @@ public class BookingStep {
 			long nearest = Long.MAX_VALUE;
 			List<TLObject> candidates = new ArrayList<>();
 			for (TLObject posting : postings) {
-				if (_own.contains(posting) || Math.abs(((Number) posting.tValueByName("amount")).doubleValue()
-					- line.amount().doubleValue()) >= BalanceStatusRule.TOLERANCE) {
-					continue;
-				}
 				long distance = Assignments.distance(days, Assignments.days(posting.tContainer()));
 				if (distance > Assignments.TRANSFER_WINDOW_DAYS || distance > nearest) {
 					continue;
@@ -927,19 +924,75 @@ public class BookingStep {
 	 * ledger.
 	 */
 	private List<TLObject> candidates(TLObject account, String amount) {
-		Map<String, List<TLObject>> byAmount = _linesByAmount.get(account);
-		if (byAmount == null) {
-			byAmount = new HashMap<>();
-			for (TLObject posting : PostingOrder.sorted(Fin.referers(account, "Posting", "account"))) {
-				if (!posting.tValid() || posting.tContainer() == null || PostingSources.keys(posting).isEmpty()) {
+		return booked(account).lines(amount).stream().filter(posting -> !_own.contains(posting)).toList();
+	}
+
+	private Booked booked(TLObject account) {
+		return _bookedByAccount.computeIfAbsent(account, Booked::new);
+	}
+
+	/**
+	 * The postings on an account with their amounts, read once per run when the lines of the
+	 * document are compared with what is booked (before this run books anything). Only the
+	 * postings with the amount of a line are looked at further and put into the order of the
+	 * ledger: the lines of a document are compared with a handful of postings, not with the whole
+	 * history of the account.
+	 */
+	private static final class Booked {
+
+		private final List<TLObject> _postings = new ArrayList<>();
+
+		private double[] _amounts;
+
+		private final Map<String, List<Integer>> _byAmount = new HashMap<>();
+
+		private final Map<String, List<TLObject>> _lines = new HashMap<>();
+
+		Booked(TLObject account) {
+			List<Double> amounts = new ArrayList<>();
+			for (TLObject posting : Fin.referers(account, "Posting", "account")) {
+				if (!posting.tValid() || posting.tContainer() == null
+					|| !(posting.tValueByName("amount") instanceof Number amount)) {
 					continue;
 				}
-				String key = canonical(BigDecimal.valueOf(((Number) posting.tValueByName("amount")).doubleValue()));
-				byAmount.computeIfAbsent(key, x -> new ArrayList<>()).add(posting);
+				_byAmount.computeIfAbsent(canonical(BigDecimal.valueOf(amount.doubleValue())), x -> new ArrayList<>())
+					.add(Integer.valueOf(_postings.size()));
+				_postings.add(posting);
+				amounts.add(Double.valueOf(amount.doubleValue()));
 			}
-			_linesByAmount.put(account, byAmount);
+			_amounts = new double[amounts.size()];
+			for (int n = 0; n < _amounts.length; n++) {
+				_amounts[n] = amounts.get(n).doubleValue();
+			}
 		}
-		return byAmount.getOrDefault(amount, List.of()).stream().filter(posting -> !_own.contains(posting)).toList();
+
+		/**
+		 * The postings with the given amount (its canonical text) that were read from a statement
+		 * line (they have a row key), in the order of the ledger.
+		 */
+		List<TLObject> lines(String amount) {
+			return _lines.computeIfAbsent(amount, x -> {
+				List<TLObject> keyed = new ArrayList<>();
+				for (Integer index : _byAmount.getOrDefault(amount, List.of())) {
+					TLObject posting = _postings.get(index.intValue());
+					if (!PostingSources.keys(posting).isEmpty()) {
+						keyed.add(posting);
+					}
+				}
+				return PostingOrder.sorted(keyed);
+			});
+		}
+
+		/** The postings whose amount is the given one up to {@link BalanceStatusRule#TOLERANCE}. */
+		List<TLObject> withAmount(double amount) {
+			List<TLObject> result = new ArrayList<>();
+			for (int n = 0; n < _amounts.length; n++) {
+				if (Math.abs(_amounts[n] - amount) < BalanceStatusRule.TOLERANCE) {
+					result.add(_postings.get(n));
+				}
+			}
+			return result;
+		}
 	}
 
 	/** Decides the lines of one account and amount against the candidates. */
@@ -1088,9 +1141,6 @@ public class BookingStep {
 			posting.tUpdateByName(attribute.getKey(), stored(attribute.getValue()));
 		}
 		source(posting, proposed);
-		if (rowKey != null) {
-			_postingsByRowKey.computeIfAbsent(rowKey, x -> new ArrayList<>()).add(posting);
-		}
 		seen(posting, proposed, proposal);
 		return posting;
 	}
@@ -1288,26 +1338,18 @@ public class BookingStep {
 	 * @return The posting, <code>null</code> if the line is not booked (or has no row key).
 	 */
 	private TLObject booked(String rowKey, TLObject account) {
-		if (_postingsByRowKey == null) {
-			_postingsByRowKey = new HashMap<>();
-			for (TLObject source : Fin.all("PostingSource")) {
-				String key = source.tValid() ? Fin.text(source, "lineHash") : null;
-				TLObject posting = key == null ? null : source.tContainer();
-				if (posting == null || !posting.tValid()) {
-					// Deleted with the previous result of the document.
-					continue;
-				}
-				List<TLObject> postings = _postingsByRowKey.computeIfAbsent(key, x -> new ArrayList<>());
-				if (!postings.contains(posting)) {
-					postings.add(posting);
-				}
-			}
-		}
 		if (rowKey == null) {
 			return null;
 		}
-		for (TLObject posting : _postingsByRowKey.getOrDefault(rowKey, List.of())) {
-			if (posting.tValid() && posting.tValueByName("account") == account) {
+		if (_rowKeys == null) {
+			// Nothing but this run changed the books: the index of the committed sources is exact
+			// for the lines looked up here (a source deleted with the previous result of the
+			// document is no longer valid). Otherwise the sources are read as the transaction
+			// sees them.
+			_rowKeys = _dirty ? RowKeyIndex.scan() : RowKeyIndex.shared();
+		}
+		for (TLObject posting : _rowKeys.postings(rowKey)) {
+			if (posting.tValueByName("account") == account) {
 				return posting;
 			}
 		}

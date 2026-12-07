@@ -2,8 +2,11 @@
 
 <!--
 	The chart of accounts: the hierarchy of the accounts (Account.parent) beside the selected account
-	with its master data and its ledger - the postings booked on it. The balance of the ledger is
-	computed here from the postings and stored nowhere. The ledger declares every attribute of a
+	with its master data and its ledger - the postings booked on it. The ledger shows a period
+	(the last twelve months, a year with postings, or everything): its first line carries the balance
+	of all postings before the period forward, every line states the balance after it, and the
+	closing balance is the carry-forward plus the lines. All balances are computed from the postings
+	and stored nowhere (haumacher.de.finanzen.ledger.Ledger). The ledger declares every attribute of a
 	posting as a column and displays a selection (date, description of the transaction, booking date,
 	counterparty, purpose, amount, value; on a phone date, counterparty, amount); the column selection
 	of the table offers the rest, among them the balance the bank states after a line and the
@@ -20,24 +23,43 @@
 			type="finanzen:Account"
 		/>
 		<!--
-			The postings booked on the selected account in the order of the ledger: by booking day (or
-			else the day of the transaction), within a day by source document and line in it
-			(haumacher.de.finanzen.ledger.PostingOrder).
+			The period of the ledger: "last12", a year or "all". A newly selected account starts with
+			its default period (the last twelve months, or its newest year with postings).
 		-->
-		<derived-channel name="ledger"
-			expr="finLedgerSorted($selectedAccount.referers(`finanzen:Posting#account`))"
+		<channel name="period"
+			init="finLedgerDefaultPeriod($selectedAccount)"
 			inputs="selectedAccount"
+		/>
+		<!--
+			The ledger of the selected account for the period: the lines in the order of the ledger
+			(by booking day or else the day of the transaction, within a day by source document and
+			line in it, haumacher.de.finanzen.ledger.PostingOrder), the first one carrying the balance
+			forward, with the balance after each line and the sums.
+		-->
+		<derived-channel name="sheet"
+			expr="finLedgerSheet($selectedAccount, $period, #('Carried forward'@en, 'Übertrag'@de))"
+			inputs="selectedAccount, period"
 			observed-types="finanzen:Posting, finanzen:Transaction, finanzen:PostingSource"
 		/>
+		<derived-channel name="ledger"
+			expr="$sheet['rows']"
+			inputs="sheet"
+		/>
+		<derived-channel name="carryAmount"
+			expr="$sheet['carryAmount']"
+			inputs="sheet"
+		/>
+		<derived-channel name="closingAmount"
+			expr="$sheet['closingAmount']"
+			inputs="sheet"
+		/>
 		<derived-channel name="ledgerAmount"
-			expr="$ledger.map(p -> $p.get(`finanzen:Posting#amount`)).sum()"
-			inputs="ledger"
-			observed-types="finanzen:Posting"
+			expr="$sheet['amount']"
+			inputs="sheet"
 		/>
 		<derived-channel name="ledgerValue"
-			expr="$ledger.map(p -> $p.get(`finanzen:Posting#value`)).sum()"
-			inputs="ledger"
-			observed-types="finanzen:Posting"
+			expr="$sheet['value']"
+			inputs="sheet"
 		/>
 	</channels>
 	<adaptive-detail id="main"
@@ -193,9 +215,46 @@
 								<de>Kontoblatt</de>
 							</title>
 							<fields
-								max-columns="2"
+								max-columns="3"
 								with-inset="true"
 							>
+								<value-input
+									inputs="selectedAccount"
+									mandatory="true"
+									observed-types="finanzen:Posting, finanzen:Transaction"
+									options="finLedgerPeriods($selectedAccount)"
+									value="period"
+								>
+									<label>
+										<en>Period</en>
+										<de>Zeitraum</de>
+									</label>
+									<input-control class="com.top_logic.layout.view.form.SelectControlProvider">
+										<option-labels class="com.top_logic.model.search.providers.LabelProviderByExpression"
+											label="key -> switch ($key) { 'last12': #('Last 12 months'@en, 'Letzte 12 Monate'@de); 'all': #('All'@en, 'Alle'@de); default: $key; }"
+										/>
+									</input-control>
+								</value-input>
+								<value-input
+									readonly="true"
+									type="tl.core:Double"
+									value="carryAmount"
+								>
+									<label>
+										<en>Carried forward (amount)</en>
+										<de>Übertrag (Betrag)</de>
+									</label>
+								</value-input>
+								<value-input
+									readonly="true"
+									type="tl.core:Double"
+									value="closingAmount"
+								>
+									<label>
+										<en>Closing balance of the period (amount)</en>
+										<de>Endsaldo des Zeitraums (Betrag)</de>
+									</label>
+								</value-input>
 								<value-input
 									readonly="true"
 									type="tl.core:Double"
@@ -273,6 +332,43 @@
 										attribute="value"
 										hide-when-compact="true"
 									/>
+									<!--
+										The balance after the line: the carry-forward plus the lines of the period
+										up to this one, in the order of the ledger whatever the table is sorted by.
+									-->
+									<computed-column name="balance"
+										hide-when-compact="true"
+										inputs="sheet"
+										type="tl.core:Double"
+									>
+										<label>
+											<en>Balance</en>
+											<de>Saldo</de>
+										</label>
+										<tooltip>#('The balance of the account after this line, in the unit of its amounts: the balance carried forward into the period plus the lines up to this one.'@en, 'Der Saldo des Kontos nach dieser Zeile in der Einheit seiner Beträge: der Übertrag in den Zeitraum plus die Zeilen bis zu dieser.'@de)</tooltip>
+										<value>$sheet['runningAmount'][$row]</value>
+										<annotations>
+											<format>
+												<decimal pattern="#,##0.00###"/>
+											</format>
+										</annotations>
+									</computed-column>
+									<computed-column name="balanceValue"
+										inputs="sheet"
+										type="tl.core:Double"
+										visible="false"
+									>
+										<label>
+											<en>Balance (value in EUR)</en>
+											<de>Saldo (Wert in EUR)</de>
+										</label>
+										<value>$sheet['runningValue'][$row]</value>
+										<annotations>
+											<format>
+												<decimal pattern="#,##0.00"/>
+											</format>
+										</annotations>
+									</computed-column>
 									<column
 										attribute="memo"
 										visible="false"
@@ -366,12 +462,17 @@
 										<en>Show transaction</en>
 										<de>Buchung anzeigen</de>
 									</label>
-									<show-view view="finanzen/transactions.view.xml">
-										<bind
-											channel="selectedTransaction"
-											expr="$row.container()"
-										/>
-									</show-view>
+									<!-- The line carrying the balance forward is no posting of a transaction. -->
+									<if test="$row.container() != null">
+										<then>
+											<show-view view="finanzen/transactions.view.xml">
+												<bind
+													channel="selectedTransaction"
+													expr="$row.container()"
+												/>
+											</show-view>
+										</then>
+									</if>
 								</on-activate>
 							</table>
 						</panel>

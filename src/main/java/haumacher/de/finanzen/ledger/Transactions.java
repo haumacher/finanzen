@@ -34,6 +34,45 @@ public final class Transactions {
 	}
 
 	/**
+	 * The transactions whose balance status is not <code>Balanced</code>: found through the
+	 * reference to the status (the knowledge base has an index for the objects pointing to an
+	 * object), without reading the other transactions.
+	 *
+	 * <p>
+	 * The status is brought up to date in every commit ({@link BalanceStatusRule}); within a
+	 * transaction that changed postings it can still be the old one.
+	 * </p>
+	 */
+	public static List<TLObject> unbalanced() {
+		List<TLObject> result = new ArrayList<>();
+		for (String status : new String[] { "Unbalanced", "Inconsistent" }) {
+			for (TLObject transaction : Fin.referers(Fin.classifier("BalanceStatus", status), "Transaction",
+				"balanceStatus")) {
+				if (transaction.tValid()) {
+					result.add(transaction);
+				}
+			}
+		}
+		return result;
+	}
+
+	/**
+	 * The documents that need attention: those whose parse status is <code>Pending</code>,
+	 * <code>Failed</code> or <code>Inconsistent</code>, found through the reference to the status.
+	 */
+	public static List<TLObject> documentsToCheck() {
+		List<TLObject> result = new ArrayList<>();
+		for (String status : new String[] { "Pending", "Failed", "Inconsistent" }) {
+			for (TLObject document : Fin.referers(Fin.classifier("ParseStatus", status), "Document", "parseStatus")) {
+				if (document.tValid()) {
+					result.add(document);
+				}
+			}
+		}
+		return result;
+	}
+
+	/**
 	 * The sum of the values of the postings, rounded to cents.
 	 *
 	 * @return The sum, <code>null</code> if it is zero (also for a transaction without postings).

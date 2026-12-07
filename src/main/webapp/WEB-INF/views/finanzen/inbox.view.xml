@@ -4,7 +4,9 @@
 	The inbox: everything that needs attention. Plausibility failures are never booked silently, they
 	show up here - the documents not parsed yet, parsed with an error or with inconsistent content,
 	and the transactions that are not balanced, each with its account, the other side and its open
-	amount. Activating a row leads to the object on its page.
+	amount. Activating a row leads to the object on its page. Both tables ask for the open cases only
+	(the objects pointing to the status, finLedgerDocumentsToCheck and finLedgerUnbalanced), they do
+	not read all documents and transactions to filter them.
 
 	Categorizing is done here (haumacher.de.finanzen.assign): several lines are selected and get
 	their counter account in one command (assign-counter-account.view.xml); a single line gets it
@@ -51,7 +53,7 @@
 								sort="DESC"
 							/>
 						</columns>
-						<rows>all(`finanzen:Document`).filter(d -> [`finanzen:ParseStatus#Pending`, `finanzen:ParseStatus#Failed`, `finanzen:ParseStatus#Inconsistent`].containsElement($d.get(`finanzen:Document#parseStatus`)))</rows>
+						<rows>finLedgerDocumentsToCheck()</rows>
 						<on-activate class="com.top_logic.layout.view.command.GenericViewCommand"
 							image="css:bi bi-box-arrow-up-right"
 						>
@@ -256,7 +258,7 @@
 								<value>$row.get(`finanzen:Transaction#postings`).flatMap(p -> $p.get(`finanzen:Posting#sourceDocuments`)).toSet()</value>
 							</computed-column>
 						</columns>
-						<rows>all(`finanzen:Transaction`).filter(t -> $t.get(`finanzen:Transaction#balanceStatus`) != `finanzen:BalanceStatus#Balanced`)</rows>
+						<rows>finLedgerUnbalanced()</rows>
 						<on-activate class="com.top_logic.layout.view.command.GenericViewCommand"
 							image="css:bi bi-box-arrow-up-right"
 						>

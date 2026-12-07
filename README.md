@@ -378,6 +378,16 @@ ohne Online-Dienst.
 
   Eine Abweichung löscht nichts: das Dokument wird `Inconsistent`, und
   `parseError` nennt je Position gebuchte und Snapshot-Menge.
+- **Kontoblatt mit Zeitraum** (`haumacher.de.finanzen.ledger.Ledger`): das
+  Kontoblatt zeigt die letzten 12 Monate (ersatzweise das letzte Jahr mit
+  Buchungen), ein Jahr oder alles. Erste Zeile = **Übertrag** (Summe aller
+  Postings vor dem Zeitraum, keine gespeicherte Buchung), je Zeile ein laufender
+  Saldo ab dem Übertrag in der Reihenfolge des Kontoblatts, **Endsaldo** =
+  Übertrag + Zeilen; der Saldo des Kontos bleibt die Summe über alle Postings.
+  Nichts davon wird gespeichert. Messwerte mit 50.000 Zeilen, die abgeleiteten
+  Nachschlagestrukturen im Speicher (Zeilen eines Kontos je Revision,
+  Zeilenschlüssel-Index) und die Grenzen der Persistenzschicht stehen in
+  [`doc/performance.md`](doc/performance.md).
 - **Reihenfolge der Zeilen eines Kontos**
   (`haumacher.de.finanzen.ledger.PostingOrder`, überall dort, wo Zeilen
   nacheinander aufgelistet oder aufsummiert werden — Kontoblatt, Abgleich der
