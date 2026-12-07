@@ -1,0 +1,246 @@
+/*
+ * Parser for the document type "ING:Kontoauszug": the periodic statement of a savings account
+ * ("Extra-Konto") of ING-DiBa as PDF, as the bank sends it per quarter ("Quartals-Kontoauszug
+ * <year>"). Only this layout is known: a statement whose table fits on its first page, followed by
+ * a page of notes.
+ *
+ * Layout of the first page: the address block on the upper left; next to it the header, one label
+ * with its right-aligned value per line: "Datum" (the date of the statement), "Auszugsnummer",
+ * "Alter Saldo" and "Neuer Saldo" (amount and "Euro" in one run), "Seite" ("1 von 1"). Below, a
+ * line "<kind of account> Nummer <account number>" and the title. The statement names the account
+ * by its number only and states no period.
+ *
+ * The table has the header row "Valuta", "Vorgang", "Euro" (right-aligned). A booking starts with a
+ * line that has the value date, the booking text as one run, behind it the counterparty as a
+ * further run (if there is one), and the amount, right-aligned without currency. The lines below
+ * it, in the column "Vorgang", are the purpose. The table states no booking date. It ends with a
+ * line "Neuer Saldo" and the closing balance in the columns "Vorgang" and "Euro".
+ *
+ * Below the table, a statement with the closing of the account has a section "Abschluss für Konto
+ * <number>" with the interest lines and "Abschlussbetrag", whose amounts are printed in the column
+ * of the table. The footer names the bank code ("Bankleitzahl", in groups of digits).
+ *
+ * Result: one transaction per booking with ONE posting on the account of the statement, as
+ * "ING:Umsatzanzeige" proposes it. The other side is not proposed.
+ *  - Account: the IBAN computed by the standard rule from the bank code of the footer and the
+ *    account number.
+ *  - Dates: the value date is the only date of a booking and therefore also "executedAt".
+ *  - Amounts: German decimals; a negative amount (money leaving the account) is expected with a
+ *    leading minus. A text that is no such number does not fit; a sign that is read wrongly shows in
+ *    the check of the balances.
+ *  - Booking text and counterparty are told apart by their runs: the first run of the first line is
+ *    the booking text, the rest of that line the counterparty. The booking text is the memo of the
+ *    posting and is mapped to a transaction kind where it names one (see "kinds": those of
+ *    "ING:Umsatzanzeige" and "Abschluss", the closing of the account that credits its interest).
+ *    "Umbuchung" and "Zins//Dividende WP" name none: the bank uses them for payments of several
+ *    kinds.
+ *  - Identity: "sourceLineHash" is the row key of finKeyRows over the same seven entries in the
+ *    same order as in "ING:Umsatzanzeige" (booking date, value date, counterparty, booking text,
+ *    purpose, amount, currency), with the texts as this document prints them: no booking date, the
+ *    purpose with its lines, the currency as the header of the amount column names it. The keys
+ *    are stable for statements of this layout; they are NOT the keys of the same booking in a CSV
+ *    export.
+ *  - Snapshots: "Neuer Saldo" at the date of the statement. "Alter Saldo" at the day before the
+ *    earliest value date of the statement: the document gives no date for it, and that day is the
+ *    last one on which no booking of the statement counts. A statement without bookings proposes
+ *    the closing balance only.
+ *
+ * Result structure and functions: see ../README.md.
+ */
+doc -> {
+	// Booking text of the bank -> classifier of finanzen:TransactionKind.
+	kinds = {
+		"Gutschrift": "Credit",
+		"Lastschrift": "DirectDebit",
+		"Lastschrifteinzug": "DirectDebit",
+		"Überweisung": "Transfer",
+		"Dauerauftrag": "StandingOrder",
+		"Abschluss": "Interest"
+	};
+	// The entries that define a line, as in "ING:Umsatzanzeige".
+	keyColumns = ["bookingDate", "valueDate", "counterparty", "bookingText", "purpose", "amount", "currency"];
+	// Separator that keeps the runs of a line of a cell apart; no text of a PDF contains it.
+	runSeparator = "\t";
+
+	page = $doc.finPage(0);
+
+	// The header on the upper right, the address block left of it.
+	numberLabel = $page.finAnchor("Auszugsnummer");
+	dateLabel = $page.finAnchor("Datum");
+	pageLabel = $page.finAnchor("Seite", $numberLabel);
+	header = $page
+		.finRegion(left: $dateLabel.finLeft() - 5, top: $dateLabel.finTop() - 5, bottom: $pageLabel.finBottom() + 5)
+		.finText()
+		.finFields(["Datum", "Auszugsnummer", "Alter Saldo", "Neuer Saldo", "Seite"]);
+	statementDate = $header.finField("Datum").finDate();
+	openingBalance = $header.finField("Alter Saldo").finAmount();
+	closingBalance = $header.finField("Neuer Saldo").finAmount();
+	address = $page
+		.finRegion(right: $dateLabel.finLeft() - 10, top: $dateLabel.finTop() - 5, bottom: $pageLabel.finBottom() + 5)
+		.finText()
+		.finLines();
+
+	// The header row of the table; between the header and the table the account and the title.
+	valueDateHeader = $page.finAnchor("Valuta", $pageLabel);
+	textHeader = $page.finAnchor("Vorgang", $pageLabel);
+	amountHeader = $page.finAnchor("Euro", $pageLabel);
+	titleLines = $page
+		.finRegion(top: $pageLabel.finBottom() + 5, bottom: $valueDateHeader.finTop() - 5)
+		.finText()
+		.finLines();
+	accountLine = $titleLines.isEmpty() ? "" : $titleLines[0];
+	account = $accountLine.split(" Nummer ");
+	accountType = $account[0];
+	accountNumber = $account.size() == 2 ? $account[1] : "";
+	title = $titleLines.size() < 2 ? "" : $titleLines.subList(1).join(" ");
+
+	// The bank code in the footer.
+	bankCodeLabel = $page.finAnchorPrefix("Bankleitzahl", $valueDateHeader);
+	bankCode = regex("[^0-9]").regexReplace(
+		$page
+			.finRegion(
+				left: $bankCodeLabel.finLeft() - 1, right: $bankCodeLabel.finRight() + 1,
+				top: $bankCodeLabel.finTop() - 1, bottom: $bankCodeLabel.finBottom() + 1)
+			.finText(),
+		"");
+	iban = finGermanIban($bankCode, $accountNumber);
+
+	// The table: a row starts with each line that has a value date; it ends above "Neuer Saldo".
+	tableEnd = $page.finAnchor("Neuer Saldo", $valueDateHeader);
+	amountLeft = $amountHeader.finLeft() - 50;
+	currency = "Euro";
+	rows = $page
+		.finRegion(top: $valueDateHeader.finBottom() + 2, bottom: $tableEnd.finTop() - 3)
+		.finTable({
+			"valueDate": $valueDateHeader.finLeft() - 2,
+			"text": $textHeader.finLeft() - 2,
+			"amount": $amountLeft
+		}, "valueDate", $runSeparator)
+		.map(row -> {
+			lines = $row.finField("text").finLines();
+			// The first line: the booking text, then the counterparty.
+			head = $lines[0].split($runSeparator);
+			// The purpose as printed, line by line.
+			purposeLines = $lines.subList(1).map(line -> $line.split($runSeparator).join(" "));
+			{
+				// No booking date is printed.
+				"bookingDate": "",
+				"valueDate": $row["valueDate"],
+				"counterparty": $head.subList(1).join(" "),
+				"bookingText": $head[0],
+				"purpose": $purposeLines.join("\n"),
+				"amount": $row.finField("amount"),
+				"currency": $currency
+			}
+		})
+		.finKeyRows($keyColumns, $iban)
+		.map(row -> {
+			"key": $row["rowKey"],
+			"date": $row["valueDate"],
+			"valueDate": $row["valueDate"].finDate(),
+			"counterparty": $row["counterparty"],
+			"bookingText": $row["bookingText"],
+			// Verbatim, with its line breaks.
+			"purpose": $row["purpose"],
+			"amount": $row["amount"].finDecimal()
+		});
+
+	// The closing balance below the table and the optional section about the closing of the account.
+	tableBalance = $page
+		.finRegion(left: $amountLeft, top: $tableEnd.finTop() - 3, bottom: $tableEnd.finBottom() + 3)
+		.finText()
+		.finDecimal();
+	closingLabel = $page.finFindAnchor("Abschlussbetrag", $tableEnd);
+	closingAmount = $closingLabel == null ? null : $page
+		.finRegion(left: $amountLeft, top: $closingLabel.finTop() - 3, bottom: $closingLabel.finBottom() + 3)
+		.finText()
+		.finDecimal();
+	closingBookings = $rows.filter(row -> $row["bookingText"] == "Abschluss");
+
+	total = $rows.isEmpty() ? 0 : $rows.map(row -> $row["amount"]).sum();
+	// Days from the date of the statement to each value date; the smallest one is the earliest date.
+	offsets = $rows.map(row -> finDays($statementDate, $row["valueDate"]));
+	late = $rows.filter(row -> finDays($row["valueDate"], $statementDate) < 0);
+	openingDate = $rows.isEmpty() ? null : $statementDate.finAddDays($offsets.min() - 1);
+	foreign = [$openingBalance["unit"], $closingBalance["unit"]].filter(unit -> $unit != $currency);
+
+	{
+		"fields": {
+			"statementDate": $statementDate,
+			"statementNumber": $header.finField("Auszugsnummer"),
+			"page": $header.finField("Seite"),
+			"title": $title,
+			"address": $address,
+			"accountType": $accountType,
+			"accountNumber": $accountNumber,
+			"bankCode": $bankCode,
+			"iban": $iban,
+			"openingBalance": $openingBalance["amount"],
+			"openingBalanceDate": $openingDate,
+			"closingBalance": $closingBalance["amount"],
+			"closingAmount": $closingAmount,
+			"rowCount": $rows.size()
+		},
+		"transactions": $rows.map(row -> {
+			"executedAt": $row["valueDate"],
+			"valueDate": $row["valueDate"],
+			"kind": $kinds[$row["bookingText"]],
+			"description": [$row["counterparty"], regex("\\s+").regexReplace($row["purpose"], " ")]
+				.filter(text -> $text != "")
+				.join(": "),
+			"postings": [
+				{
+					"account": {"iban": $iban},
+					"amount": $row["amount"],
+					"value": $row["amount"],
+					"memo": $row["bookingText"]
+				}
+			],
+			"sourceLineHash": $row["key"]
+		}),
+		"snapshots": concat(
+			$openingDate == null
+				? []
+				: [{"account": {"iban": $iban}, "snapshotDate": $openingDate, "totalValue": $openingBalance["amount"]}],
+			[{"account": {"iban": $iban}, "snapshotDate": $statementDate, "totalValue": $closingBalance["amount"]}]
+		),
+		"checks": [
+			finCheck(
+				"amounts in EUR",
+				$foreign.isEmpty(),
+				$foreign.isEmpty() ? "all amounts in Euro" : "other units of the balances: " + $foreign.toSet().join(", ")
+			),
+			finCheck(
+				"IBAN check digits",
+				$iban.finIbanValid(),
+				"IBAN " + $iban
+			),
+			finCheck(
+				"bookings up to the statement date",
+				$late.isEmpty(),
+				$late.size() + " of " + $rows.size() + " booking(s) after " + $header.finField("Datum")
+			),
+			finCheckNear(
+				"opening balance + bookings = closing balance",
+				"Alter Saldo + sum of " + $rows.size() + " booking(s)", round($openingBalance["amount"] + $total, 2),
+				"Neuer Saldo", $closingBalance["amount"],
+				0.005
+			),
+			finCheckNear(
+				"closing balance of the table = closing balance of the header",
+				"Neuer Saldo below the table", $tableBalance,
+				"Neuer Saldo of the header", $closingBalance["amount"],
+				0.005
+			),
+			$closingAmount == null
+				? finCheck("closing amount = closing bookings", true, "no section about the closing of the account")
+				: finCheckNear(
+					"closing amount = closing bookings",
+					"Abschlussbetrag", $closingAmount,
+					"sum of " + $closingBookings.size() + " booking(s) 'Abschluss'",
+					$closingBookings.isEmpty() ? 0 : round($closingBookings.map(row -> $row["amount"]).sum(), 2),
+					0.005
+				)
+		]
+	}
+}

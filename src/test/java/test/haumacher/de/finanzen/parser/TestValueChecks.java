@@ -4,10 +4,12 @@
 package test.haumacher.de.finanzen.parser;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 
 import junit.framework.TestCase;
 
 import haumacher.de.finanzen.parser.ParseBlockException;
+import haumacher.de.finanzen.parser.ParserFunctions;
 import haumacher.de.finanzen.parser.ValueParsers;
 import haumacher.de.finanzen.parser.ValueParsers.IsinWkn;
 import haumacher.de.finanzen.parser.ValueParsers.Quantity;
@@ -34,6 +36,24 @@ public class TestValueChecks extends TestCase {
 				// Expected.
 			}
 		}
+	}
+
+	/**
+	 * The day before the first booking of a statement, for the two statements of
+	 * {@link ArtificialBankStatement}, and the general cases.
+	 */
+	public void testAddDays() {
+		LocalDate first = ValueParsers.date(ArtificialBankStatement.FIRST.bookings().get(0).valueDate());
+		assertEquals(LocalDate.of(2031, 1, 13), ParserFunctions.addDays(first, -1));
+		LocalDate second = ValueParsers.date(ArtificialBankStatement.SECOND.bookings().get(0).valueDate());
+		assertEquals(LocalDate.of(2031, 5, 1), ParserFunctions.addDays(second, -1));
+
+		// Across a month, a year and a leap day; the inverse of the number of days between dates.
+		assertEquals(LocalDate.of(2031, 12, 31), ParserFunctions.addDays(LocalDate.of(2032, 1, 1), -1));
+		assertEquals(LocalDate.of(2032, 2, 29), ParserFunctions.addDays(LocalDate.of(2032, 2, 28), 1));
+		assertEquals(LocalDate.of(2032, 3, 1), ParserFunctions.addDays(LocalDate.of(2032, 2, 28), 2));
+		assertEquals(first, ParserFunctions.addDays(first, 0));
+		assertEquals(second, ParserFunctions.addDays(first, ParserFunctions.days(first, second)));
 	}
 
 	public void testAmountUnit() {

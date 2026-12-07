@@ -92,6 +92,13 @@ public class ArtificialPdf {
 		return this;
 	}
 
+	/**
+	 * The width of a text in the current font size, to place a run directly behind another one.
+	 */
+	public float widthOf(String text) {
+		return width(text);
+	}
+
 	private float width(String text) {
 		try {
 			return _font.getStringWidth(text) / 1000f * _size;

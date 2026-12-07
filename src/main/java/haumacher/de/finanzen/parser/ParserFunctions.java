@@ -300,13 +300,18 @@ public class ParserFunctions extends TLScriptFunctions {
 	 *        The name of the column whose cells start a row, for a table whose rows span several
 	 *        lines: the lines without a cell in this column continue the row above. If not given,
 	 *        each line is a row.
+	 * @param separator
+	 *        The text between the runs of a line of a cell; a space if not given. With a text that
+	 *        does not occur in the document (a tab), the runs of a line stay apart: for a cell whose
+	 *        line consists of parts printed as separate runs, such as a label in another font
+	 *        followed by a value.
 	 * @return The rows as dictionaries from the name of the column to the text of the cell (the runs
-	 *         of a line joined by a space, the lines of a cell by a newline). An empty cell has no
-	 *         entry.
+	 *         of a line joined by the separator, the lines of a cell by a newline). An empty cell has
+	 *         no entry.
 	 */
 	@SideEffectFree
 	public static List<Map<String, String>> table(@Mandatory PageRegion region, @Mandatory Map<?, ?> columns,
-			String key) {
+			String key, String separator) {
 		Map<String, Number> edges = new LinkedHashMap<>();
 		for (Map.Entry<?, ?> entry : columns.entrySet()) {
 			if (!(entry.getKey() instanceof String) || !(entry.getValue() instanceof Number)) {
@@ -315,7 +320,7 @@ public class ParserFunctions extends TLScriptFunctions {
 			}
 			edges.put((String) entry.getKey(), (Number) entry.getValue());
 		}
-		return TableRows.rows(region, edges, key);
+		return TableRows.rows(region, edges, key, separator == null || separator.isEmpty() ? " " : separator);
 	}
 
 	/**
@@ -643,6 +648,20 @@ public class ParserFunctions extends TLScriptFunctions {
 	@SideEffectFree
 	public static long days(@Mandatory LocalDate from, @Mandatory LocalDate to) {
 		return ChronoUnit.DAYS.between(from, to);
+	}
+
+	/**
+	 * The date a number of days after (or, with a negative number, before) a date: e.g. the day
+	 * before the first booking of a statement, at which its opening balance holds.
+	 *
+	 * @param date
+	 *        The date.
+	 * @param days
+	 *        The number of days to add; negative to go back.
+	 */
+	@SideEffectFree
+	public static LocalDate addDays(@Mandatory LocalDate date, long days) {
+		return date.plusDays(days);
 	}
 
 	/**

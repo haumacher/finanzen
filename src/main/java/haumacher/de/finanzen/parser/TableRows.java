@@ -56,6 +56,39 @@ public final class TableRows {
 	 */
 	public static List<Map<String, String>> rows(PageRegion region, Map<String, ? extends Number> columnEdges,
 			String keyColumn) {
+		return rows(region, columnEdges, keyColumn, " ");
+	}
+
+	/**
+	 * Reads the rows of a table, joining the runs of a line of a cell by the given separator.
+	 *
+	 * <p>
+	 * With a separator that does not occur in the document (a tab), the runs of a line stay apart in
+	 * the text of the cell: for a cell whose line consists of parts printed as separate runs, such as
+	 * a label in another font followed by a value.
+	 * </p>
+	 *
+	 * @param region
+	 *        The region with the rows, without the header row.
+	 * @param columnEdges
+	 *        The left edge of each column by its name.
+	 * @param keyColumn
+	 *        The name of the column whose cells start a row, <code>null</code> if each line is a
+	 *        row.
+	 * @param runSeparator
+	 *        The text between the runs of a line of a cell.
+	 * @return The rows as {@link #rows(PageRegion, Map, String)} returns them, the lines of a cell
+	 *         joined by a newline.
+	 * @throws ParseBlockException
+	 *         See {@link #rows(PageRegion, Map, String)}; or if the separator is empty or contains a
+	 *         line break.
+	 */
+	public static List<Map<String, String>> rows(PageRegion region, Map<String, ? extends Number> columnEdges,
+			String keyColumn, String runSeparator) {
+		if (runSeparator == null || runSeparator.isEmpty() || runSeparator.indexOf('\n') >= 0
+			|| runSeparator.indexOf('\r') >= 0) {
+			throw new ParseBlockException("The separator of the runs of a line is a text without line break");
+		}
 		if (columnEdges.isEmpty()) {
 			throw new ParseBlockException("No columns given for the table");
 		}
@@ -75,7 +108,7 @@ public final class TableRows {
 		List<Map<String, String>> rows = new ArrayList<>();
 		Map<String, String> current = null;
 		for (List<TextRun> line : region.page().linesInRegion(region.area())) {
-			Map<String, String> cells = cells(columns, line);
+			Map<String, String> cells = cells(columns, line, runSeparator);
 			if (cells.isEmpty()) {
 				continue;
 			}
@@ -107,7 +140,7 @@ public final class TableRows {
 		return ordered;
 	}
 
-	private static Map<String, String> cells(List<Column> columns, List<TextRun> line) {
+	private static Map<String, String> cells(List<Column> columns, List<TextRun> line, String runSeparator) {
 		Map<String, String> cells = new LinkedHashMap<>();
 		for (TextRun run : line) {
 			String text = run.text().strip();
@@ -122,7 +155,7 @@ public final class TableRows {
 				}
 			}
 			if (column != null) {
-				cells.merge(column.name(), text, (before, more) -> before + " " + more);
+				cells.merge(column.name(), text, (before, more) -> before + runSeparator + more);
 			}
 		}
 		return cells;

@@ -34,6 +34,7 @@ interaction context (a session thread has one).
 | `ING:Bestandsdetails` | Detail view of one security of a depot (PDF) | one snapshot of the position of that security |
 | `ING:Jahresdepotauszug` | Annual depot statement (PDF, several pages) | one snapshot of the depot with all positions |
 | `ING:Umsatzanzeige` | Export of a current account (CSV), in two layouts | one one-sided transaction per line, the balance as snapshot |
+| `ING:Kontoauszug` | Periodic statement of a savings account (PDF, "Quartals-Kontoauszug") | one one-sided transaction per booking, the old and the new balance as snapshots |
 
 The comment at the head of each script describes the layout it reads and the decisions it takes.
 
@@ -63,6 +64,29 @@ The comment at the head of each script describes the layout it reads and the dec
   lines of a day in the order of the file; the message names the date and both values of each line
   that does not follow); `balance of the newest line` (the balance in the head of the file).
 - `Referenz` is not part of the proposed transaction.
+
+`ING:Kontoauszug` reads the statement the bank sends per quarter for a savings account:
+
+- **What the document states**: the account by its number only (the IBAN is computed from the bank
+  code in the footer and the number), the date of the statement, its number, the old and the new
+  balance, and per booking the value date, the booking text, the counterparty, the purpose and the
+  amount. It states **no booking date** (`executedAt` is the value date) and **no period**.
+- **Snapshots**: the new balance at the date of the statement, and the old balance at the day
+  before the earliest value date of the statement, the last day on which none of its bookings
+  counts. That date is derived, not printed: if the statement before this one has a booking with a
+  value date on or after that day, the snapshot reconciliation reports a difference. A statement
+  without bookings proposes the new balance only.
+- **Checks**: `amounts in EUR` (the unit of both balances), `IBAN check digits`, `bookings up to the
+  statement date`, `opening balance + bookings = closing balance`, `closing balance of the table =
+  closing balance of the header`, `closing amount = closing bookings` (only if the statement has
+  the section about the closing of the account).
+- **Row keys**: `finKeyRows` over the same seven entries as `ING:Umsatzanzeige`, with the texts of
+  this document: an empty booking date, the purpose with its lines, `Euro` as currency. A booking
+  has the same key in every statement of this layout, but **not** the key it has in a CSV export:
+  the two sources write dates, amounts, texts and the booking text differently.
+- **Limits**: only a statement whose table fits on its first page is known; one that continues on
+  a further page does not fit (`Reason.EVALUATION_FAILED`, no `Neuer Saldo` below the table). A
+  negative amount is expected with a leading minus; a sign behind the amount is no number.
 
 ## What a script is
 
@@ -192,7 +216,7 @@ return nothing instead, for the optional parts of a layout.
 | `finRegion(page, left, top, right, bottom)` | Rectangular region; an edge not given is the page edge. |
 | `finColumn(region, left, right)` | The region narrowed to a column. |
 | `finText(region)` | Text of the region: runs of a line joined by a space, lines by a newline. |
-| `finTable(region, columns, key)` | The rows of a table printed in the region (without its header row). `columns` is a dictionary name → left edge, e.g. computed from the anchors of the header row; a column ends where the next one starts, and a run belongs to the column its center lies in. Each line is a row; with `key`, a row starts with each line that has a cell in that column and the lines below continue it. A row is a dictionary name → text (runs joined by a space, lines by a newline); an empty cell has no entry. |
+| `finTable(region, columns, key, separator)` | The rows of a table printed in the region (without its header row). `columns` is a dictionary name → left edge, e.g. computed from the anchors of the header row; a column ends where the next one starts, and a run belongs to the column its center lies in. Each line is a row; with `key`, a row starts with each line that has a cell in that column and the lines below continue it. A row is a dictionary name → text (runs joined by a space, lines by a newline); an empty cell has no entry. With `separator` (e.g. `"\t"`, a text no PDF contains), the runs of a line are joined by it instead of a space, so that parts printed as separate runs (a booking text and the counterparty behind it) can be told apart with `split`. |
 | `finCsv(doc, charset, separator, quote)` | Reads a text file of separated values in the charset the bank writes (`"ISO-8859-15"`, `"UTF-8"`, ...). Cells may be quoted (default `"`) and then contain the separator, line breaks and the doubled quote. The value for `finCsvFields` and `finCsvTable`. |
 | `finCsvLayout(doc, readings, layouts, quote)` | Reads a text file that is written in one of several ways and has one of several layouts. `readings` is a list of `{"charset", "separator"}`, tried in this order (a reading in whose charset the file is no text is skipped); `layouts` is a dictionary name → columns of the header row. The result is `{"csv", "layout", "charset", "separator"}` for the first reading in which a line has all columns of a layout: `csv` is the value for `finCsvFields` and `finCsvTable`, `layout` the name of the layout. Fails naming the layouts and the readings if there is none. |
 | `finCsvFields(csv, before)` | The key/value lines of the file as dictionary key → list of values: the first cell is the key, a line of one cell `key: value` is split at the colon. With `before` (column names of the table), only the lines before the header row of the table. |
@@ -209,6 +233,7 @@ return nothing instead, for the optional parts of a layout.
 | `finDate(text)` | First date `dd.MM.yyyy` in the text. |
 | `finFindDateTime(text)` | First date with the time of day following it; nothing if there is no time. |
 | `finDays(from, to)` | Number of days from one date to the other (negative if `to` is the earlier one), to check that a date lies in a period. |
+| `finAddDays(date, days)` | The date that number of days later (earlier with a negative number), e.g. the day before the first booking of a statement. |
 | `finIsinWkn(text)` | `ISIN (WKN)` or `ISIN <isin> / WKN <wkn>` → `{"isin", "wkn"}`. Checks the form only. |
 | `finIsinValid(text)` | Whether the text is an ISIN with a correct check digit; for a named check. |
 | `finIban(text)` | IBAN without the spaces of its printed groups. Checks the form only. |
