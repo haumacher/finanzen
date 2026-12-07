@@ -92,15 +92,13 @@ public class DocumentImporter {
 	 * The row key of a proposed transaction.
 	 *
 	 * <p>
-	 * Extension point: the result structure has no row key yet. As soon as
-	 * {@link ProposedTransaction} has the component <code>sourceLineHash</code> (the hash of a row of
-	 * an account statement), return <code>transaction.sourceLineHash()</code> here; the booking step
-	 * then stores it in <code>Transaction#sourceLineHash</code> and skips a row that is already
+	 * The hash of a row of an account statement, where the script sets one. The booking step stores
+	 * it in <code>Transaction#sourceLineHash</code> and skips a row that is already
 	 * booked on the same account, also from another document.
 	 * </p>
 	 */
 	private static String rowKey(ProposedTransaction transaction) {
-		return null;
+		return transaction.sourceLineHash();
 	}
 
 	/**
@@ -211,9 +209,8 @@ public class DocumentImporter {
 	 * Parses the content of a document with the script of the given document type.
 	 *
 	 * <p>
-	 * Extension point: the only call of the parse API. As soon as it has
-	 * <code>parse(documentType, content, fileName)</code> for documents that are no PDF (CSV), pass
-	 * <code>Fin.text(document, "fileName")</code> as third argument here.
+	 * The only call of the parse API. The file name decides, together with the content, whether the
+	 * script gets a PDF or a text document (CSV).
 	 * </p>
 	 *
 	 * <p>
@@ -226,7 +223,7 @@ public class DocumentImporter {
 	 */
 	private ParseResult callParser(String documentType, TLObject document, byte[] content)
 			throws DocumentParseException {
-		return _parser.parse(documentType, content);
+		return _parser.parse(documentType, content, Fin.text(document, "fileName"));
 	}
 
 	private ParseResult detect(TLObject document, byte[] content) throws ImportStop {
