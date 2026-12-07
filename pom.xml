@@ -54,49 +54,18 @@
 		-->
 
 		<!-- TopLogic -->
+		<!--
+			React UI: the views of tl-layout-view, entry point /view/. The starter also brings the
+			monitoring views (tl-monitoring-view) and the developer tools (tl-dev-tools).
+		-->
 		<dependency>
 			<groupId>com.top-logic</groupId>
-			<artifactId>tl-themes-core</artifactId>
+			<artifactId>tl-starter-react</artifactId>
+			<type>pom</type>
 		</dependency>
 		<dependency>
 			<groupId>com.top-logic</groupId>
-			<artifactId>tl-layout-scripting-template</artifactId>
-		</dependency>
-		<dependency>
-			<groupId>com.top-logic</groupId>
-			<artifactId>tl-layout-formeditor</artifactId>
-		</dependency>
-		<dependency>
-			<groupId>com.top-logic</groupId>
-			<artifactId>tl-layout-themeedit</artifactId>
-		</dependency>
-		<dependency>
-			<groupId>com.top-logic</groupId>
-			<artifactId>tl-graph-diagramjs-server</artifactId>
-		</dependency>
-		<dependency>
-			<groupId>com.top-logic</groupId>
-			<artifactId>tl-monitoring</artifactId>
-		</dependency>
-		<dependency>
-			<groupId>com.top-logic</groupId>
-			<artifactId>tl-doc</artifactId>
-		</dependency>
-		<dependency>
-			<groupId>com.top-logic</groupId>
-			<artifactId>tl-model-search</artifactId>
-		</dependency>
-		<dependency>
-			<groupId>com.top-logic</groupId>
-			<artifactId>tl-contact</artifactId>
-		</dependency>
-		<dependency>
-			<groupId>com.top-logic</groupId>
-			<artifactId>tl-graphic-blocks-server</artifactId>
-		</dependency>
-		<dependency>
-			<groupId>com.top-logic</groupId>
-			<artifactId>tl-chart-chartjs</artifactId>
+			<artifactId>tl-layout-react-chartjs</artifactId>
 		</dependency>
 		<!-- Allow to integrate REST services through OpenAPI interface definitions. -->
         <dependency>

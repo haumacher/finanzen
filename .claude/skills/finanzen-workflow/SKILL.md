@@ -242,9 +242,10 @@ context path is `/finanzen`; the login on a fresh database is `root` / `root1234
   issue, a TL ticket or a sub-agent brief that is sent anywhere else. Tests use artificial
   fixtures that reproduce the *layout* with invented values and say so in their name. A real
   document is analyzed in the scratchpad only.
-- **The UI technology is not decided for TopLogic 8.** The README names classic layouts
-  (`WEB-INF/layouts/finanzen/`, still empty); the engine now also has the view layer. Ask the
-  user before the first UI package, and record the answer in CLAUDE.md.
+- **The UI is React** (decided by the user on 2026-12-07): views of the engine's view layer under
+  `WEB-INF/views/`, starting from the shell overlay `app.view.xml`. No classic layouts; the
+  classic modules are not on the classpath. Read the `view-layer/...` developer articles
+  (`list_docs`, `read_doc`) before a UI package.
 - **Engine gaps are bookkept, never buried.** When the TopLogic engine cannot do something or has
   a proven defect: (1) search the TL Trac before filing (`search_tickets`, several queries, in
   English and German, without a status filter) and reference an existing ticket instead of filing

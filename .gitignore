@@ -15,3 +15,4 @@ fixtures/
 /.settings/com.gwtplugins.gwt.eclipse.core.prefs
 /**/*~
 /tmp.bak-*
+/.playwright-mcp/

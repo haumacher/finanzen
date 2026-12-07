@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8" ?>
+
+<!--
+	The application shell of tl-layout-view, extended by a same-path overlay naming the application in
+	the app bar and the header of the sidebar; the footer of the sidebar keeps the TopLogic credit.
+	The sidebar items leading to the pages of the application go into the application section of the
+	shell: <section id="application"> <nav-item id="..."> ... </nav-item> </section> among the items
+	of the sidebar.
+-->
+<view xmlns:config="http://www.top-logic.com/ns/config/6.0">
+	<sidebar config:ref="sidebar">
+		<header config:override="true">
+			<text>
+				<label>
+					<en>Finanzen</en>
+					<de>Finanzen</de>
+				</label>
+			</text>
+		</header>
+		<header-collapsed config:override="true">
+			<text>
+				<label>
+					<en>F</en>
+					<de>F</de>
+				</label>
+			</text>
+		</header-collapsed>
+	</sidebar>
+	<app-bar config:ref="app-bar">
+		<title>
+			<en>Finanzen</en>
+			<de>Finanzen</de>
+		</title>
+	</app-bar>
+</view>
