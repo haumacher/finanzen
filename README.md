@@ -116,7 +116,8 @@ Die Aufteilung:
   der Snapshot-Abgleich werden dort für jeden Parser geprüft; kein Skript kann
   sie überspringen.
 
-Skizze (Funktionsnamen noch nicht festgelegt):
+Skizze (die tatsächlichen Funktionen `fin*` und die Ergebnisstruktur beschreibt
+`WEB-INF/parsers/README.md`):
 
 ```
 doc -> {
@@ -282,12 +283,12 @@ Drei Designentscheidungen, die das Verhalten prägen:
 | Zugriffsrechte | Gruppe `user` (Rolle `SecurityStructure.user` am Security-Root) darf alle `finanzen`-Typen lesen/ändern/anlegen/löschen; Konfiguration in `conf/finanzen.conf.config.xml` |
 | Datenmodell | erste Iteration als `finanzen.model.xml` (Account-Hierarchie, Transaction+Posting, Snapshot) |
 | I18N | Labels und Tooltips für jeden Type/Attribut/Classifier in `messages_en` und `messages_de` |
-| Parser-Bausteine Java | `PageText`, `Region`, Anker-Suche, Region-Text-Rekonstruktion |
+| Parser-Bausteine Java | in der App (`haumacher.de.finanzen.parser`): `PageText`, `Region`, Regionen/Spalten, Feld-Extraktor, Wert-Parser; als TL-Script-Funktionen mit Präfix `fin` |
 | Parser ING-Wertpapierabrechnung (Java) | funktioniert für 2 Layout-Varianten (Kauf) |
 | Parser ING-Bestandsdetails (Python) | funktioniert für 1 Beispiel |
 | Plausibilitätsprüfung Parser | Basis-Checks in beiden Parsern |
 | Bilanz-Plausibilität / Snapshot-Abgleich | noch nicht angefangen |
-| Parser als TL-Script über Baustein-Funktionen | noch nicht angefangen |
+| Parser als TL-Script über Baustein-Funktionen | ING-Wertpapierabrechnung (Kauf) als Skript `WEB-INF/parsers/ING/Wertpapierabrechnung.tlscript`, beide Layout-Varianten; Ergebnisstruktur und Parse-API vorhanden; Buchungsschritt und Inbox offen (#4) |
 | Buchungs-Store + Aggregation | Datenmodell steht, Pipeline noch offen |
 | UI (React-Views) | Shell vorhanden, eigene Seiten noch nicht angefangen |
 
@@ -332,7 +333,8 @@ finanzen/
 - [ ] X-Anker-Bausteine: `Column.aroundAnchor(...)` für die drei Spalten
 - [ ] `FieldExtractor`-Baustein: Label-Value-Mapping als wiederverwendbarer Baustein
 - [ ] `Validator`-Baustein: Plausibilitätsausdruck als Daten (statt Code)
-- [ ] Bausteine als TL-Script-Funktionen; Parser als TL-Script-Ausdruck pro Dokumenttyp, generischer Buchungsschritt in Java
+- [x] Bausteine als TL-Script-Funktionen; Parser als TL-Script-Ausdruck pro Dokumenttyp (#3)
+- [ ] generischer Buchungsschritt in Java (#4)
 
 ### Phase 2 — Mehr Dokumenttypen
 - [ ] ING-Wertpapierabrechnung Verkauf (Steuer-Adjustments)
