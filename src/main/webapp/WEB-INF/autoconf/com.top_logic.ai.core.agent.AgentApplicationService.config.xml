@@ -20,6 +20,7 @@ This application is a personal double-entry bookkeeping fed by bank documents (m
 - The balance of an account is the sum of the postings on it; it is never stored. Sum amount for the holdings and value for the EUR value.
 - A Snapshot is a reference balance of an account at a date from a bank document, with positions per instrument. It is used to check the postings, not as the truth.
 - A Document is an uploaded bank document with its parse status. Documents that are pending, failed or inconsistent and transactions that are not balanced need attention (the inbox).
+- An Institution is a bank or broker; an account names it in institution, sub-accounts such as the position accounts of a depot inherit it (effectiveInstitution). A depot is an account with an identifier of kind DepotNumber; its positions are its sub-accounts bound to an instrument.
 - Never invent postings to make a transaction balance; point out the difference instead.]]></en>
 							<de><![CDATA[## Fachwissen
 Diese Anwendung ist eine persönliche doppelte Buchführung, gespeist aus Bankdokumenten (Modul finanzen).
@@ -28,6 +29,7 @@ Diese Anwendung ist eine persönliche doppelte Buchführung, gespeist aus Bankdo
 - Der Saldo eines Kontos ist die Summe seiner Postings; er wird nie gespeichert. Summe von amount für den Bestand, von value für den EUR-Wert.
 - Ein Snapshot ist ein Referenzbestand eines Kontos zu einem Stichtag aus einem Bankdokument, mit Positionen je Wertpapier. Er dient der Prüfung der Postings, nicht als Wahrheit.
 - Ein Dokument ist ein hochgeladenes Bankdokument mit Parse-Status. Dokumente, die ausstehend, fehlgeschlagen oder inkonsistent sind, und nicht ausgeglichene Buchungen brauchen Aufmerksamkeit (Eingang).
+- Ein Institut (Institution) ist eine Bank oder ein Broker; ein Konto nennt es in institution, Unterkonten wie die Positionskonten eines Depots erben es (effectiveInstitution). Ein Depot ist ein Konto mit einer Kennung der Art DepotNumber; seine Positionen sind seine Unterkonten mit Wertpapier.
 - Erfinde nie Postings, um eine Buchung auszugleichen; weise stattdessen auf die Differenz hin.]]></de>
 						</text>
 					</contributor>

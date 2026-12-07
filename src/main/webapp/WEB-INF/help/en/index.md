@@ -60,6 +60,10 @@ Things to watch:
 3. **Look at the result.** *Accounts* shows the account tree with the ledger and balance of each
    account, *Transactions* the journal, *Snapshots* the balances your bank stated.
 
+   *Depots* lists the securities of each depot: the number of shares and the value booked on each
+   position, and beside them what the latest statement of your bank says. The difference is 0 when
+   the books explain the statement. Opening a position leads to its ledger.
+
 ## When a document is not booked
 
 The reason is shown in the inbox and on the document.
@@ -86,6 +90,11 @@ Every account has a type: *Asset* (bank account, depot, a single security positi
 (loan, credit card), *Income*, *Expense* (categories such as fees or rent) and *Equity* (opening
 balances). A balance is never stored: it is the sum of the postings on the account. For a security
 position the amount counts shares and the value is in EUR.
+
+An account can name its **institution** (the bank or broker, kept under *Institutions*). The
+account tree and every list of accounts then show it together with the end of the IBAN or number,
+so that accounts with similar names can be told apart. The positions of a depot show the
+institution of their depot without an entry of their own.
 
 ## Asking Albert or an external agent
 

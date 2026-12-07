@@ -62,6 +62,10 @@ Worauf zu achten ist:
 3. **Ergebnis ansehen.** *Konten* zeigt den Kontenbaum mit Kontoblatt und Saldo je Konto,
    *Buchungen* das Journal, *Bestandsabgleich* die Bestände, die Ihre Bank genannt hat.
 
+   *Depots* listet die Wertpapiere je Depot: die Stückzahl und den Wert, die auf jeder Position
+   gebucht sind, und daneben, was der letzte Auszug Ihrer Bank nennt. Die Differenz ist 0, wenn die
+   Buchungen den Auszug erklären. Das Öffnen einer Position führt zu ihrem Kontoblatt.
+
 ## Wenn ein Dokument nicht gebucht wird
 
 Der Grund steht im Eingang und am Dokument.
@@ -89,6 +93,11 @@ Jedes Konto hat eine Art: *Vermögen* (Bankkonto, Depot, einzelne Wertpapierposi
 *Verbindlichkeit* (Kredit, Kreditkarte), *Einkommen*, *Aufwand* (Kategorien wie Gebühren oder Miete)
 und *Eigenkapital* (Anfangsbestände). Ein Saldo wird nie gespeichert: Er ist die Summe der Postings
 auf dem Konto. Bei einer Wertpapierposition zählt der Betrag die Stücke, der Wert ist in EUR.
+
+Ein Konto kann sein **Institut** nennen (die Bank oder den Broker, gepflegt unter *Institute*). Der
+Kontenbaum und jede Liste von Konten zeigen es dann zusammen mit dem Ende der IBAN oder Nummer, so
+dass sich Konten mit ähnlichen Namen unterscheiden lassen. Die Positionen eines Depots zeigen das
+Institut ihres Depots ohne eigenen Eintrag.
 
 ## Albert oder einen externen Agenten fragen
 

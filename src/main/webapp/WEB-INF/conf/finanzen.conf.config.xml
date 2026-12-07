@@ -53,6 +53,9 @@
 					<rule id="finanzen.SecRootForAccount" meta-element="finanzen:Account">
 						<singleton module="SecurityStructure"/>
 					</rule>
+					<rule id="finanzen.SecRootForInstitution" meta-element="finanzen:Institution">
+						<singleton module="SecurityStructure"/>
+					</rule>
 					<rule id="finanzen.SecRootForInstrument" meta-element="finanzen:Instrument">
 						<singleton module="SecurityStructure"/>
 					</rule>

@@ -82,16 +82,47 @@
 			<!-- Account / Depot / Category                           -->
 			<!-- ==================================================== -->
 
+			<!--
+				The label of an account names its institution and the end of its main identifier, so
+				that accounts of the same name can be told apart; the rules are those of
+				haumacher.de.finanzen.ledger.Accounts.
+			-->
 			<class name="Account">
 				<annotations>
 					<id-column value="name"/>
-					<main-properties properties="name,accountType,parent,instrument"/>
+					<main-properties properties="name,accountType,parent,institution,instrument"/>
+					<label>
+						<label-provider class="com.top_logic.model.search.providers.LabelProviderByExpression"
+							label="x -> finLedgerAccountLabel($x)"
+						/>
+					</label>
 				</annotations>
 				<attributes>
 					<property name="name" type="tl.core:String" mandatory="true"/>
 					<reference name="accountType" type="finanzen:AccountType" mandatory="true"/>
 					<reference name="parent" type="Account"/>
 					<reference name="instrument" type="Instrument"/>
+					<reference name="institution" type="Institution"/>
+					<!-- Computed: the institution of the account or of the nearest account above it. -->
+					<reference name="effectiveInstitution" type="Institution">
+						<annotations>
+							<storage-algorithm>
+								<query>
+									<expr><![CDATA[account -> finLedgerInstitution($account)]]></expr>
+								</query>
+							</storage-algorithm>
+						</annotations>
+					</reference>
+					<!-- Computed: an identifier valid today, IBAN before account number before depot number. -->
+					<property name="mainIdentifier" type="tl.core:String">
+						<annotations>
+							<storage-algorithm>
+								<query>
+									<expr><![CDATA[account -> finLedgerMainIdentifier($account)]]></expr>
+								</query>
+							</storage-algorithm>
+						</annotations>
+					</property>
 					<reference name="identifiers" type="AccountIdentifier"
 						composite="true" kind="forwards" multiple="true" ordered="true"/>
 					<reference name="holders" type="tl.accounts:Person"
@@ -111,6 +142,27 @@
 					<property name="value" type="tl.core:String" mandatory="true"/>
 					<property name="validFrom" type="tl.core:Date"/>
 					<property name="validUntil" type="tl.core:Date"/>
+				</attributes>
+			</class>
+
+			<!-- ==================================================== -->
+			<!-- Institution                                          -->
+			<!-- ==================================================== -->
+
+			<class name="Institution">
+				<annotations>
+					<id-column value="name"/>
+					<main-properties properties="name,bic,bankCode"/>
+				</annotations>
+				<attributes>
+					<property name="name" type="tl.core:String" mandatory="true"/>
+					<property name="bic" type="tl.core:String"/>
+					<property name="bankCode" type="tl.core:String"/>
+					<property name="notes" type="tl.core:String">
+						<annotations>
+							<multi-line/>
+						</annotations>
+					</property>
 				</attributes>
 			</class>
 
@@ -172,6 +224,11 @@
 			<class name="Transaction">
 				<annotations>
 					<main-properties properties="executedAt,description,kind,balanceStatus"/>
+					<label>
+						<label-provider class="com.top_logic.model.search.providers.LabelProviderByExpression"
+							label="x -> finLedgerTransactionLabel($x)"
+						/>
+					</label>
 					<lifecycle-handlers>
 						<handler class="haumacher.de.finanzen.ledger.BalanceStatusRule"/>
 					</lifecycle-handlers>
@@ -201,6 +258,11 @@
 			<class name="Posting">
 				<annotations>
 					<main-properties properties="account,amount,value,memo"/>
+					<label>
+						<label-provider class="com.top_logic.model.search.providers.LabelProviderByExpression"
+							label="x -> finLedgerPostingLabel($x)"
+						/>
+					</label>
 				</annotations>
 				<attributes>
 					<reference name="account" type="Account" mandatory="true"/>
@@ -223,6 +285,11 @@
 			<class name="Snapshot">
 				<annotations>
 					<main-properties properties="account,snapshotDate,totalValue"/>
+					<label>
+						<label-provider class="com.top_logic.model.search.providers.LabelProviderByExpression"
+							label="x -> finLedgerSnapshotLabel($x)"
+						/>
+					</label>
 				</annotations>
 				<attributes>
 					<reference name="account" type="Account" mandatory="true"/>

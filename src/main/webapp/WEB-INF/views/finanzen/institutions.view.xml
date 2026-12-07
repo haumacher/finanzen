@@ -1,0 +1,171 @@
+<?xml version="1.0" encoding="utf-8" ?>
+
+<!--
+	The institutions (banks, brokers) beside the selected institution and its accounts: the accounts
+	naming it themselves (Account.institution); their sub-accounts show it without an entry of their
+	own.
+-->
+<view>
+	<channels>
+		<channel name="selectedInstitution"
+			type="finanzen:Institution"
+		/>
+	</channels>
+	<adaptive-detail id="main"
+		selection="selectedInstitution"
+	>
+		<home-label>
+			<en>Institutions</en>
+			<de>Institute</de>
+		</home-label>
+		<selector
+			min-size="320"
+			size="50"
+		>
+			<panel id="list-panel">
+				<title>
+					<en>Institutions</en>
+					<de>Institute</de>
+				</title>
+				<commands>
+					<generic-command name="new-institution"
+						image="css:bi bi-plus-lg"
+						placement="TOOLBAR"
+					>
+						<label>
+							<en>New institution</en>
+							<de>Neues Institut</de>
+						</label>
+						<create-transient type="finanzen:Institution">
+							<with-result>
+								<open-dialog
+									bind-input-to="model"
+									dialog-view="finanzen/create-institution.view.xml"
+								>
+									<bind
+										channel="selection"
+										to="selectedInstitution"
+									/>
+								</open-dialog>
+							</with-result>
+						</create-transient>
+					</generic-command>
+					<generic-command name="delete-institution"
+						clique="more"
+						image="css:bi bi-trash"
+						inputs="selectedInstitution"
+						placement="TOOLBAR"
+					>
+						<label>
+							<en>Delete</en>
+							<de>Löschen</de>
+						</label>
+						<executability>
+							<disabled-if expr="if(!$selectedInstitution.referers(`finanzen:Account#institution`).isEmpty(), #('There are accounts at the institution.'@en, 'Es gibt Konten bei dem Institut.'@de), null)"/>
+						</executability>
+						<confirm expr="#('Delete institution {0}?'@en, 'Institut {0} löschen?'@de).fill($selectedInstitution.get(`finanzen:Institution#name`))"/>
+						<delete-object/>
+						<write-channel name="selectedInstitution"
+							clear="true"
+						/>
+					</generic-command>
+				</commands>
+				<table id="table"
+					observed-types="finanzen:Institution"
+					selection="selectedInstitution"
+					types="finanzen:Institution"
+				>
+					<columns>
+						<column
+							attribute="name"
+							sort="ASC"
+						/>
+						<column
+							attribute="bic"
+							hide-when-compact="true"
+						/>
+						<column
+							attribute="bankCode"
+							hide-when-compact="true"
+						/>
+					</columns>
+					<rows>all(`finanzen:Institution`)</rows>
+				</table>
+			</panel>
+		</selector>
+		<detail size="50">
+			<tab-bar id="detail-tabs"
+				active-tab="details"
+			>
+				<tabs>
+					<tab id="details"
+						route="none"
+					>
+						<label>
+							<en>Master data</en>
+							<de>Stammdaten</de>
+						</label>
+						<panel id="detail-panel">
+							<title>
+								<en>Institution</en>
+								<de>Institut</de>
+							</title>
+							<form id="form"
+								input="selectedInstitution"
+								with-inset="true"
+							>
+								<field attribute="name"/>
+								<field attribute="bic"/>
+								<field attribute="bankCode"/>
+								<field attribute="notes"/>
+							</form>
+						</panel>
+					</tab>
+					<tab id="accounts"
+						route="none"
+					>
+						<label>
+							<en>Accounts</en>
+							<de>Konten</de>
+						</label>
+						<panel id="accounts-panel">
+							<title>
+								<en>Accounts at the institution</en>
+								<de>Konten bei dem Institut</de>
+							</title>
+							<table id="accounts-table"
+								inputs="selectedInstitution"
+								observed-types="finanzen:Account"
+								types="finanzen:Account"
+							>
+								<columns>
+									<column
+										attribute="name"
+										sort="ASC"
+									/>
+									<column attribute="mainIdentifier"/>
+									<column
+										attribute="accountType"
+										hide-when-compact="true"
+									/>
+								</columns>
+								<rows>$selectedInstitution.referers(`finanzen:Account#institution`)</rows>
+								<on-activate class="com.top_logic.layout.view.command.GenericViewCommand"
+									image="css:bi bi-box-arrow-up-right"
+								>
+									<label>
+										<en>Show account</en>
+										<de>Konto anzeigen</de>
+									</label>
+									<show-view view="finanzen/accounts.view.xml">
+										<bind channel="selectedAccount"/>
+									</show-view>
+								</on-activate>
+							</table>
+						</panel>
+					</tab>
+				</tabs>
+			</tab-bar>
+		</detail>
+	</adaptive-detail>
+</view>

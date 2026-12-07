@@ -291,10 +291,17 @@ Definiert als TopLogic dynamisches Modell in
 Account                       hierarchisch (parent → Account)
   accountType  enum            Asset | Liability | Income | Expense | Equity
   instrument   Instrument?     gesetzt bei Wertpapier-Positions-Konten
+  institution  Institution?    Bank/Broker; Unterkonten zeigen das Institut des nächsten Kontos darüber
+  effectiveInstitution, mainIdentifier
+                               berechnet: geerbtes Institut; heute gültige Kennung (IBAN vor Konto-Nr.
+                               vor Depot-Nr., nie ein Kategorie-Schlüssel)
   identifiers  AccountIdentifier[] (AccountNumber | IBAN | DepotNumber | Category, mit Gültigkeitszeitraum;
                                Category = Schlüssel einer Kategorie der Parser-Skripte, z. B. "fee")
   holders      tl.accounts:Person[]
   openedAt, closedAt
+
+Institution                   Stammdatum der Konten (nicht Teil der Kontenhierarchie)
+  name, bic, bankCode, notes
 
 Instrument                    ISIN-keyed
   isin, wkn, name, kind (Stock | Fund | ETF | Bond | Certificate | Other)
@@ -335,6 +342,14 @@ Snapshot                      Stichtagsbestand zur Validierung
 SnapshotPosition
   instrument, quantity, price?, value?
 ```
+
+Anzeigenamen berechnet das Modell (`<label>`-Annotation, Regeln in
+`haumacher.de.finanzen.ledger.Accounts`): ein Konto heißt „Girokonto (ING, …1234)“ — Name, Institut
+und die letzten vier Zeichen der Hauptkennung, bei Unterkonten ohne eigene Kennung die des nächsten
+Kontos darüber —, eine Buchung „Datum Beschreibung“, ein Snapshot „Konto, Stichtag“, ein Posting
+„Konto: Betrag“. Bestand, Buchwert und Snapshot-Abgleich einer Depotposition werden zur Anzeige aus
+Postings und Snapshots berechnet (`haumacher.de.finanzen.ledger.Positions`, als TL-Script-Funktionen
+`finLedger…`) und nirgends gespeichert.
 
 Drei Designentscheidungen, die das Verhalten prägen:
 
@@ -396,8 +411,8 @@ Drei Designentscheidungen, die das Verhalten prägen:
 | Bilanz-Plausibilität / Snapshot-Abgleich | im Buchungsschritt: Σ `value` = 0 je vorgeschlagener Buchung, Abgleich von Depot-, Positions- und Kontosaldo-Snapshots gegen die Postings bis zum Stichtag; `balanceStatus` berechnet das Modell |
 | Parser als TL-Script über Baustein-Funktionen | ING-Wertpapierabrechnung (Kauf) als Skript `WEB-INF/parsers/ING/Wertpapierabrechnung.tlscript`, beide Layout-Varianten; Ergebnisstruktur und Parse-API vorhanden |
 | Import-Pipeline (#4) | Upload mit Inhalts-Hash und Duplikat-Schutz, Erkennung des Dokumenttyps, generischer Buchungsschritt (`haumacher.de.finanzen.importer`), Gründe im Eingang, erneuter Import; siehe „Import-Pipeline“ |
-| Buchungs-Store + Aggregation | Parser-Ergebnis → Buchungen/Snapshots steht; Aggregation (Salden als Modell-Attribut) offen |
-| UI (React-Views) | Eingang, Konten (Baum + Kontoblatt), Buchungen (mit Postings und Summe), Dokumente, Wertpapiere, Bestandsabgleich; mobil nutzbar (`adaptive-detail`). Upload und „Importieren / neu parsen“ auf der Dokumente-Seite; Snapshots entstehen nur aus Dokumenten (kein Anlegen von Hand) |
+| Buchungs-Store + Aggregation | Parser-Ergebnis → Buchungen/Snapshots steht; Bestand und Buchwert je Depotposition berechnet die Depots-Seite (`finLedger…`); Salden als Modell-Attribut und Summen übergeordneter Konten offen (#8) |
+| UI (React-Views) | Eingang, Konten (Baum mit Institut und Kennung + Kontoblatt), Depots (Positionen je Depot mit Stückzahl, Buchwert und Abgleich gegen den neuesten Snapshot), Buchungen (mit Postings und Summe), Dokumente, Wertpapiere, Institute, Bestandsabgleich; mobil nutzbar (`adaptive-detail`). Upload und „Importieren / neu parsen“ auf der Dokumente-Seite; Snapshots entstehen nur aus Dokumenten (kein Anlegen von Hand) |
 
 ### Repo-Struktur
 

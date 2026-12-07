@@ -36,7 +36,7 @@ public abstract class AbstractFinanzenTest extends BasicTestCase {
 	protected static final String DEPOT = "1234567890";
 
 	private static final String[] TYPES = { "Transaction", "Posting", "Snapshot", "SnapshotPosition", "Document", "Account", "AccountIdentifier",
-		"Instrument" };
+		"Instrument", "Institution" };
 
 	@Override
 	protected void tearDown() throws Exception {

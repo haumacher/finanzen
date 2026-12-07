@@ -5,7 +5,7 @@
 	the app bar and the header of the sidebar; the footer of the sidebar keeps the TopLogic credit.
 	The sidebar items leading to the pages of the application stand in the application section of the
 	shell, in the order of the work: the inbox the application opens with, the accounts, the
-	transactions, the documents, the instruments and the snapshots.
+	depots, the transactions, the documents, the instruments, the institutions and the snapshots.
 -->
 <view xmlns:config="http://www.top-logic.com/ns/config/6.0">
 	<sidebar config:ref="sidebar"
@@ -47,6 +47,15 @@
 						<de>Konten</de>
 					</label>
 				</nav-item>
+				<nav-item id="depots"
+					icon="css:bi bi-briefcase"
+				>
+					<view-ref view="finanzen/depots.view.xml"/>
+					<label>
+						<en>Depots</en>
+						<de>Depots</de>
+					</label>
+				</nav-item>
 				<nav-item id="transactions"
 					icon="css:bi bi-journal-text"
 				>
@@ -72,6 +81,15 @@
 					<label>
 						<en>Instruments</en>
 						<de>Wertpapiere</de>
+					</label>
+				</nav-item>
+				<nav-item id="institutions"
+					icon="css:bi bi-bank"
+				>
+					<view-ref view="finanzen/institutions.view.xml"/>
+					<label>
+						<en>Institutions</en>
+						<de>Institute</de>
 					</label>
 				</nav-item>
 				<nav-item id="snapshots"

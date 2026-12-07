@@ -3,7 +3,9 @@
 <!--
 	The chart of accounts: the hierarchy of the accounts (Account.parent) beside the selected account
 	with its master data and its ledger - the postings booked on it. The balance of the ledger is
-	computed here from the postings and stored nowhere.
+	computed here from the postings and stored nowhere. The tree names the institution of an account
+	(its own or the one of the nearest account above it) and its main identifier, both computed
+	attributes of the model.
 -->
 <view>
 	<channels>
@@ -120,7 +122,7 @@
 				<tree-table id="tree"
 					children="if($node.instanceOf(`finanzen:Account`), $node.referers(`finanzen:Account#parent`), all(`finanzen:Account`).filter(a -> $a.get(`finanzen:Account#parent`) == null)).sort(comparator(a -> $a.get(`finanzen:Account#name`)))"
 					initial-expansion-depth="2"
-					observed-types="finanzen:Account"
+					observed-types="finanzen:Account, finanzen:Institution"
 					parents="if($node.instanceOf(`finanzen:Account`), if($node.get(`finanzen:Account#parent`) == null, 'accounts', $node.get(`finanzen:Account#parent`)), null)"
 					root="'accounts'"
 					selection="selectedAccount"
@@ -128,7 +130,15 @@
 				>
 					<columns>
 						<column attribute="name"/>
-						<column attribute="accountType"/>
+						<column attribute="effectiveInstitution"/>
+						<column
+							attribute="mainIdentifier"
+							hide-when-compact="true"
+						/>
+						<column
+							attribute="accountType"
+							hide-when-compact="true"
+						/>
 						<column
 							attribute="instrument"
 							hide-when-compact="true"
@@ -242,6 +252,7 @@
 								<field attribute="name"/>
 								<field attribute="accountType"/>
 								<field attribute="parent"/>
+								<field attribute="institution"/>
 								<field attribute="instrument"/>
 								<field attribute="openedAt"/>
 								<field attribute="closedAt"/>

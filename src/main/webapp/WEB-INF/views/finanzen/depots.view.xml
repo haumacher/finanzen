@@ -1,0 +1,326 @@
+<?xml version="1.0" encoding="utf-8" ?>
+
+<!--
+	The depots (accounts carrying a depot number) beside the positions of the selected depot: its
+	sub-accounts bound to an instrument, with the quantity and the value booked on them and their
+	reference snapshot - the newest of the snapshots of the whole depot and of the position itself.
+	Everything is computed from the postings and the snapshots by the functions finLedger...
+	(haumacher.de.finanzen.ledger.LedgerFunctions, the rules at Positions); nothing is stored.
+	Quantities are shares with up to five decimals, values EUR with two.
+-->
+<view>
+	<channels>
+		<channel name="selectedDepot"
+			type="finanzen:Account"
+		/>
+		<channel name="selectedPosition"
+			type="finanzen:Account"
+		/>
+		<!-- Whether to list the positions holding no shares that the reference snapshot does not name. -->
+		<channel name="showAll"/>
+		<derived-channel name="bookedValue"
+			expr="if($selectedDepot == null, null, finLedgerDepotBookedValue($selectedDepot))"
+			inputs="selectedDepot"
+			observed-types="finanzen:Posting, finanzen:Transaction, finanzen:Account"
+		/>
+		<!-- The newest snapshot of the depot itself: the value of the whole depot at a day. -->
+		<derived-channel name="depotSnapshot"
+			expr="if($selectedDepot == null, null, finLedgerNewestSnapshot($selectedDepot))"
+			inputs="selectedDepot"
+			observed-types="finanzen:Snapshot"
+		/>
+		<derived-channel name="depotSnapshotValue"
+			expr="$depotSnapshot.get(`finanzen:Snapshot#totalValue`)"
+			inputs="depotSnapshot"
+			observed-types="finanzen:Snapshot"
+		/>
+		<derived-channel name="depotSnapshotDate"
+			expr="$depotSnapshot.get(`finanzen:Snapshot#snapshotDate`)"
+			inputs="depotSnapshot"
+			observed-types="finanzen:Snapshot"
+		/>
+	</channels>
+	<adaptive-detail id="main"
+		label="$entry.get(`finanzen:Account#name`)"
+		selection="selectedDepot"
+	>
+		<home-label>
+			<en>Depots</en>
+			<de>Depots</de>
+		</home-label>
+		<selector
+			min-size="320"
+			size="32"
+		>
+			<panel id="list-panel">
+				<title>
+					<en>Depots</en>
+					<de>Depots</de>
+				</title>
+				<table id="table"
+					activation-button="false"
+					observed-types="finanzen:Account, finanzen:Institution"
+					selection="selectedDepot"
+					types="finanzen:Account"
+				>
+					<columns>
+						<column
+							attribute="name"
+							sort="ASC"
+						/>
+						<column
+							attribute="effectiveInstitution"
+							width="110"
+						/>
+						<computed-column name="depotNumber"
+							hide-when-compact="true"
+							type="tl.core:String"
+						>
+							<label>
+								<en>Depot number</en>
+								<de>Depot-Nr.</de>
+							</label>
+							<value>finLedgerDepotNumber($row)</value>
+						</computed-column>
+						<computed-column name="positionCount"
+							type="tl.core:Integer"
+							width="90"
+						>
+							<label>
+								<en>Positions</en>
+								<de>Positionen</de>
+							</label>
+							<tooltip>#('The positions holding shares or named by their reference snapshot.'@en, 'Die Positionen mit Bestand oder mit einem Eintrag in ihrem Referenz-Snapshot.'@de)</tooltip>
+							<value>finLedgerPositions($row, false).size()</value>
+						</computed-column>
+					</columns>
+					<rows>finLedgerDepots()</rows>
+				</table>
+			</panel>
+		</selector>
+		<detail size="68">
+			<panel id="positions-panel">
+				<title>
+					<en>Positions</en>
+					<de>Positionen</de>
+				</title>
+				<commands>
+					<generic-command name="show-instrument"
+						image="css:bi bi-graph-up"
+						inputs="selectedPosition"
+						placement="TOOLBAR"
+					>
+						<label>
+							<en>Show instrument</en>
+							<de>Wertpapier anzeigen</de>
+						</label>
+						<executability>
+							<null-input-disabled/>
+						</executability>
+						<show-view view="finanzen/instruments.view.xml">
+							<bind
+								channel="selectedInstrument"
+								expr="$selectedPosition.get(`finanzen:Account#instrument`)"
+							/>
+						</show-view>
+					</generic-command>
+				</commands>
+				<fields
+					max-columns="3"
+					with-inset="true"
+				>
+					<value-input
+						readonly="true"
+						type="tl.core:Double"
+						value="bookedValue"
+					>
+						<label>
+							<en>Booked value (EUR)</en>
+							<de>Buchwert (EUR)</de>
+						</label>
+						<annotations>
+							<format>
+								<decimal pattern="#,##0.00"/>
+							</format>
+						</annotations>
+					</value-input>
+					<value-input
+						readonly="true"
+						type="tl.core:Double"
+						value="depotSnapshotValue"
+					>
+						<label>
+							<en>Snapshot value (EUR)</en>
+							<de>Wert laut Snapshot (EUR)</de>
+						</label>
+						<annotations>
+							<format>
+								<decimal pattern="#,##0.00"/>
+							</format>
+						</annotations>
+					</value-input>
+					<value-input
+						readonly="true"
+						type="tl.core:Date"
+						value="depotSnapshotDate"
+					>
+						<label>
+							<en>Snapshot date</en>
+							<de>Stichtag des Snapshots</de>
+						</label>
+					</value-input>
+					<value-input
+						type="tl.core:Boolean"
+						value="showAll"
+					>
+						<label>
+							<en>Also closed positions</en>
+							<de>Auch aufgelöste Positionen</de>
+						</label>
+					</value-input>
+				</fields>
+				<table id="positions-table"
+					inputs="selectedDepot, showAll"
+					observed-types="finanzen:Account, finanzen:Posting, finanzen:Transaction, finanzen:Snapshot, finanzen:SnapshotPosition, finanzen:Instrument"
+					selection="selectedPosition"
+					types="finanzen:Account"
+				>
+					<columns>
+						<column
+							attribute="instrument"
+							sort="ASC"
+						/>
+						<computed-column name="isin"
+							hide-when-compact="true"
+							type="tl.core:String"
+						>
+							<label>
+								<en>ISIN</en>
+								<de>ISIN</de>
+							</label>
+							<value>$row.get(`finanzen:Account#instrument`).get(`finanzen:Instrument#isin`)</value>
+						</computed-column>
+						<computed-column name="quantity"
+							type="tl.core:Double"
+							width="90"
+						>
+							<label>
+								<en>Quantity</en>
+								<de>Stück</de>
+							</label>
+							<tooltip>#('Sum of the amounts of all postings on the position.'@en, 'Summe der Beträge aller Postings auf der Position.'@de)</tooltip>
+							<value>finLedgerQuantity($row)</value>
+							<annotations>
+								<format>
+									<decimal pattern="#,##0.#####"/>
+								</format>
+							</annotations>
+						</computed-column>
+						<computed-column name="bookedValue"
+							hide-when-compact="true"
+							type="tl.core:Double"
+						>
+							<label>
+								<en>Booked value</en>
+								<de>Buchwert</de>
+							</label>
+							<tooltip>#('Sum of the values (EUR) of all postings on the position: what was paid and received for it, not a market value.'@en, 'Summe der Werte (EUR) aller Postings auf der Position: was dafür bezahlt und erlöst wurde, kein Kurswert.'@de)</tooltip>
+							<value>finLedgerBookedValue($row)</value>
+							<annotations>
+								<format>
+									<decimal pattern="#,##0.00"/>
+								</format>
+							</annotations>
+						</computed-column>
+						<computed-column name="snapshotDate"
+							hide-when-compact="true"
+							type="tl.core:Date"
+						>
+							<label>
+								<en>Snapshot date</en>
+								<de>Stichtag</de>
+							</label>
+							<tooltip>#('Day of the reference snapshot: the newest snapshot of the whole depot or of the position itself.'@en, 'Stichtag des Referenz-Snapshots: der neueste Snapshot des ganzen Depots oder der Position selbst.'@de)</tooltip>
+							<value>finLedgerReferenceSnapshot($row).get(`finanzen:Snapshot#snapshotDate`)</value>
+						</computed-column>
+						<computed-column name="snapshotQuantity"
+							hide-when-compact="true"
+							type="tl.core:Double"
+						>
+							<label>
+								<en>Snapshot quantity</en>
+								<de>Stück laut Snapshot</de>
+							</label>
+							<tooltip>#('Quantity the reference snapshot states; 0 if a snapshot of the whole depot does not list the instrument.'@en, 'Stückzahl laut Referenz-Snapshot; 0, wenn ein Snapshot des ganzen Depots das Wertpapier nicht aufführt.'@de)</tooltip>
+							<value>finLedgerSnapshotQuantity($row)</value>
+							<annotations>
+								<format>
+									<decimal pattern="#,##0.#####"/>
+								</format>
+							</annotations>
+						</computed-column>
+						<computed-column name="difference"
+							cell-role="if($value == null || $value == 0, null, 'warning')"
+							type="tl.core:Double"
+							width="90"
+						>
+							<label>
+								<en>Difference</en>
+								<de>Differenz</de>
+							</label>
+							<tooltip>#('Quantity booked up to and including the snapshot date minus the snapshot quantity; 0 means the books explain the snapshot.'@en, 'Bis einschließlich Stichtag gebuchte Stückzahl minus Stückzahl laut Snapshot; 0 heißt, die Buchungen erklären den Snapshot.'@de)</tooltip>
+							<value>finLedgerDifference($row)</value>
+							<annotations>
+								<format>
+									<decimal pattern="#,##0.#####"/>
+								</format>
+							</annotations>
+						</computed-column>
+						<computed-column name="snapshotPrice"
+							hide-when-compact="true"
+							type="tl.core:Double"
+						>
+							<label>
+								<en>Snapshot price</en>
+								<de>Kurs laut Snapshot</de>
+							</label>
+							<value>finLedgerSnapshotPrice($row)</value>
+							<annotations>
+								<format>
+									<decimal pattern="#,##0.00##"/>
+								</format>
+							</annotations>
+						</computed-column>
+						<computed-column name="snapshotValue"
+							hide-when-compact="true"
+							type="tl.core:Double"
+						>
+							<label>
+								<en>Snapshot value</en>
+								<de>Wert laut Snapshot</de>
+							</label>
+							<value>finLedgerSnapshotValue($row)</value>
+							<annotations>
+								<format>
+									<decimal pattern="#,##0.00"/>
+								</format>
+							</annotations>
+						</computed-column>
+					</columns>
+					<rows>if($selectedDepot == null, [], finLedgerPositions($selectedDepot, $showAll == true))</rows>
+					<on-activate class="com.top_logic.layout.view.command.GenericViewCommand"
+						image="css:bi bi-box-arrow-up-right"
+					>
+						<label>
+							<en>Show ledger of the position</en>
+							<de>Kontoblatt der Position anzeigen</de>
+						</label>
+						<show-view view="finanzen/accounts.view.xml">
+							<bind channel="selectedAccount"/>
+						</show-view>
+					</on-activate>
+				</table>
+			</panel>
+		</detail>
+	</adaptive-detail>
+</view>
