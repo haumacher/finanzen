@@ -75,6 +75,13 @@ Worauf zu achten ist:
    stammt - ist ebenfalls gespeichert: Blenden Sie diese Spalten über die Spaltenauswahl im
    Tabellenkopf ein.
 
+   Das Kontoblatt zeigt einen *Zeitraum*: zunächst die letzten 12 Monate (bei einem Konto ohne
+   Bewegung in dieser Zeit sein letztes Jahr mit Buchungen), wählbar sind jedes Jahr mit Buchungen
+   und *Alle*. Die erste Zeile ist der *Übertrag*, der Saldo aller Buchungen vor dem Zeitraum; die
+   Spalte *Saldo* nennt den Stand nach jeder Zeile, und der *Endsaldo des Zeitraums* ist der
+   Übertrag plus die Zeilen. Der Saldo des Kontos darüber ist immer die Summe aller Buchungen,
+   welcher Zeitraum auch gewählt ist.
+
    Eingang und Journal zeigen je Buchung das Konto, Auftraggeber/Empfänger und den Betrag: im
    Eingang den offenen Betrag (bei einer Auszugszeile ihr Betrag mit Vorzeichen), im Journal den
    *Umsatz* (wie viel die Buchung bewegt) und unter *Offen*, was noch nicht ausgeglichen ist.

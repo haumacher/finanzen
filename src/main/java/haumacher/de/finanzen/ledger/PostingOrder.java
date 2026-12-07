@@ -49,11 +49,55 @@ public final class PostingOrder {
 	}
 
 	/**
+	 * What decides the place of a posting in the order, read once: comparing two postings through
+	 * {@link #CHRONOLOGICAL} reads the dates, the sources and the documents of both again for every
+	 * comparison, which makes sorting a long ledger slow.
+	 *
+	 * @param posting
+	 *        The posting.
+	 * @param day
+	 *        {@link PostingOrder#day(TLObject)}.
+	 * @param uploadedAt
+	 *        {@link PostingOrder#uploadedAt(TLObject)}.
+	 * @param documentKey
+	 *        The content hash of the document the posting was booked from.
+	 * @param line
+	 *        The position of the line in that document.
+	 */
+	public record Key(TLObject posting, LocalDate day, Date uploadedAt, String documentKey, Integer line) {
+
+		/** The order of {@link PostingOrder#CHRONOLOGICAL} on keys. */
+		public static final Comparator<Key> ORDER = Comparator
+			.comparing(Key::day, Comparator.nullsLast(Comparator.naturalOrder()))
+			.thenComparing(Key::uploadedAt, Comparator.nullsLast(Comparator.naturalOrder()))
+			.thenComparing(Key::documentKey, Comparator.nullsLast(Comparator.naturalOrder()))
+			.thenComparing(Key::line, Comparator.nullsLast(Comparator.naturalOrder()));
+
+		/** Reads the key of a posting. */
+		public static Key of(TLObject posting) {
+			TLObject source = PostingSources.first(posting);
+			TLObject document = source == null ? null : (TLObject) source.tValueByName("document");
+			Number line = source == null ? null : (Number) source.tValueByName("line");
+			return new Key(posting, PostingOrder.day(posting),
+				document == null ? null : (Date) document.tValueByName("uploadedAt"),
+				document == null ? null : (String) document.tValueByName("contentHash"),
+				line == null ? null : Integer.valueOf(line.intValue()));
+		}
+	}
+
+	/**
 	 * The given postings in {@link #CHRONOLOGICAL} order; postings equal in it keep their order.
 	 */
 	public static List<TLObject> sorted(Collection<? extends TLObject> postings) {
-		List<TLObject> result = new ArrayList<>(postings);
-		result.sort(CHRONOLOGICAL);
+		List<Key> keys = new ArrayList<>(postings.size());
+		for (TLObject posting : postings) {
+			keys.add(Key.of(posting));
+		}
+		keys.sort(Key.ORDER);
+		List<TLObject> result = new ArrayList<>(keys.size());
+		for (Key key : keys) {
+			result.add(key.posting());
+		}
 		return result;
 	}
 

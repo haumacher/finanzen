@@ -17,6 +17,7 @@ import com.top_logic.model.TLObject;
 
 import haumacher.de.finanzen.importer.BookingTexts;
 import haumacher.de.finanzen.importer.Fin;
+import haumacher.de.finanzen.importer.RowKeyIndex;
 import haumacher.de.finanzen.ledger.BalanceStatusRule;
 import haumacher.de.finanzen.ledger.PostingSources;
 import haumacher.de.finanzen.ledger.Transactions;
@@ -96,9 +97,51 @@ public final class Suggestions {
 
 	private static long _sharedRevision = -1;
 
+	/**
+	 * The earlier lines of an account by direction and counterparty ({@link #key(int, String)}): a
+	 * proposal looks only at the cases of its counterparty, not at the whole history of the
+	 * account for every open line.
+	 */
+	private record History(Map<String, List<Case>> byParty) {
+
+		List<Case> cases(int sign, String party) {
+			return byParty.getOrDefault(key(sign, party), List.of());
+		}
+	}
+
+	private static String key(int sign, String party) {
+		return (sign > 0 ? "+" : "-") + party;
+	}
+
+	/** The conditions of a rule, read once. */
+	private record Rule(TLObject rule, TLObject source, String counterparty, String purpose, String bookingText,
+			String direction, Double amountFrom, Double amountTo) {
+
+		static Rule read(TLObject rule) {
+			TLClassifier direction = (TLClassifier) rule.tValueByName("direction");
+			return new Rule(rule, (TLObject) rule.tValueByName("sourceAccount"),
+				Fin.text(rule, "counterpartyContains"), Fin.text(rule, "purposeContains"),
+				Fin.text(rule, "bookingTextContains"), direction == null ? null : direction.getName(),
+				(Double) rule.tValueByName("amountFrom"), (Double) rule.tValueByName("amountTo"));
+		}
+
+		boolean matches(TLObject line, double amount) {
+			RuleMatching.Conditions conditions = new RuleMatching.Conditions(source != null,
+				source != null && source == line.tValueByName("account"), counterparty, purpose, bookingText,
+				direction, amountFrom, amountTo);
+			return RuleMatching.matches(conditions, new RuleMatching.Line(Fin.text(line, "counterparty"),
+				Fin.text(line, "purpose"), Fin.text(line, "bookingText"), amount));
+		}
+	}
+
 	private List<TLObject> _rules;
 
-	private final Map<TLObject, List<Case>> _history = new HashMap<>();
+	private List<Rule> _conditions;
+
+	private final Map<TLObject, History> _history = new HashMap<>();
+
+	/** Whether an account can be a counter account at all: valid and not bound to an instrument. */
+	private final Map<TLObject, Boolean> _usable = new HashMap<>();
 
 	/**
 	 * The instance for reading the committed books: kept until the next commit, so that the cells
@@ -122,11 +165,14 @@ public final class Suggestions {
 	}
 
 	/**
-	 * All open lines.
+	 * All open lines. Read from the transactions whose stored status is not balanced
+	 * ({@link Transactions#unbalanced()}), not from all transactions; within a transaction with
+	 * changes, where the stored status may be behind, from all of them.
 	 */
 	public static List<TLObject> openLines() {
 		List<TLObject> result = new ArrayList<>();
-		for (TLObject transaction : Fin.all("Transaction")) {
+		for (TLObject transaction : RowKeyIndex.hasUncommittedChanges() ? Fin.all("Transaction")
+			: Transactions.unbalanced()) {
 			if (open(transaction)) {
 				result.add(transaction);
 			}
@@ -210,10 +256,22 @@ public final class Suggestions {
 	 * @return The rule, <code>null</code> if no rule decides.
 	 */
 	public TLObject rule(TLObject transaction) {
-		for (TLObject rule : rules()) {
-			if (rule.tValid() && matches(rule, transaction)
-				&& usable((TLObject) rule.tValueByName("counterAccount"), transaction)) {
-				return rule;
+		TLObject line = line(transaction);
+		Double amount = Transactions.openAmount(transaction);
+		if (line == null || amount == null) {
+			return null;
+		}
+		if (_conditions == null) {
+			List<Rule> conditions = new ArrayList<>();
+			for (TLObject rule : rules()) {
+				conditions.add(Rule.read(rule));
+			}
+			_conditions = conditions;
+		}
+		for (Rule rule : _conditions) {
+			if (rule.rule().tValid() && rule.matches(line, amount.doubleValue())
+				&& usable((TLObject) rule.rule().tValueByName("counterAccount"), transaction)) {
+				return rule.rule();
 			}
 		}
 		return null;
@@ -272,34 +330,47 @@ public final class Suggestions {
 		String text = BookingTexts.normalize(Fin.text(line, "bookingText"));
 		int sign = amount.doubleValue() > 0 ? 1 : -1;
 
-		List<Case> cases = new ArrayList<>();
-		for (Case earlier : cases(account)) {
-			if (earlier.sign() == sign && usable(earlier.account(), transaction)) {
-				cases.add(earlier);
-			}
-		}
-
-		if (!party.isEmpty() || !purpose.isEmpty()) {
-			List<Case> exact =
-				cases.stream().filter(c -> c.party().equals(party) && c.purpose().equals(purpose)).toList();
+		// The cases of the direction of the line whose counter account can be used for it.
+		History history = earlier(account);
+		if (!party.isEmpty()) {
+			List<Case> sameParty = usable(history.cases(sign, party), account);
+			List<Case> exact = sameParty.stream().filter(c -> c.purpose().equals(purpose)).toList();
 			if (!exact.isEmpty()) {
 				return decide(exact, 1);
 			}
+			return decide(sameParty, MIN_CASES);
 		}
-		if (!party.isEmpty()) {
-			return decide(cases.stream().filter(c -> c.party().equals(party)).toList(), MIN_CASES);
-		}
+		List<Case> noParty = usable(history.cases(sign, ""), account);
 		if (!purpose.isEmpty()) {
-			return decide(cases.stream()
-				.filter(c -> c.party().isEmpty() && BookingTexts.agree(rawPurpose, c.rawPurpose())).toList(),
+			List<Case> exact = noParty.stream().filter(c -> c.purpose().equals(purpose)).toList();
+			if (!exact.isEmpty()) {
+				return decide(exact, 1);
+			}
+			return decide(noParty.stream().filter(c -> BookingTexts.agree(rawPurpose, c.rawPurpose())).toList(),
 				MIN_CASES);
 		}
 		if (!text.isEmpty()) {
-			return decide(cases.stream()
-				.filter(c -> c.party().isEmpty() && c.purpose().isEmpty() && c.text().equals(text)).toList(),
+			return decide(noParty.stream().filter(c -> c.purpose().isEmpty() && c.text().equals(text)).toList(),
 				MIN_CASES);
 		}
 		return null;
+	}
+
+	/**
+	 * Those of the cases whose counter account can balance a line on the given account, see
+	 * {@link #usable(TLObject, TLObject)}.
+	 */
+	private List<Case> usable(List<Case> cases, TLObject lineAccount) {
+		List<Case> result = new ArrayList<>();
+		for (Case earlier : cases) {
+			TLObject counter = earlier.account();
+			if (counter != lineAccount && _usable
+				.computeIfAbsent(counter, x -> Boolean.valueOf(x.tValid() && x.tValueByName("instrument") == null))
+				.booleanValue()) {
+				result.add(earlier);
+			}
+		}
+		return result;
 	}
 
 	/** The account most of the cases used, if it is the only such one and has enough cases. */
@@ -331,18 +402,19 @@ public final class Suggestions {
 	 * The earlier lines of an account: its postings stated by a document whose transaction is
 	 * balanced and has exactly one further posting, on another account.
 	 */
-	private List<Case> cases(TLObject account) {
-		List<Case> cases = _history.get(account);
-		if (cases == null) {
-			cases = new ArrayList<>();
+	private History earlier(TLObject account) {
+		History history = _history.get(account);
+		if (history == null) {
+			Map<String, List<Case>> cases = new HashMap<>();
 			for (TLObject posting : Fin.referers(account, "Posting", "account")) {
 				TLObject transaction = posting.tValid() ? posting.tContainer() : null;
-				if (transaction == null || PostingSources.first(posting) == null
-					|| !BalanceStatusRule.balanced(transaction)) {
+				if (transaction == null) {
 					continue;
 				}
+				// The cheapest condition first: most lines of a long history are looked at no further.
 				Collection<? extends TLObject> postings = Fin.list(transaction, "postings");
-				if (postings.size() != 2) {
+				if (postings.size() != 2 || PostingSources.first(posting) == null
+					|| !BalanceStatusRule.balanced(transaction)) {
 					continue;
 				}
 				TLObject counter = null;
@@ -358,13 +430,15 @@ public final class Suggestions {
 					continue;
 				}
 				String rawPurpose = Fin.text(posting, "purpose");
-				cases.add(new Case(BookingTexts.normalize(Fin.text(posting, "counterparty")),
+				Case earlier = new Case(BookingTexts.normalize(Fin.text(posting, "counterparty")),
 					BookingTexts.normalize(rawPurpose), rawPurpose,
 					BookingTexts.normalize(Fin.text(posting, "bookingText")), number.doubleValue() > 0 ? 1 : -1,
-					counterAccount));
+					counterAccount);
+				cases.computeIfAbsent(key(earlier.sign(), earlier.party()), x -> new ArrayList<>()).add(earlier);
 			}
-			_history.put(account, cases);
+			history = new History(cases);
+			_history.put(account, history);
 		}
-		return cases;
+		return history;
 	}
 }

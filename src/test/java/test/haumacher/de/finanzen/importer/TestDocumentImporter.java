@@ -63,12 +63,10 @@ public class TestDocumentImporter extends AbstractFinanzenTest {
 	private static final String BUY = "ING:Wertpapierabrechnung";
 
 	/** The rows of the transaction table of the inbox, see <code>views/finanzen/inbox.view.xml</code>. */
-	private static final String INBOX_TRANSACTIONS =
-		"all(`finanzen:Transaction`).filter(t -> $t.get(`finanzen:Transaction#balanceStatus`) != `finanzen:BalanceStatus#Balanced`)";
+	private static final String INBOX_TRANSACTIONS = "finLedgerUnbalanced()";
 
 	/** The rows of the document table of the inbox. */
-	private static final String INBOX_DOCUMENTS =
-		"all(`finanzen:Document`).filter(d -> [`finanzen:ParseStatus#Pending`, `finanzen:ParseStatus#Failed`, `finanzen:ParseStatus#Inconsistent`].containsElement($d.get(`finanzen:Document#parseStatus`)))";
+	private static final String INBOX_DOCUMENTS = "finLedgerDocumentsToCheck()";
 
 	/**
 	 * The rows of the transaction table of a document, see

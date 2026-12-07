@@ -73,6 +73,13 @@ Things to watch:
    value date, booking text, reference, the balance after the line, the documents it came from - is
    kept as well: add these columns with the column selection in the header of the table.
 
+   The ledger shows a *period*: at first the last 12 months (for an account without movement in
+   that time its last year with postings); every year with postings and *All* can be chosen. The
+   first line is the balance *carried forward*, the sum of all postings before the period; the
+   column *Balance* states the balance after each line, and the *closing balance of the period* is
+   the carry-forward plus the lines. The balance of the account above it is always the sum of all
+   postings, whichever period is chosen.
+
    Inbox and journal show the account, the counterparty and the amount of each transaction: the
    inbox the open amount (for a statement line its amount with its sign), the journal the
    *Turnover* (how much the transaction moves) and under *Open* what is not balanced yet.

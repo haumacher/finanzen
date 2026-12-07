@@ -266,16 +266,26 @@ public final class Assignments {
 		if (open == null) {
 			return null;
 		}
-		Set<LocalDate> days = days(transaction);
-		TLObject best = null;
-		long bestDistance = Long.MAX_VALUE;
-		for (TLObject posting : PostingOrder.sorted(Fin.referers(account, "Posting", "account"))) {
-			TLObject other = posting.tValid() ? posting.tContainer() : null;
-			if (other == null || other == transaction || excluded.contains(other)
-				|| Fin.list(other, "postings").size() != 1 || !(posting.tValueByName("value") instanceof Number value)
+		// The postings that can be the other half first: only those few are put into the order of
+		// the ledger, not all postings of the account for every line.
+		List<TLObject> halves = new ArrayList<>();
+		for (TLObject posting : Fin.referers(account, "Posting", "account")) {
+			if (!posting.tValid() || !(posting.tValueByName("value") instanceof Number value)
 				|| Math.abs(value.doubleValue() + open.doubleValue()) >= BalanceStatusRule.TOLERANCE) {
 				continue;
 			}
+			TLObject other = posting.tContainer();
+			if (other == null || other == transaction || excluded.contains(other)
+				|| Fin.list(other, "postings").size() != 1) {
+				continue;
+			}
+			halves.add(posting);
+		}
+		Set<LocalDate> days = days(transaction);
+		TLObject best = null;
+		long bestDistance = Long.MAX_VALUE;
+		for (TLObject posting : PostingOrder.sorted(halves)) {
+			TLObject other = posting.tContainer();
 			long distance = distance(days, days(other));
 			if (distance <= TRANSFER_WINDOW_DAYS && distance < bestDistance) {
 				best = other;
