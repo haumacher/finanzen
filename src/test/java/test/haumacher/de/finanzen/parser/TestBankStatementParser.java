@@ -78,14 +78,12 @@ public class TestBankStatementParser extends BasicTestCase {
 	}
 
 	private static List<String> keys(ParseResult result) {
-		return result.transactions().stream().map(ProposedTransaction::sourceLineHash).toList();
+		return result.transactions().stream().map(tx -> tx.postings().get(0).sourceLineHash()).toList();
 	}
 
 	private static void assertTransaction(ProposedTransaction transaction, LocalDate date, String kind,
-			String description, String amount, String memo) {
-		// The statement prints the value date only.
+			String description, String amount, String bookingText) {
 		assertEquals(date, transaction.executedAt());
-		assertEquals(date, transaction.valueDate());
 		assertEquals(kind, transaction.kind());
 		assertEquals(description, transaction.description());
 		assertEquals(1, transaction.postings().size());
@@ -93,9 +91,18 @@ public class TestBankStatementParser extends BasicTestCase {
 		assertEquals(ACCOUNT, posting.account());
 		assertNumber(amount, posting.amount());
 		assertNumber(amount, posting.value());
-		assertEquals(memo, posting.memo());
-		assertNotNull(transaction.sourceLineHash());
-		assertEquals(64, transaction.sourceLineHash().length());
+		// The statement prints the value date only; the booking text is an entry of its own, no memo.
+		assertEquals(date, posting.valueDate());
+		assertNull(posting.bookingDate());
+		assertNull(posting.memo());
+		assertEquals(bookingText, posting.bookingText());
+		// The title is counterparty and purpose; both are entries of the posting, the purpose verbatim.
+		String counterparty = posting.counterparty() == null ? "" : posting.counterparty();
+		String purpose = posting.purpose() == null ? "" : posting.purpose().replaceAll("\\s+", " ");
+		assertEquals(description, counterparty + (counterparty.isEmpty() || purpose.isEmpty() ? "" : ": ") + purpose);
+		assertNotNull(posting.sourceLineHash());
+		assertEquals(64, posting.sourceLineHash().length());
+		assertNotNull(posting.sourceLine());
 	}
 
 	private static void assertSnapshot(ProposedSnapshot snapshot, LocalDate date, String balance) {
@@ -134,7 +141,7 @@ public class TestBankStatementParser extends BasicTestCase {
 		assertEquals("Erika Mustermann", saving.get("counterparty"));
 		assertEquals("Sparrate Februar aus dem Haushaltskonto\nzweite Zeile des Verwendungszwecks", saving.get("purpose"));
 		assertEquals(LocalDate.of(2031, 2, 3), saving.get("valueDate"));
-		assertEquals(LocalDate.of(2031, 2, 3), saving.get("bookingDate"));
+		assertNull(saving.get("bookingDate"));
 		assertNull(saving.get("reference"));
 		assertEquals("Quartals-Kontoauszug 2031", fields.get("title"));
 		assertEquals("Extra-Konto", fields.get("accountType"));
@@ -691,10 +698,13 @@ public class TestBankStatementParser extends BasicTestCase {
 			assertEquals(LocalDate.of(2031, 4, 2), result.fields().get("statementDate"));
 			ProposedTransaction first = result.transactions().get(0);
 			assertEquals(LocalDate.of(2031, 1, 15), first.executedAt());
-			assertEquals(LocalDate.of(2031, 1, 14), first.valueDate());
+			assertEquals(LocalDate.of(2031, 1, 14), first.postings().get(0).valueDate());
+			assertEquals(LocalDate.of(2031, 1, 15), first.postings().get(0).bookingDate());
+			assertEquals(Integer.valueOf(1), first.postings().get(0).sourceLine());
+			assertEquals(Integer.valueOf(2), result.transactions().get(1).postings().get(0).sourceLine());
 			assertEquals("Erika Mustermann: Sparrate", first.description());
 			assertEquals(LocalDate.of(2031, 2, 17), result.transactions().get(1).executedAt());
-			assertEquals(LocalDate.of(2031, 2, 18), result.transactions().get(1).valueDate());
+			assertEquals(LocalDate.of(2031, 2, 18), result.transactions().get(1).postings().get(0).valueDate());
 			assertEquals("0 of 2 booking(s) outside the printed period", result.check(PERIOD_CHECK).message());
 			assertSnapshot(result.snapshots().get(0), LocalDate.of(2030, 12, 31), "1000");
 			assertSnapshot(result.snapshots().get(1), LocalDate.of(2031, 3, 31), "1150");

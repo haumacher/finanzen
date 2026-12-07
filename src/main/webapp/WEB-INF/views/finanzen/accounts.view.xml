@@ -3,7 +3,10 @@
 <!--
 	The chart of accounts: the hierarchy of the accounts (Account.parent) beside the selected account
 	with its master data and its ledger - the postings booked on it. The balance of the ledger is
-	computed here from the postings and stored nowhere. The tree names the institution of an account
+	computed here from the postings and stored nowhere. The ledger declares every attribute of a
+	posting as a column and displays a selection (date, booking date, counterparty, purpose, amount,
+	value; on a phone date, counterparty, amount); the column selection of the table offers the rest,
+	among them the balance the bank states after a line. The tree names the institution of an account
 	(its own or the one of the nearest account above it) and its main identifier, both computed
 	attributes of the model.
 -->
@@ -12,9 +15,13 @@
 		<channel name="selectedAccount"
 			type="finanzen:Account"
 		/>
-		<!-- The postings booked on the selected account, ordered by the date of their transaction. -->
+		<!--
+			The postings booked on the selected account in the order of the ledger: by booking day (or
+			else the day of the transaction), within a day by source document and line in it
+			(haumacher.de.finanzen.ledger.PostingOrder).
+		-->
 		<derived-channel name="ledger"
-			expr="$selectedAccount.referers(`finanzen:Posting#account`).sort(comparator(p -> $p.container().get(`finanzen:Transaction#executedAt`)))"
+			expr="finLedgerSorted($selectedAccount.referers(`finanzen:Posting#account`))"
 			inputs="selectedAccount"
 			observed-types="finanzen:Posting, finanzen:Transaction"
 		/>
@@ -204,15 +211,119 @@
 											<column attribute="executedAt"/>
 											<column
 												attribute="description"
-												hide-when-compact="true"
+												visible="false"
+											/>
+											<column
+												attribute="kind"
+												visible="false"
+											/>
+											<column
+												attribute="balanceStatus"
+												visible="false"
 											/>
 										</columns>
 									</embedded-columns>
+									<column
+										attribute="bookingDate"
+										hide-when-compact="true"
+									/>
+									<column attribute="counterparty"/>
+									<column
+										attribute="purpose"
+										hide-when-compact="true"
+									/>
 									<column attribute="amount"/>
-									<column attribute="value"/>
+									<column
+										attribute="value"
+										hide-when-compact="true"
+									/>
 									<column
 										attribute="memo"
-										hide-when-compact="true"
+										visible="false"
+									/>
+									<column
+										attribute="valueDate"
+										visible="false"
+									/>
+									<column
+										attribute="bookingText"
+										visible="false"
+									/>
+									<column
+										attribute="reference"
+										visible="false"
+									/>
+									<column
+										attribute="statedBalance"
+										visible="false"
+									/>
+									<column
+										attribute="counterpartyAccount"
+										visible="false"
+									/>
+									<column
+										attribute="counterpartyBic"
+										visible="false"
+									/>
+									<column
+										attribute="counterpartyEmail"
+										visible="false"
+									/>
+									<column
+										attribute="relatedReference"
+										visible="false"
+									/>
+									<column
+										attribute="invoiceNumber"
+										visible="false"
+									/>
+									<column
+										attribute="endToEndReference"
+										visible="false"
+									/>
+									<column
+										attribute="mandateReference"
+										visible="false"
+									/>
+									<column
+										attribute="creditorId"
+										visible="false"
+									/>
+									<column
+										attribute="originalAmount"
+										visible="false"
+									/>
+									<column
+										attribute="originalCurrency"
+										visible="false"
+									/>
+									<column
+										attribute="exchangeRate"
+										visible="false"
+									/>
+									<column
+										attribute="price"
+										visible="false"
+									/>
+									<column
+										attribute="tradingVenue"
+										visible="false"
+									/>
+									<column
+										attribute="executionTime"
+										visible="false"
+									/>
+									<column
+										attribute="sourceDocument"
+										visible="false"
+									/>
+									<column
+										attribute="sourceLine"
+										visible="false"
+									/>
+									<column
+										attribute="sourceLineHash"
+										visible="false"
 									/>
 								</columns>
 								<rows>$ledger</rows>

@@ -4,16 +4,20 @@
 package haumacher.de.finanzen.importer;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.function.Function;
 
 import com.top_logic.basic.util.ResKey;
 import com.top_logic.model.TLClassifier;
@@ -21,6 +25,7 @@ import com.top_logic.model.TLObject;
 import com.top_logic.util.Resources;
 
 import haumacher.de.finanzen.ledger.BalanceStatusRule;
+import haumacher.de.finanzen.ledger.PostingOrder;
 import haumacher.de.finanzen.parser.result.AccountRef;
 import haumacher.de.finanzen.parser.result.CheckResult;
 import haumacher.de.finanzen.parser.result.ParseResult;
@@ -48,10 +53,27 @@ import haumacher.de.finanzen.parser.result.ProposedTransaction;
  * <code>Failed</code> and the reason names the identifier to create.</li>
  * <li><b>Booking</b>: the previous result of the document is removed, instruments, depot position
  * accounts and category accounts that do not exist yet are created, the transactions with their
- * postings and the snapshots with their positions are created, and the snapshots are reconciled
- * with the books. A difference keeps the bookings and the snapshot, but makes the document
- * <code>Inconsistent</code>.</li>
+ * postings and the snapshots with their positions are created, and the result is reconciled with the
+ * books: the snapshots, and the balance a statement states per line. A difference keeps the
+ * bookings and the snapshot, but makes the document <code>Inconsistent</code>.</li>
  * </ol>
+ *
+ * <p>
+ * <b>What a document says about a movement belongs to its posting</b>: the bank attributes
+ * ({@link ProposedPosting#BANK_ATTRIBUTES}), the document itself (<code>sourceDocument</code>) and
+ * the row key (<code>sourceLineHash</code>). The transactions of a document are those with a posting
+ * naming it.
+ * </p>
+ *
+ * <p>
+ * <b>Idempotence per posting</b>: a proposed posting whose row key exists on a posting of the same
+ * account, whichever document that came from, is the same line of the bank. It is not booked again;
+ * the bank attributes of the existing posting are refreshed with the values this document states (a
+ * value is never replaced by none, so a layout that states less loses nothing). Nothing else is
+ * touched: the posting keeps the document it came from first and its position in that document
+ * (<code>sourceDocument</code> and <code>sourceLine</code> belong together), its amount, value and memo, and its
+ * transaction keeps description, kind, date and the postings a user added.
+ * </p>
  *
  * <p>
  * The reasons stored in <code>Document#parseError</code> are technical English texts, one reason per
@@ -85,8 +107,6 @@ public class BookingStep {
 
 	private final ParseResult _result;
 
-	private final Function<ProposedTransaction, String> _rowKey;
-
 	/** The accounts by kind of identifier and normalized value. */
 	private final Map<String, List<TLObject>> _accountsByIdentifier = new HashMap<>();
 
@@ -95,8 +115,14 @@ public class BookingStep {
 
 	private final Map<String, TLObject> _instrumentsByIsin = new HashMap<>();
 
-	/** The transactions that have a row key, by that key; filled when first needed. */
-	private Map<String, List<TLObject>> _transactionsByRowKey;
+	/** The postings that have a row key, by that key; filled when first needed. */
+	private Map<String, List<TLObject>> _postingsByRowKey;
+
+	/** The postings this run created or recognized by their row key. */
+	private final Set<TLObject> _own = Collections.newSetFromMap(new IdentityHashMap<>());
+
+	/** The lines of this result that state the balance of their account, in the order of the result. */
+	private final List<Line> _lines = new ArrayList<>();
 
 	private final Set<String> _stops = new LinkedHashSet<>();
 
@@ -107,14 +133,10 @@ public class BookingStep {
 	 *        The <code>finanzen:Document</code> the result was parsed from.
 	 * @param result
 	 *        What the parser script extracted.
-	 * @param rowKey
-	 *        The row key of a proposed transaction (the hash of a row of an account statement),
-	 *        <code>null</code> for a transaction without one.
 	 */
-	public BookingStep(TLObject document, ParseResult result, Function<ProposedTransaction, String> rowKey) {
+	public BookingStep(TLObject document, ParseResult result) {
 		_document = document;
 		_result = result;
-		_rowKey = rowKey;
 	}
 
 	/**
@@ -146,6 +168,7 @@ public class BookingStep {
 		for (ProposedSnapshot snapshot : _result.snapshots()) {
 			differences.addAll(book(snapshot));
 		}
+		differences.addAll(reconcileStatedBalances());
 
 		if (differences.isEmpty()) {
 			status("Parsed", null);
@@ -329,8 +352,16 @@ public class BookingStep {
 
 	// Phase 3: booking.
 
+	/** The transactions with a posting that names the document. */
 	private List<TLObject> previousTransactions() {
-		return new ArrayList<>(Fin.referers(_document, "Transaction", "sourceDocument"));
+		Set<TLObject> transactions = new LinkedHashSet<>();
+		for (TLObject posting : Fin.referers(_document, "Posting", "sourceDocument")) {
+			TLObject transaction = posting.tValid() ? posting.tContainer() : null;
+			if (transaction != null) {
+				transactions.add(transaction);
+			}
+		}
+		return new ArrayList<>(transactions);
 	}
 
 	private List<TLObject> previousSnapshots() {
@@ -339,12 +370,17 @@ public class BookingStep {
 
 	/**
 	 * Removes what an earlier import of the document booked: its snapshots and its transactions
-	 * without row key. A transaction with a row key stays, it is found again by its key, so that the
-	 * counter posting a user added to it survives.
+	 * none of whose postings has a row key (a document imported as a whole). A posting with a row
+	 * key stays, it is found again by its key, so that its transaction survives with what a user
+	 * did with it.
 	 */
 	private void removePreviousResult() {
 		for (TLObject transaction : previousTransactions()) {
-			if (Fin.text(transaction, "sourceLineHash") == null) {
+			boolean keyed = false;
+			for (TLObject posting : Fin.list(transaction, "postings")) {
+				keyed |= Fin.text(posting, "sourceLineHash") != null;
+			}
+			if (!keyed) {
 				transaction.tDelete();
 			}
 		}
@@ -359,41 +395,56 @@ public class BookingStep {
 			accounts.add(account(posting.account()));
 		}
 
-		String rowKey = _rowKey.apply(proposal);
-		if (rowKey != null && rowKey.isBlank()) {
-			rowKey = null;
+		// The lines of the proposal that are booked already.
+		boolean known = false;
+		for (int n = 0; n < accounts.size(); n++) {
+			ProposedPosting proposed = proposal.postings().get(n);
+			TLObject existing = booked(rowKey(proposed), accounts.get(n));
+			if (existing != null) {
+				known = true;
+				refresh(existing, proposed);
+				seen(existing, proposed, proposal);
+			}
 		}
-		if (rowKey != null && isBooked(rowKey, accounts.get(0))) {
+		if (known) {
 			return;
 		}
 
 		TLObject transaction = Fin.create("Transaction");
 		transaction.tUpdateByName("executedAt", Fin.date(proposal.executedAt()));
-		transaction.tUpdateByName("valueDate", Fin.date(proposal.valueDate()));
 		transaction.tUpdateByName("description", proposal.description());
 		transaction.tUpdateByName("kind",
 			proposal.kind() == null ? null : Fin.classifier("TransactionKind", proposal.kind()));
-		transaction.tUpdateByName("sourceDocument", _document);
-		transaction.tUpdateByName("sourceLineHash", rowKey);
 
 		List<TLObject> postings = new ArrayList<>();
 		for (int n = 0; n < accounts.size(); n++) {
 			ProposedPosting proposed = proposal.postings().get(n);
+			String rowKey = rowKey(proposed);
 			TLObject posting = Fin.create("Posting");
 			posting.tUpdateByName("account", accounts.get(n));
 			posting.tUpdateByName("amount", Double.valueOf(proposed.amount().doubleValue()));
 			posting.tUpdateByName("value", Double.valueOf(proposed.value().doubleValue()));
 			posting.tUpdateByName("memo", memo(proposed));
+			posting.tUpdateByName("sourceDocument", _document);
+			// The position in this document; it stays with the document the posting names.
+			posting.tUpdateByName("sourceLine", proposed.sourceLine());
+			posting.tUpdateByName("sourceLineHash", rowKey);
+			refresh(posting, proposed);
 			postings.add(posting);
+			if (rowKey != null) {
+				_postingsByRowKey.computeIfAbsent(rowKey, x -> new ArrayList<>()).add(posting);
+			}
+			seen(posting, proposed, proposal);
 		}
 		transaction.tUpdateByName("postings", postings);
 		// The same rule the model applies in the commit; set here so that the status is right
 		// for whoever reads the transaction before the commit.
 		BalanceStatusRule.update(transaction);
+	}
 
-		if (rowKey != null) {
-			_transactionsByRowKey.computeIfAbsent(rowKey, x -> new ArrayList<>()).add(transaction);
-		}
+	private static String rowKey(ProposedPosting posting) {
+		String rowKey = posting.sourceLineHash();
+		return rowKey == null || rowKey.isBlank() ? null : rowKey;
 	}
 
 	/** The memo of the proposal, or else the label a category amount has in the document. */
@@ -405,27 +456,64 @@ public class BookingStep {
 	}
 
 	/**
-	 * Whether a transaction with the given row key has a posting on the given account, whichever
-	 * document it was imported from.
+	 * Writes the bank attributes the proposal states to the posting. An attribute the proposal does
+	 * not state keeps its value.
 	 */
-	private boolean isBooked(String rowKey, TLObject account) {
-		if (_transactionsByRowKey == null) {
-			_transactionsByRowKey = new HashMap<>();
-			for (TLObject transaction : Fin.all("Transaction")) {
-				String key = Fin.text(transaction, "sourceLineHash");
+	private static void refresh(TLObject posting, ProposedPosting proposed) {
+		for (Map.Entry<String, Object> attribute : proposed.bankAttributes().entrySet()) {
+			Object value = attribute.getValue();
+			Object stored;
+			if (value instanceof LocalDate day) {
+				stored = Fin.date(day);
+			} else if (value instanceof LocalDateTime time) {
+				stored = Fin.dateTime(time);
+			} else if (value instanceof BigDecimal number) {
+				stored = number(number);
+			} else {
+				stored = value;
+			}
+			posting.tUpdateByName(attribute.getKey(), stored);
+		}
+	}
+
+	/** Records a posting of this run, for the reconciliation. */
+	private void seen(TLObject posting, ProposedPosting proposed, ProposedTransaction proposal) {
+		_own.add(posting);
+		if (proposed.statedBalance() != null) {
+			LocalDate day = proposed.bookingDate() != null ? proposed.bookingDate() : proposal.executedAt();
+			_lines.add(new Line(posting, day, proposed.statedBalance().doubleValue(), proposed.sourceLine()));
+		}
+	}
+
+	/**
+	 * The posting with the given row key on the given account, whichever document it was imported
+	 * from.
+	 *
+	 * @return The posting, <code>null</code> if the line is not booked (or has no row key).
+	 */
+	private TLObject booked(String rowKey, TLObject account) {
+		if (_postingsByRowKey == null) {
+			_postingsByRowKey = new HashMap<>();
+			for (TLObject posting : Fin.all("Posting")) {
+				if (!posting.tValid()) {
+					// Deleted with the previous result of the document.
+					continue;
+				}
+				String key = Fin.text(posting, "sourceLineHash");
 				if (key != null) {
-					_transactionsByRowKey.computeIfAbsent(key, x -> new ArrayList<>()).add(transaction);
+					_postingsByRowKey.computeIfAbsent(key, x -> new ArrayList<>()).add(posting);
 				}
 			}
 		}
-		for (TLObject transaction : _transactionsByRowKey.getOrDefault(rowKey, List.of())) {
-			for (TLObject posting : Fin.list(transaction, "postings")) {
-				if (posting.tValueByName("account") == account) {
-					return true;
-				}
+		if (rowKey == null) {
+			return null;
+		}
+		for (TLObject posting : _postingsByRowKey.getOrDefault(rowKey, List.of())) {
+			if (posting.tValid() && posting.tValueByName("account") == account) {
+				return posting;
 			}
 		}
-		return false;
+		return null;
 	}
 
 	/** The account for the given reference, created if it is one the import creates. */
@@ -599,19 +687,189 @@ public class BookingStep {
 	 * Compares the balance a snapshot states for a bank account with the sum of the values of the
 	 * postings on the account up to and including the day of the snapshot. They must be equal up to
 	 * {@link BalanceStatusRule#TOLERANCE}. A snapshot without balance is stored without comparison.
+	 *
+	 * <p>
+	 * The reason names what is compared: the sum of the postings, how much of it comes from the
+	 * lines of this document (booked now or recognized by their row key), the balance of the bank
+	 * and the difference (bank minus postings: a positive difference is missing in the books).
+	 * </p>
 	 */
-	private static List<String> reconcileCash(ProposedSnapshot proposal, TLObject account) {
+	private List<String> reconcileCash(ProposedSnapshot proposal, TLObject account) {
 		List<String> differences = new ArrayList<>();
 		if (proposal.totalValue() == null) {
 			return differences;
 		}
 		double booked = booked(account, "value", proposal.snapshotDate());
-		if (Math.abs(booked - proposal.totalValue().doubleValue()) >= BalanceStatusRule.TOLERANCE) {
-			differences.add("Snapshot of " + proposal.snapshotDate() + " for " + label(account) + ": booked balance "
-				+ plain(booked) + ", snapshot balance " + proposal.totalValue().stripTrailingZeros().toPlainString()
-				+ ".");
+		double stated = proposal.totalValue().doubleValue();
+		if (Math.abs(booked - stated) >= BalanceStatusRule.TOLERANCE) {
+			double own = 0;
+			for (TLObject posting : _own) {
+				if (posting.tValueByName("account") == account && !transactionDay(posting).isAfter(proposal.snapshotDate())) {
+					own += ((Number) posting.tValueByName("value")).doubleValue();
+				}
+			}
+			differences.add("Balance of " + label(account) + " on " + proposal.snapshotDate() + ": postings sum to "
+				+ money(booked) + " (" + money(own) + " of it from this document), the bank states " + money(stated)
+				+ "; difference " + money(stated - booked) + ".");
 		}
 		return differences;
+	}
+
+	/**
+	 * A line of the document that states the balance of its account after it.
+	 *
+	 * @param posting
+	 *        The posting of the line, booked now or earlier.
+	 * @param day
+	 *        The day the bank booked the line.
+	 * @param stated
+	 *        The balance the bank states after the line.
+	 * @param number
+	 *        The position of the line in this document counted from its oldest line,
+	 *        <code>null</code> if the script gives none.
+	 */
+	private record Line(TLObject posting, LocalDate day, double stated, Integer number) {
+
+		double value() {
+			return ((Number) posting.tValueByName("value")).doubleValue();
+		}
+	}
+
+	/**
+	 * Compares the balance each line of the document states with the postings on its account.
+	 *
+	 * <p>
+	 * Per account, the lines are taken from the oldest to the newest: by their position in the
+	 * document (<code>sourceLine</code>), and for a result without positions in the order of the
+	 * result or its reverse, whichever the stated balances follow. A posting on the account counts
+	 * at the booking day of the bank, or else at the day of its transaction; the rule is the one of
+	 * {@link PostingOrder}.
+	 * </p>
+	 * <ul>
+	 * <li><b>Opening</b>: the balance before the first line (its stated balance minus its value)
+	 * must be the sum of the postings before the day of that line. If it is not, the history of the
+	 * account is incomplete: that is reported in a single reason, and the lines are not compared.</li>
+	 * <li><b>Per line</b>: the stated balance must be the sum of the postings up to and including
+	 * the line: the opening, the lines of the document up to this one, and the other postings on the
+	 * account from the day of the first line on - those of an earlier day than the line, and those
+	 * of its day by the convention of {@link PostingOrder}: before the lines of this document if
+	 * they come from a document uploaded earlier, after its last line of that day otherwise (the
+	 * bank defines no order between the lines of different documents within a day). A line is
+	 * reported if it differs and its difference is not the one of the line before it, so that one
+	 * wrong or missing posting is reported once, at its day.</li>
+	 * </ul>
+	 */
+	private List<String> reconcileStatedBalances() {
+		Map<TLObject, List<Line>> byAccount = new LinkedHashMap<>();
+		for (Line line : _lines) {
+			byAccount.computeIfAbsent((TLObject) line.posting().tValueByName("account"), x -> new ArrayList<>())
+				.add(line);
+		}
+		List<String> differences = new ArrayList<>();
+		for (Map.Entry<TLObject, List<Line>> entry : byAccount.entrySet()) {
+			reconcileStatedBalances(differences, entry.getKey(), chronological(entry.getValue()));
+		}
+		return differences;
+	}
+
+	private void reconcileStatedBalances(List<String> differences, TLObject account, List<Line> lines) {
+		Date uploaded = (Date) _document.tValueByName("uploadedAt");
+		Set<TLObject> own = Collections.newSetFromMap(new IdentityHashMap<>());
+		for (Line line : lines) {
+			own.add(line.posting());
+		}
+		Line first = lines.get(0);
+		double before = 0;
+		// The postings of other sources from the day of the first line on.
+		List<TLObject> others = new ArrayList<>();
+		for (TLObject posting : Fin.referers(account, "Posting", "account")) {
+			if (!posting.tValid() || posting.tContainer() == null || own.contains(posting)) {
+				continue;
+			}
+			if (PostingOrder.day(posting).isBefore(first.day())) {
+				before += ((Number) posting.tValueByName("value")).doubleValue();
+			} else {
+				others.add(posting);
+			}
+		}
+
+		double opening = first.stated() - first.value();
+		if (Math.abs(opening - before) >= BalanceStatusRule.TOLERANCE) {
+			differences.add("Stated balance of " + label(account) + ": opening difference " + money(opening - before)
+				+ " before " + first.day() + ": the postings before that day sum to " + money(before)
+				+ ", the first line of the document implies " + money(opening)
+				+ ". The lines of the document were not compared.");
+			return;
+		}
+
+		double running = before;
+		double previous = 0;
+		for (int n = 0; n < lines.size(); n++) {
+			Line line = lines.get(n);
+			running += line.value();
+			boolean endOfDay = n == lines.size() - 1 || !lines.get(n + 1).day().equals(line.day());
+			double booked = running;
+			for (TLObject posting : others) {
+				LocalDate day = PostingOrder.day(posting);
+				Date otherUpload = PostingOrder.uploadedAt(posting);
+				boolean earlierDocument = otherUpload != null && uploaded != null && otherUpload.before(uploaded);
+				if (day.isBefore(line.day()) || (day.equals(line.day()) && (endOfDay || earlierDocument))) {
+					booked += ((Number) posting.tValueByName("value")).doubleValue();
+				}
+			}
+			double difference = line.stated() - booked;
+			if (Math.abs(difference) >= BalanceStatusRule.TOLERANCE
+				&& Math.abs(difference - previous) >= BalanceStatusRule.TOLERANCE) {
+				differences.add("Stated balance of " + label(account) + " on " + line.day()
+					+ ": the postings up to and including this line sum to " + money(booked) + ", the bank states "
+					+ money(line.stated()) + "; difference " + money(difference) + ".");
+			}
+			previous = difference;
+		}
+	}
+
+	/**
+	 * The lines from the oldest to the newest: by their position in the document, if every line has
+	 * one. Otherwise the given order or its reverse, whichever has fewer lines whose stated balance
+	 * does not follow from the line before; the dates decide a tie.
+	 */
+	private static List<Line> chronological(List<Line> lines) {
+		if (lines.stream().allMatch(line -> line.number() != null)) {
+			List<Line> result = new ArrayList<>(lines);
+			result.sort(Comparator.comparing(Line::number));
+			return result;
+		}
+		int forward = 0;
+		int backward = 0;
+		for (int n = 0; n + 1 < lines.size(); n++) {
+			Line line = lines.get(n);
+			Line next = lines.get(n + 1);
+			if (Math.abs(next.stated() - line.stated() - next.value()) >= BalanceStatusRule.TOLERANCE) {
+				forward++;
+			}
+			if (Math.abs(line.stated() - next.stated() - line.value()) >= BalanceStatusRule.TOLERANCE) {
+				backward++;
+			}
+		}
+		boolean reverse = backward < forward
+			|| (backward == forward && lines.get(0).day().isAfter(lines.get(lines.size() - 1).day()));
+		if (!reverse) {
+			return lines;
+		}
+		List<Line> result = new ArrayList<>(lines);
+		Collections.reverse(result);
+		return result;
+	}
+
+	/** The day of the transaction of a posting. */
+	private static LocalDate transactionDay(TLObject posting) {
+		return Fin.day((Date) posting.tContainer().tValueByName("executedAt"));
+	}
+
+	/** An amount of money with two decimals. */
+	private static String money(double amount) {
+		BigDecimal rounded = BigDecimal.valueOf(amount).setScale(2, RoundingMode.HALF_UP);
+		return rounded.signum() == 0 ? "0.00" : rounded.toPlainString();
 	}
 
 	private static String describe(TLObject instrument) {

@@ -60,7 +60,7 @@
 						<de>Zu prüfende Buchungen</de>
 					</title>
 					<table id="transactions-table"
-						observed-types="finanzen:Transaction"
+						observed-types="finanzen:Transaction, finanzen:Posting"
 						types="finanzen:Transaction"
 					>
 						<columns>
@@ -74,10 +74,18 @@
 								hide-when-compact="true"
 							/>
 							<column attribute="balanceStatus"/>
-							<column
-								attribute="sourceDocument"
+							<!-- The documents the postings of the transaction were booked from. -->
+							<computed-column name="sourceDocuments"
 								hide-when-compact="true"
-							/>
+								multiple="true"
+								type="finanzen:Document"
+							>
+								<label>
+									<en>Source documents</en>
+									<de>Quelldokumente</de>
+								</label>
+								<value>$row.get(`finanzen:Transaction#postings`).map(p -> $p.get(`finanzen:Posting#sourceDocument`)).filter(d -> $d != null).toSet()</value>
+							</computed-column>
 						</columns>
 						<rows>all(`finanzen:Transaction`).filter(t -> $t.get(`finanzen:Transaction#balanceStatus`) != `finanzen:BalanceStatus#Balanced`)</rows>
 						<on-activate class="com.top_logic.layout.view.command.GenericViewCommand"

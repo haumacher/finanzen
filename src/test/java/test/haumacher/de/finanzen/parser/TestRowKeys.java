@@ -101,28 +101,28 @@ public class TestRowKeys extends TestCase {
 	}
 
 	private static Map<String, Object> result(Object hash) {
-		Map<String, Object> posting = Map.of("account", Map.of("iban", "DE89370400440532013000"), "amount",
-			Double.valueOf(-1), "value", Double.valueOf(-1));
+		Map<String, Object> posting = new java.util.LinkedHashMap<>(Map.of("account",
+			Map.of("iban", "DE89370400440532013000"), "amount", Double.valueOf(-1), "value", Double.valueOf(-1)));
+		if (hash != null) {
+			posting.put("sourceLineHash", hash);
+		}
 		Map<String, Object> transaction = new java.util.LinkedHashMap<>();
 		transaction.put("executedAt", LocalDate.of(2031, 2, 1));
 		transaction.put("postings", List.of(posting));
-		if (hash != null) {
-			transaction.put("sourceLineHash", hash);
-		}
 		return Map.of("fields", Map.of(), "transactions", List.of(transaction), "checks", List.of());
 	}
 
 	/**
-	 * The row key is an optional entry of a proposed transaction.
+	 * The row key is an optional entry of a proposed posting.
 	 */
 	public void testSourceLineHash() throws MalformedResultException {
 		ParseResult result = ParseResultReader.read("TEST:Csv", "v1", result("abc123"));
-		assertEquals("abc123", result.transactions().get(0).sourceLineHash());
+		assertEquals("abc123", result.transactions().get(0).postings().get(0).sourceLineHash());
 
 		// A result without it is read as before.
 		ProposedTransaction without = ParseResultReader.read("TEST:Csv", "v1", result(null)).transactions().get(0);
-		assertNull(without.sourceLineHash());
-		assertEquals(without, new ProposedTransaction(without.executedAt(), null, null, null, without.postings()));
+		assertNull(without.postings().get(0).sourceLineHash());
+		assertEquals(without, new ProposedTransaction(without.executedAt(), null, null, without.postings()));
 		assertFalse(without.equals(result.transactions().get(0)));
 
 		for (Object invalid : new Object[] { Double.valueOf(1), " " }) {
@@ -130,7 +130,7 @@ public class TestRowKeys extends TestCase {
 				ParseResultReader.read("TEST:Csv", "v1", result(invalid));
 				fail("Not a key: " + invalid);
 			} catch (MalformedResultException ex) {
-				assertTrue(ex.getMessage(), ex.getMessage().contains("transactions[0].sourceLineHash"));
+				assertTrue(ex.getMessage(), ex.getMessage().contains("transactions[0].postings[0].sourceLineHash"));
 			}
 		}
 	}

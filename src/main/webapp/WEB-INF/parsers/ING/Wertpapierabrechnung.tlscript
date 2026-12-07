@@ -15,6 +15,12 @@
  *  - Single order: "Ausführungstag / -zeit" with date and time; a "Provision" line with a positive
  *    amount, no "Zwischensumme".
  *
+ * Result: one balanced transaction. What the document says about the trade is on the posting of the
+ * security: the order number as reference, the price, the trading venue and, where the document
+ * prints a time, the execution time. "Valuta" is the value date of the posting on the settlement
+ * account: it is the day the money moves there, the date a statement of that account shows for the
+ * same movement. The security and the fees get none.
+ *
  * Result structure and functions: see ../README.md.
  */
 doc -> {
@@ -103,7 +109,6 @@ doc -> {
 		"transactions": [
 			{
 				"executedAt": $executionDate,
-				"valueDate": $valueDate,
 				"kind": "Buy",
 				"description": $orderType + " " + $securityName,
 				"postings": concat(
@@ -116,7 +121,11 @@ doc -> {
 							"name": $securityName
 						},
 						"amount": $quantity["amount"],
-						"value": $gross["amount"]
+						"value": $gross["amount"],
+						"reference": $main.finField("Ordernummer"),
+						"price": $price["amount"],
+						"tradingVenue": $main.finField("Handelsplatz"),
+						"executionTime": $execution.finFindDateTime()
 					}],
 					// Fees (positive) and discounts (negative).
 					$adjustments.map(a -> {
@@ -129,7 +138,8 @@ doc -> {
 					[{
 						"account": {"iban": $iban},
 						"amount": $cash,
-						"value": $cash
+						"value": $cash,
+						"valueDate": $valueDate
 					}]
 				)
 			}

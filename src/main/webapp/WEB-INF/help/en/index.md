@@ -44,7 +44,9 @@ Things to watch:
   differ from the books and stay in the inbox.
 - Use the value of the start date for securities, not what you once paid, unless you know your
   purchase costs: the value of a position is what later sales are compared with.
-- An account statement may overlap with one you already imported; each line is booked once.
+- An account statement may overlap with one you already imported; each line is booked once. When
+  a line arrives again, only what the bank says about it is updated; your description, kind and
+  the postings you added stay.
 - Several depots or bank accounts are simply several accounts. The same security in two depots
   has a position account in each.
 
@@ -60,6 +62,11 @@ Things to watch:
 3. **Look at the result.** *Accounts* shows the account tree with the ledger and balance of each
    account, *Transactions* the journal, *Snapshots* the balances your bank stated.
 
+   The ledger shows each line of your statements with its booking date, counterparty, purpose and
+   amount. Everything else the bank states about a line - value date, booking text, reference, the
+   balance after the line, the document it came from - is kept as well: add these columns with the
+   column selection in the header of the table.
+
    *Depots* lists the securities of each depot: the number of shares and the value booked on each
    position, and beside them what the latest statement of your bank says. The difference is 0 when
    the books explain the statement. Opening a position leads to its ledger.
@@ -72,7 +79,7 @@ The reason is shown in the inbox and on the document.
 |--------|---------|------------|
 | Failed, unknown bank account or depot | The document names an account the application does not know. | In *Accounts*, create the account (type Asset) or open an existing one, add the identifier named in the reason (IBAN or depot number) and choose *Import / re-parse* on the document. |
 | Failed, no parser fits | The kind of document is not supported yet. | Nothing is booked; the document stays in the inbox. |
-| Inconsistent | The numbers of the document do not add up, or a statement of your bank differs from what is booked. | Read the reason: it names the check and both values. A depot statement differs until the opening balances are booked. |
+| Inconsistent | The numbers of the document do not add up, or a statement of your bank differs from what is booked. | Read the reason: it names the check and both values. A depot statement differs until the opening balances are booked. For a bank account, "Balance of ..." compares the sum of your postings with the balance the bank states; "opening difference ... before ..." means that the account has no bookings (or opening balance) for the time before the statement; "Stated balance ... on ..." names the day from which the books and the bank differ. |
 
 Securities and their position accounts below a depot, and accounts for fees, are created
 automatically.
@@ -83,6 +90,10 @@ A line of an account statement is booked on your account only and is *Unbalanced
 *Transactions*, add a posting on the other side (an expense or income account, or another account
 of yours for a transfer) with the opposite value and save. When the values sum to zero, the
 transaction is *Balanced* and leaves the inbox.
+
+The description is a title you may change freely: the import fills it once from counterparty and
+purpose and never overwrites it. What the bank states is shown with the posting of your account
+and cannot be edited.
 
 ## Accounts
 

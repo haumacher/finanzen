@@ -10,33 +10,24 @@ import java.util.List;
 /**
  * A transaction a parser script proposes.
  *
+ * <p>
+ * What a document says about a movement on one account (value date, counterparty, row key, ...)
+ * belongs to the {@link ProposedPosting} of that account, not to the transaction.
+ * </p>
+ *
  * @param executedAt
  *        The day of the transaction.
- * @param valueDate
- *        The value date, <code>null</code> if the document gives none.
  * @param kind
  *        The kind of transaction as name of a classifier of <code>finanzen:TransactionKind</code>
  *        (e.g. <code>Buy</code>), <code>null</code> if unknown.
  * @param description
- *        A description, <code>null</code> for none.
+ *        A title, <code>null</code> for none. It is stored when the transaction is created and
+ *        never written again.
  * @param postings
  *        The postings, at least one.
- * @param sourceLineHash
- *        The stable identity of the line of the document the transaction was read from (for
- *        <code>Transaction.sourceLineHash</code>): the same line has the same value in every export
- *        that contains it, so that it is booked once. <code>null</code> for a document that is
- *        imported as a whole.
  */
-public record ProposedTransaction(LocalDate executedAt, LocalDate valueDate, String kind, String description,
-		List<ProposedPosting> postings, String sourceLineHash) {
-
-	/**
-	 * Creates a {@link ProposedTransaction} without {@link #sourceLineHash()}.
-	 */
-	public ProposedTransaction(LocalDate executedAt, LocalDate valueDate, String kind, String description,
-			List<ProposedPosting> postings) {
-		this(executedAt, valueDate, kind, description, postings, null);
-	}
+public record ProposedTransaction(LocalDate executedAt, String kind, String description,
+		List<ProposedPosting> postings) {
 
 	/**
 	 * The sum of the {@link ProposedPosting#value() values} of the postings. A transaction that can

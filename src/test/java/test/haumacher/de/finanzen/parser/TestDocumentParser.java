@@ -136,7 +136,6 @@ public class TestDocumentParser extends BasicTestCase {
 		assertEquals(1, result.transactions().size());
 		ProposedTransaction transaction = result.transactions().get(0);
 		assertEquals(LocalDate.of(2031, 3, 4), transaction.executedAt());
-		assertEquals(LocalDate.of(2031, 3, 6), transaction.valueDate());
 		assertEquals("Buy", transaction.kind());
 		assertEquals("Kauf aus Sparplan Artificial Global Fund Reg.Shares A (Test) o.N.", transaction.description());
 
@@ -158,6 +157,20 @@ public class TestDocumentParser extends BasicTestCase {
 		assertEquals(new AccountRef.Iban("DE00123456789012345678"), cash.account());
 		assertNumber("-95", cash.amount());
 		assertNumber("-95", cash.value());
+
+		// What the document says about the trade is on the security, the value date on the money.
+		assertEquals("111222333.001", security.reference());
+		assertNumber("40.124", security.price());
+		assertEquals(fields.get("tradingVenue"), security.tradingVenue());
+		assertNull("A savings plan prints no time.", security.executionTime());
+		assertNull(security.valueDate());
+		assertEquals(LocalDate.of(2031, 3, 6), cash.valueDate());
+		assertEquals(Map.of("valueDate", LocalDate.of(2031, 3, 6)), cash.bankAttributes());
+		assertEquals(Map.of(), discount.bankAttributes());
+		assertEquals("Rabatt", discount.memo());
+		for (ProposedPosting posting : postings) {
+			assertNull(posting.sourceLineHash());
+		}
 
 		assertEquals(0, transaction.valueSum().signum());
 		assertTrue(transaction.balanced());
@@ -198,7 +211,6 @@ public class TestDocumentParser extends BasicTestCase {
 
 		ProposedTransaction transaction = result.transactions().get(0);
 		assertEquals(LocalDate.of(2032, 11, 11), transaction.executedAt());
-		assertEquals(LocalDate.of(2032, 11, 13), transaction.valueDate());
 		List<ProposedPosting> postings = transaction.postings();
 		assertEquals(3, postings.size());
 		assertEquals(new AccountRef.DepotPosition("1234567890", "YY0000TEST25", "TEST02",
@@ -213,6 +225,14 @@ public class TestDocumentParser extends BasicTestCase {
 		assertNumber("-1248.9", postings.get(2).amount());
 		assertNumber("-1248.9", postings.get(2).value());
 		assertEquals(0, transaction.valueSum().signum());
+		// Order number, price, venue and execution time on the security; the value date on the money.
+		assertEquals(fields.get("orderNumber"), postings.get(0).reference());
+		assertNumber("103.5", postings.get(0).price());
+		assertEquals(fields.get("tradingVenue"), postings.get(0).tradingVenue());
+		assertEquals(LocalDateTime.of(2032, 11, 11, 9, 15, 42), postings.get(0).executionTime());
+		assertEquals(4, postings.get(0).bankAttributes().size());
+		assertEquals(Map.of(), postings.get(1).bankAttributes());
+		assertEquals(Map.of("valueDate", LocalDate.of(2032, 11, 13)), postings.get(2).bankAttributes());
 
 		assertPassed(result, BUY_CHECKS);
 	}
@@ -342,7 +362,7 @@ public class TestDocumentParser extends BasicTestCase {
 			assertTrue("Not declared side-effect free: " + function, call.isSideEffectFree());
 			count++;
 		}
-		assertEquals(52, count);
+		assertEquals(53, count);
 	}
 
 	/**

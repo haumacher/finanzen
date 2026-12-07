@@ -61,6 +61,9 @@ public class ParserFunctions extends TLScriptFunctions {
 	 */
 	public static final String ROW_KEY = "rowKey";
 
+	/** The entry {@link #numberRows(List, Boolean)} adds to a row. */
+	public static final String ROW_NUMBER = "rowNumber";
+
 	/**
 	 * The number of pages of a document.
 	 *
@@ -662,6 +665,41 @@ public class ParserFunctions extends TLScriptFunctions {
 			}
 			row.put(ROW_KEY, keys.get(n));
 			result.add(row);
+		}
+		return result;
+	}
+
+	/**
+	 * Numbers the rows of a statement from the oldest to the newest: the entry
+	 * <code>rowNumber</code> is 1 for the oldest row of the file, whichever way the file is sorted.
+	 * The number says where a line stands in its document, so that the lines of one day have an
+	 * order; it is comparable within one document only.
+	 *
+	 * @param rows
+	 *        The rows in the order of the file, e.g. of {@link #csvTable(CsvText, List)}.
+	 * @param newestFirst
+	 *        Whether the file lists the newest row first.
+	 * @return The rows, each with the additional entry <code>rowNumber</code>.
+	 */
+	@SideEffectFree
+	public static List<Map<String, Object>> numberRows(@Mandatory List<?> rows, @Mandatory Boolean newestFirst) {
+		List<Map<String, Object>> result = new ArrayList<>();
+		int index = 0;
+		for (Object row : rows) {
+			if (!(row instanceof Map<?, ?> map)) {
+				throw new ParseBlockException("Rows are dictionaries, found " + row);
+			}
+			if (map.containsKey(ROW_NUMBER)) {
+				throw new ParseBlockException("The rows already have an entry '" + ROW_NUMBER + "'");
+			}
+			Map<String, Object> numbered = new LinkedHashMap<>();
+			for (Map.Entry<?, ?> entry : map.entrySet()) {
+				numbered.put(String.valueOf(entry.getKey()), entry.getValue());
+			}
+			// TL-Script computes with double only.
+			numbered.put(ROW_NUMBER, Double.valueOf(newestFirst.booleanValue() ? rows.size() - index : index + 1));
+			result.add(numbered);
+			index++;
 		}
 		return result;
 	}

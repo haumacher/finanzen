@@ -62,7 +62,12 @@
  *    counterparty that wraps cannot be told apart from the purpose and is its first line.
  *  - Labelled tokens of the purpose ("Mandat:", "Referenz:", "Gläubiger-ID:") are read per line.
  *
- * Result: one transaction per booking with ONE posting on the account of the statement.
+ * Result: one transaction per booking with ONE posting on the account of the statement. What the
+ * statement says about the booking are entries of the posting: "valueDate" and "bookingDate" (each
+ * only if its column is printed; the date of the transaction is the booking date, else the value
+ * date), "counterparty", "purpose" (verbatim), "bookingText", the labelled tokens "reference",
+ * "mandateReference" and "creditorId", "sourceLineHash" and "sourceLine" (1 = the first booking).
+ * The description is the title built as in "ING:Umsatzanzeige".
  *  - "sourceLineHash": finKeyRows over the seven entries of "ING:Umsatzanzeige" in the same order,
  *    scoped by the IBAN: booking date and value date as day numbers (so a date without year is
  *    the same line only in the same year; empty if the column is not printed), no counterparty,
@@ -357,8 +362,11 @@ doc -> {
 			bookingDate = $row["bookingDate"] == null ? $row["valueDate"] : $row["bookingDate"];
 			{
 				"page": $row["page"],
-				"bookingDate": $bookingDate,
-				"valueDate": $row["valueDate"] == null ? $row["bookingDate"] : $row["valueDate"],
+				// The date of the transaction; with one date column, its date.
+				"date": $bookingDate,
+				// As printed: nothing for a column the statement does not have.
+				"bookingDate": $row["bookingDate"],
+				"valueDate": $row["valueDate"],
 				"counterparty": $counterparty,
 				"bookingText": $bookingText,
 				// Verbatim, with its line breaks.
@@ -386,7 +394,8 @@ doc -> {
 			"currency": "Euro"
 		})
 		.finKeyRows($keyColumns, $iban)
-		.map(row -> $row["rowKey"]);
+		// 1 = the oldest line: a statement lists its bookings from the oldest to the newest.
+		.finNumberRows(false);
 
 	// The sums the checks compare.
 	sumOf = list -> $list.isEmpty() ? 0 : round($list.map(row -> $row["amount"]).sum(), 2);
@@ -424,10 +433,10 @@ doc -> {
 			&& $euroUnits.filter(known -> $lower($known) == $lower($unit)).isEmpty());
 
 	// The period of the bookings and the dates of the two balances.
-	offsets = $rows.map(row -> finDays($statementDate, $row["bookingDate"]));
+	offsets = $rows.map(row -> finDays($statementDate, $row["date"]));
 	outside = $hasPeriod
-		? $rows.filter(row -> finDays($periodStart, $row["bookingDate"]) < 0 || finDays($row["bookingDate"], $periodEnd) < 0)
-		: $rows.filter(row -> finDays($row["bookingDate"], $statementDate) < 0);
+		? $rows.filter(row -> finDays($periodStart, $row["date"]) < 0 || finDays($row["date"], $periodEnd) < 0)
+		: $rows.filter(row -> finDays($row["date"], $statementDate) < 0);
 	openingDate = $openingBalance["date"] != null
 		? $openingBalance["date"]
 		: ($hasPeriod
@@ -473,8 +482,7 @@ doc -> {
 		"transactions": count(0, $rows.size()).map(index -> {
 			row = $rows[$index];
 			{
-				"executedAt": $row["bookingDate"],
-				"valueDate": $row["valueDate"],
+				"executedAt": $row["date"],
 				"kind": $kinds[$row["bookingText"]],
 				"description": [$row["counterparty"], $spaces($row["purpose"])]
 					.filter(text -> $text != "")
@@ -484,10 +492,18 @@ doc -> {
 						"account": {"iban": $iban},
 						"amount": $row["amount"],
 						"value": $row["amount"],
-						"memo": $row["bookingText"]
+						"bookingDate": $row["bookingDate"],
+						"valueDate": $row["valueDate"],
+						"counterparty": $row["counterparty"],
+						"purpose": $row["purpose"],
+						"bookingText": $row["bookingText"],
+						"reference": $row["reference"],
+						"mandateReference": $row["mandateReference"],
+						"creditorId": $row["creditorId"],
+						"sourceLineHash": $keys[$index]["rowKey"],
+						"sourceLine": $keys[$index]["rowNumber"]
 					}
-				],
-				"sourceLineHash": $keys[$index]
+				]
 			}
 		}),
 		"snapshots": concat(

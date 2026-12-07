@@ -20,7 +20,6 @@
 			with-inset="true"
 		>
 			<field attribute="executedAt"/>
-			<field attribute="valueDate"/>
 			<field attribute="description"/>
 			<field attribute="kind"/>
 			<commands>

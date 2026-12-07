@@ -63,7 +63,13 @@ The comment at the head of each script describes the layout it reads and the dec
   `running balance` (the balance of each line is the one of the next older line plus its amount,
   lines of a day in the order of the file; the message names the date and both values of each line
   that does not follow); `balance of the newest line` (the balance in the head of the file).
-- `Referenz` is not part of the proposed transaction.
+- **Lossless**: every column of a line is an entry of the posting, as the text of its cell without
+  the padding around the cell: `bookingDate`, `valueDate`, `counterparty`, `bookingText`, `purpose`
+  (with its line breaks and inner spacing), amount and value, and in the layout with the IBAN also
+  `reference` (`Referenz`) and `statedBalance` (`Saldo`). The currency columns are not stored; the
+  check `amounts in EUR` stops a file with another currency. The `description` of the transaction
+  is a title made of counterparty and purpose (runs of white space as one space); the posting has
+  no `memo`.
 
 `ING:Kontoauszug` reads the statement the bank sends per quarter for a savings account:
 
@@ -131,18 +137,41 @@ place, e.g. `transactions[0].postings[1].value: number expected, found text`.
 
 <transaction> = {
 	"executedAt":  <date>,                                 mandatory
-	"valueDate":   <date>,
 	"kind":        "<classifier of finanzen:TransactionKind, e.g. Buy>",
-	"description": "<text>",
-	"postings":    [ <posting>, ... ],                     mandatory, at least one
-	"sourceLineHash": "<row key>"                          optional, see below
+	"description": "<text>",                               a title, see below
+	"postings":    [ <posting>, ... ]                      mandatory, at least one
 }
 
 <posting> = {
 	"account": <account>,                                  mandatory
 	"amount":  <number>,                                   mandatory, in the commodity of the account
 	"value":   <number>,                                   mandatory, in EUR
-	"memo":    "<text>"
+	"memo":    "<text>",                                   a remark, e.g. the label of a fee
+	"sourceLineHash": "<row key>",                         see below
+	"sourceLine":     <whole number from 1 on>,            position of the line in the document, see below
+
+	what the bank states about the movement, all optional (same names as finanzen:Posting):
+	"bookingDate":         <date>,                         the day the bank booked the line
+	"valueDate":           <date>,
+	"counterparty":        "<text>",                       name of the payer or payee
+	"counterpartyAccount": "<text>",                       IBAN or account number of the other side
+	"counterpartyBic":     "<text>",
+	"counterpartyEmail":   "<text>",                       where the source identifies the other side so
+	"purpose":             "<text>",                       as written, line breaks and spacing kept
+	"bookingText":         "<text>",                       e.g. Lastschrift
+	"reference":           "<text>",                       of the bank; the order number of a trade
+	"relatedReference":    "<text>",                       reference of a related line (refund, funding)
+	"invoiceNumber":       "<text>",                       invoice or order number the line names
+	"endToEndReference":   "<text>",                       SEPA
+	"mandateReference":    "<text>",                       SEPA
+	"creditorId":          "<text>",                       SEPA
+	"statedBalance":       <number>,                       balance of the account after the line
+	"originalAmount":      <number>,                       a movement in a foreign currency
+	"originalCurrency":    "<text>",
+	"exchangeRate":        <number>,
+	"price":               <number>,                       per unit in EUR, on the security of a trade
+	"tradingVenue":        "<text>",
+	"executionTime":       <date-time>                     as finFindDateTime() returns it
 }
 
 <account> = { "iban": "<IBAN without spaces>" }                              a cash account
@@ -177,11 +206,37 @@ place, e.g. `transactions[0].postings[1].value: number expected, found text`.
 - **One-sided transactions**: a script that reads a statement of one account (`ING:Umsatzanzeige`)
   proposes a transaction with a single posting on that account. Such a transaction is not balanced;
   the booking step books it as unbalanced, to be categorized later.
-- **`sourceLineHash`** (optional, `ProposedTransaction.sourceLineHash()`, for
-  `Transaction.sourceLineHash`): the stable identity of the line of the document a transaction was
-  read from, as `finKeyRows` computes it. A script that reads a statement line by line sets it, so
-  that a line contained in several overlapping exports is booked once. It is absent (`null`) for a
-  document that is imported as a whole, where the identity is the document.
+- **The line belongs to the posting**: a line of a statement is a movement on one account, so what
+  the bank says about it are entries of the posting on that account, stored in the attributes of
+  `finanzen:Posting` of the same names (`ProposedPosting.BANK_ATTRIBUTES`). A script passes the
+  text of the document unchanged; a text of white space only, or an entry that is absent or `null`,
+  is no value. A script fills what its document states, nothing else: `ING:Umsatzanzeige` fills
+  `bookingDate`, `valueDate`, `counterparty`, `purpose`, `bookingText` and, in the layout that has
+  them, `reference` and `statedBalance`; `ING:Wertpapierabrechnung` fills `reference` (the order
+  number), `price`, `tradingVenue` and `executionTime` on the posting of the security and
+  `valueDate` on the posting of the settlement account. `counterpartyAccount`, `counterpartyBic`,
+  `counterpartyEmail`, `relatedReference`, `invoiceNumber`, the SEPA and the foreign-currency
+  entries are filled by no script yet.
+- **`description`** is a title of the transaction, stored when the booking step creates the
+  transaction and never written again. Nothing of a document may be in the description only.
+- **`sourceLineHash`** (optional, `ProposedPosting.sourceLineHash()`, for
+  `Posting.sourceLineHash`): the stable identity of the line of the document a posting was read
+  from, as `finKeyRows` computes it. A script that reads a statement line by line sets it, so that
+  a line contained in several overlapping exports is booked once: the booking step finds the
+  posting with this key on the same account and refreshes its bank attributes with the values the
+  document states instead of booking again. It is absent (`null`) for a document that is imported
+  as a whole, where the identity is the document.
+- **`sourceLine`** (optional, `ProposedPosting.sourceLine()`, for `Posting.sourceLine`): the
+  position of the line in its document in chronological order, 1 = the **oldest** line of the
+  document, whichever way the file is sorted (`finNumberRows`). It gives the lines of one day an
+  order, so that a running balance is defined for any selection of lines. It is comparable within
+  one document only: the same line has another number in another export. The booking step stores
+  it with the document when it books the line and never changes it afterwards (a line recognized
+  by its row key keeps `sourceDocument` and `sourceLine` of its first import). The statement
+  scripts fill it (both layouts list the newest line first; the layout with the IBAN states its
+  sorting, which is used); a document imported as a whole leaves it out.
+- **`statedBalance`**: the booking step compares it with the postings on the account, line by line
+  (see "Import-Pipeline" in the README of the repository).
 - **Snapshots**: `account` says what the balance is of. `{"depot"}` with all positions of the depot
   (`ING:Jahresdepotauszug`); `{"depot", "isin", ...}` with the one position of that security, for a
   document that states one holding only (`ING:Bestandsdetails`), `totalValue` being the value of
@@ -222,6 +277,7 @@ return nothing instead, for the optional parts of a layout.
 | `finCsvFields(csv, before)` | The key/value lines of the file as dictionary key → list of values: the first cell is the key, a line of one cell `key: value` is split at the colon. With `before` (column names of the table), only the lines before the header row of the table. |
 | `finCsvTable(csv, columns)` | The table of the file: the first line with all given columns is the header row, each line below with a non-blank cell is a row, a dictionary column → trimmed cell. Fails if there is no such header row or a row has another number of cells. A repeated column name gets the suffix `#2`. |
 | `finKeyRows(rows, columns, scope)` | The rows, each with the additional entry `rowKey`: a stable identity for `sourceLineHash`, see below. |
+| `finNumberRows(rows, newestFirst)` | The rows, each with the additional entry `rowNumber`: 1 for the oldest row of the file, counted from the end of the file if it lists the newest row first. The value for `sourceLine`. |
 | `finPairs(list)` | Each element with its successor: `[a, b, c]` → `[[a, b], [b, c]]`, to compare each row of a statement with the one before it (a running balance). |
 | `finLines(text)` | The non-empty, trimmed lines of a text. |
 | `finFields(text, labels, multiline)` | Dictionary label → value of the lines starting with a label (longest label wins); the fields named in `multiline` continue on lines without label. |
