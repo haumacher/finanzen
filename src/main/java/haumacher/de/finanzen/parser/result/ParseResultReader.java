@@ -122,7 +122,7 @@ public final class ParseResultReader {
 
 	private static ProposedPosting posting(String path, Object value) throws MalformedResultException {
 		Map<?, ?> map = map(path, value);
-		List<String> known = new ArrayList<>(List.of("account", "amount", "value", "memo", "sourceLineHash", "sourceLine"));
+		List<String> known = new ArrayList<>(List.of("account", "amount", "value", "memo", "sourceLineHash", "sourceLine", "instrument"));
 		known.addAll(ProposedPosting.BANK_ATTRIBUTES.keySet());
 		checkKeys(path, map, known.toArray(String[]::new));
 
@@ -153,7 +153,20 @@ public final class ParseResultReader {
 			map.get("sourceLineHash") == null ? null
 				: nonEmpty(path + ".sourceLineHash", map.get("sourceLineHash")),
 			lineNumber(path + ".sourceLine", map.get("sourceLine")),
-			bankAttributes);
+			bankAttributes,
+			security(path + ".instrument", map.get("instrument")));
+	}
+
+	private static ProposedPosting.Security security(String path, Object value) throws MalformedResultException {
+		if (value == null) {
+			return null;
+		}
+		Map<?, ?> map = map(path, value);
+		checkKeys(path, map, "isin", "wkn", "name");
+		return new ProposedPosting.Security(
+			nonEmpty(path + ".isin", map.get("isin")),
+			string(path + ".wkn", map.get("wkn")),
+			string(path + ".name", map.get("name")));
 	}
 
 	private static AccountRef account(String path, Object value) throws MalformedResultException {

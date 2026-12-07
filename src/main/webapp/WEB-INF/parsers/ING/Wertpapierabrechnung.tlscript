@@ -30,10 +30,18 @@
  *    posting of the security gets "originalAmount", "originalCurrency" and "exchangeRate". The end
  *    amount must be in EUR: it is what is booked (check "amounts in EUR").
  *  - The end amount is debited ("Endbetrag zu Ihren Lasten") or credited ("... Gunsten").
+ *  - The gain a sale states (optional, "statedGain" of the posting of the security): a line anywhere
+ *    from the title page on that names it ("Veräußerungsgewinn", "Veräußerungsverlust",
+ *    "Veräußerungsergebnis", "Gewinn/Verlust", "Kursgewinn", "Kursverlust") and ends with a number,
+ *    optionally followed by EUR (a line naming another currency is not read). A minus before or behind the number, or a label naming a loss
+ *    only, makes it negative. Several such lines with different amounts are not read: the document
+ *    then does not say which one is the gain of the sale. No sample of a sale was available when
+ *    this was written; the booking step only compares the value, it decides nothing.
  *
  * Result: one balanced transaction. What the document says about the trade is on the posting of the
  * security: the order number as reference, the price (if in EUR), the trading venue and, where the
  * document prints a time, the execution time. A sell has a negative amount and value there.
+ * A sale that states its gain has it there as "statedGain".
  * "Valuta" is the value date of the posting on the settlement account: it is the day the money
  * moves there, the date a statement of that account shows for the same movement. The security and
  * the fees get none.
@@ -117,6 +125,24 @@ doc -> {
 	// Values.
 	orderType = $main.finField("Wertpapierabrechnung");
 	sell = $orderType.stringStartsWith("Verkauf");
+
+	// The gain a sale states, if exactly one amount is named as such.
+	gainLine = regex("(?iu)(veräußerungsgewinn|veräußerungsverlust|veräußerungsergebnis|gewinn\\s*/\\s*-?\\s*verlust|kursgewinn|kursverlust).*?([+-])?\\s*([0-9][0-9.]*,[0-9]+)\\s*(-)?\\s*(?:EUR|€)?\\s*$");
+	otherCurrency = regex("\\b(?!EUR\\b)[A-Z]{3}\\b");
+	statedGains = !$sell ? [] : $pages.subList($titleIndex)
+		.flatMap(current -> $current.finRegion().finText().finLines())
+		.filter(line -> !$gainLine.regexSearch($line).isEmpty() && $otherCurrency.regexSearch($line).isEmpty())
+		.map(line -> {
+			hit = $gainLine.regexSearch($line);
+			label = $hit.regexGroup(1).firstElement().toLowerCase();
+			sign = $hit.regexGroup(2).firstElement();
+			number = $hit.regexGroup(3).firstElement().finDecimal();
+			negative = $sign == "-" || $hit.regexGroup(4).firstElement() == "-"
+				|| ($sign != "+" && $label.stringContains("verlust") && !$label.stringContains("gewinn"));
+			$negative ? -$number : $number
+		})
+		.toSet().toList();
+	statedGain = $statedGains.size() == 1 ? $statedGains.firstElement() : null;
 	security = $main.finField("ISIN (WKN)").finIsinWkn();
 	securityName = $main.finField("Wertpapierbezeichnung").finLines().join(" ");
 	quantity = $main.finField("Nominale").finQuantity();
@@ -239,7 +265,8 @@ doc -> {
 						"executionTime": $execution.finFindDateTime(),
 						"originalAmount": $foreign ? $original["amount"] : null,
 						"originalCurrency": $foreign ? $original["currency"] : null,
-						"exchangeRate": $foreign ? $rate : null
+						"exchangeRate": $foreign ? $rate : null,
+						"statedGain": $statedGain
 					}],
 					// Fees, taxes and accrued interest (positive: paid) and discounts (negative).
 					$adjustments.map(a -> {

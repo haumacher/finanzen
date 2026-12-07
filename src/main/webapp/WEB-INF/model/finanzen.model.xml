@@ -411,6 +411,14 @@
 						transfer. "Undo assignment" works on these postings only.
 					-->
 					<reference name="assignedBy" type="finanzen:Assignment"/>
+					<!--
+						The security a posting on another account than its position is for: the income
+						of a dividend or distribution, a tax or a fee. With it, the posting counts for
+						the position of that security (haumacher.de.finanzen.ledger.Gains). The costs
+						and taxes of a trade need none: they belong to the security posting of their
+						transaction.
+					-->
+					<reference name="instrument" type="Instrument"/>
 
 					<!--
 						What the bank states about the movement, written by the import only: every column
@@ -443,6 +451,12 @@
 					<property name="price" type="tl.core:Double"/>
 					<property name="tradingVenue" type="tl.core:String"/>
 					<property name="executionTime" type="tl.core:DateTime"/>
+					<!--
+						The gain (negative: loss) the settlement of a sale states, on the posting of the
+						security. A reference value like the stated balance: the gain of the books is
+						computed from the lots and compared with it.
+					-->
+					<property name="statedGain" type="tl.core:Double"/>
 
 					<!--
 						Where the posting came from: one source per document that stated the movement,

@@ -191,6 +191,48 @@ Gegenbetrag innerhalb von drei Tagen), nennt sie im Dialog und macht aus beiden 
 Kommt der Auszug des anderen Kontos später, erkennt der Import die Zeile wieder und bucht nichts
 hinzu. In beiden Fällen ist die Umbuchung eine Buchung, und beide Salden stimmen.
 
+## Gewinne im Depot
+
+Die Seite *Depots* rechnet für jede Position aus, was sie gebracht hat. Nichts davon wird gebucht
+oder gespeichert: Die Zahlen entstehen bei jedem Anzeigen aus den Buchungen, und ein später
+nachgetragener Kauf ändert sie alle passend mit.
+
+- **Einstand**: Jeder Kauf ist ein *Los* mit seiner Stückzahl und seinem Preis einschließlich der
+  Kaufkosten. Ein Verkauf nimmt die ältesten Lose zuerst (FIFO, wie Ihre Bank für die Steuer
+  rechnet). Der Einstand ist, was die noch nicht verkauften Lose gekostet haben.
+- **Realisiert**: Erlös der Verkäufe nach Verkaufskosten minus dem Einstand der verkauften Lose.
+- **Unrealisiert**: Kurswert des Bestands minus Einstand. Der Kurs stammt aus dem letzten
+  Depotauszug oder der letzten Bestandsübersicht, die Sie hochgeladen haben; die Spalte *Kursdatum*
+  nennt den Stichtag. Ohne solchen Auszug bleibt das Feld leer.
+- **Erträge**: Dividenden, Ausschüttungen und Zinsen des Wertpapiers (Stückzinsen einer Anleihe
+  zählen hier). **Steuern** stehen in einer eigenen Spalte und sind nie im Einstand oder Erlös.
+  **Kosten** nennt alle Gebühren; die von Käufen und Verkäufen stecken schon in Einstand und
+  realisiertem Gewinn.
+- **Ergebnis** (vor Steuern): realisiert + Erträge − sonstige Kosten, über die ganze Zeit
+  zuzüglich des unrealisierten Gewinns.
+
+Über der Tabelle stehen die Summen des Depots; sie enthalten auch die aufgelösten Positionen (der
+Schalter *Auch aufgelöste Positionen* zeigt sie in der Tabelle). Mit *Jahr* beschränken Sie
+realisierten Gewinn, Erträge, Kosten und Steuern auf ein Jahr; Einstand und unrealisierter Gewinn
+bleiben der Stand von heute. Weitere Spalten (Realisiert, Erträge, Kosten, Steuern, Ergebnis nach
+Steuern, Kursdatum) blenden Sie über *Spalten* ein. Die Reiter *Lose* und *Verkäufe* erklären die
+Zahlen der gewählten Position Los für Los.
+
+Zwei Spalten weisen auf Lücken in den Büchern hin:
+
+- *Abweichung zum Gewinn laut Bank*: Nennt eine Verkaufsabrechnung ihren Veräußerungsgewinn, wird
+  der berechnete damit verglichen. Eine Abweichung heißt meist, dass ein früherer Kauf fehlt oder
+  der Einstand eines Anfangsbestands nicht stimmt.
+- *Verkauft ohne Bestand* erscheint, wenn mehr verkauft wurde, als die Bücher im Bestand hatten:
+  Es fehlt ein Kauf, ein Anfangsbestand oder ein Depotübertrag.
+
+Besondere Buchungen tragen Sie von Hand ein (*Buchungen*, *Neue Buchung*) und wählen die Art:
+*Eröffnung* für einen Anfangsbestand (Stück und, als Wert, was er gekostet hat), *Überweisung* für
+einen Depotübertrag (die Stücke gehen zum Einstand ab oder zu, ohne Gewinn), *Split* für eine
+geänderte Stückzahl ohne Wert. Dividendengutschriften und Ertragsabrechnungen laden Sie wie andere
+Dokumente in das Depot hoch; dieser Dokumenttyp wurde ohne echtes Muster gebaut - passt Ihr
+Dokument nicht, steht der Grund im Eingang.
+
 ## Konten
 
 Jedes Konto hat eine Art: *Vermögen* (Bankkonto, Depot, einzelne Wertpapierposition),

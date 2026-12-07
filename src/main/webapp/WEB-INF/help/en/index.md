@@ -184,6 +184,47 @@ account of the line: if its statement is already imported, the application finds
 two. If the statement of the other account arrives later, the import recognizes the line and adds
 nothing. Either way the transfer is one transaction and both balances stay right.
 
+## Gains in the depot
+
+The page *Depots* computes for every position what it has brought. Nothing of it is booked or
+stored: the numbers are computed from the transactions whenever they are shown, and a buy that is
+entered later changes all of them consistently.
+
+- **Cost basis**: every buy is a *lot* with its quantity and its price including the costs of the
+  purchase. A sale takes the oldest lots first (FIFO, the way your bank computes for the tax). The
+  cost basis is what the lots that are not sold yet have cost.
+- **Realized**: proceeds of the sales after their costs minus the cost of the lots sold.
+- **Unrealized**: market value of the shares held minus the cost basis. The price comes from the
+  latest depot statement or holdings view you uploaded; the column *Price date* names its day.
+  Without such a document the field stays empty.
+- **Income**: dividends, distributions and interest of the security (accrued interest of a bond
+  counts here). **Taxes** have a column of their own and are never part of cost basis or proceeds.
+  **Costs** names all fees; those of buys and sales are contained in cost basis and realized gain
+  already.
+- **Result** (before taxes): realized + income − other costs, for all time plus the unrealized
+  gain.
+
+Above the table are the totals of the depot; they include the closed positions (the switch *Also
+closed positions* shows them in the table). *Year* limits realized gain, income, costs and taxes to
+one year; cost basis and unrealized gain stay the state of today. Further columns (Realized,
+Income, Costs, Taxes, Result after taxes, Price date) are shown through *Columns*. The tabs *Lots*
+and *Sales* explain the numbers of the selected position lot by lot.
+
+Two columns point at gaps in the books:
+
+- *Difference to the gain stated by the bank*: if the settlement of a sale states its gain, the
+  computed one is compared with it. A difference mostly means that an earlier buy is missing or the
+  cost of an opening balance is wrong.
+- *Sold without holding* appears when more was sold than the books held: a buy, an opening balance
+  or a depot transfer is missing.
+
+Special transactions are entered by hand (*Transactions*, *New transaction*) with their kind:
+*Opening* for an opening balance (the shares and, as value, what they cost), *Transfer* for a depot
+transfer (the shares leave or arrive at their cost, without a gain), *Split* for a changed number
+of shares without value. Dividend and income settlements are uploaded into the depot like other
+documents; this document type was built without a real sample - if your document does not fit,
+the inbox states the reason.
+
 ## Accounts
 
 Every account has a type: *Asset* (bank account, depot, a single security position), *Liability*

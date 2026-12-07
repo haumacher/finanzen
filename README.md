@@ -448,6 +448,82 @@ ohne Online-Dienst.
   bleibt, solange die Postings nicht aufgehen, und wird zu `Balanced`, sobald
   sie es tun.
 
+### Gewinne der Depotpositionen (#23)
+
+**Gebucht werden Tatsachen, Gewinne werden berechnet.** Ein Kauf bucht +Stück
+und +EUR auf das Positionskonto, ein Verkauf −Stück und −EUR (Kurswert);
+Gebühren, Steuern und Stückzinsen sind eigene Postings. Es gibt kein
+Gewinn-Posting und kein gespeichertes Ergebnis: Ein realisierter Gewinn hängt
+an der ganzen Vorgeschichte, und ein später importierter älterer Kauf würde
+jeden gespeicherten Wert verfälschen. Alle Zahlen kommen aus
+seiteneffektfreien Funktionen über die Postings (`haumacher.de.finanzen.ledger`:
+`Lots` rechnet, `Gains` liest die Bücher, `GainFunctions` stellt sie als
+TL-Script `finGain…` bereit).
+
+- **Lose, FIFO** je Positionskonto: Die Postings werden Tag für Tag genommen
+  (`PostingOrder`; innerhalb eines Tages Zugänge vor Abgängen). Ein Posting mit
+  positivem Betrag eröffnet ein Los (Stück; Einstand = sein Wert plus die
+  Kosten seiner Buchung), eines mit negativem verbraucht die ältesten Lose.
+  **Realisierter Gewinn** eines Verkaufs = Erlös (−Wert des Postings minus die
+  Kosten der Buchung) − Einstand der verbrauchten Lose. Die übrigen Lose sind
+  der **Einstand** der Position.
+- **Kosten, Steuern, Erträge** entscheidet das Konto des Postings: der
+  Kategorie-Schlüssel des Kontos oder des nächsten Kontos darüber (`fee`,
+  `expense` → Kosten; `tax` → Steuern; `interest`, `dividend`,
+  `distribution`, `income` → Erträge), ohne Schlüssel die Kontoart (Aufwand →
+  Kosten, Ertrag → Erträge). In der Buchung eines Kaufs oder Verkaufs gehören
+  sie zum Wertpapier-Posting; bei mehreren Wertpapier-Postings nach der Größe
+  der Werte verteilt. Kosten stecken im Einstand bzw. mindern den Erlös;
+  **Steuern** werden getrennt summiert und sind nie Teil von Einstand oder
+  Erlös; **Stückzinsen** (Kategorie `interest`) sind Ertrag der Position –
+  negativ beim Kauf, positiv beim Verkauf.
+- **Erträge außerhalb eines Handels** (Dividende, Ausschüttung, Zinsen) haben
+  kein Posting auf der Position. Das Ertrags- und die Steuer-Postings nennen
+  das Wertpapier (`Posting.instrument`); sie zählen für die Position dieses
+  Wertpapiers in dem Depot, zu dem ihr Dokument gehört (`Document.account`),
+  sonst für die einzige Position des Wertpapiers. Gibt es mehrere und sagt
+  kein Dokument, welche, zählen sie nur beim Wertpapier (Seite „Wertpapiere“).
+- **Unrealisierter Gewinn** = Kurswert − Einstand. Kurswert = Bestand × Wert
+  eines Stücks im Referenz-Snapshot der Position (Wert ÷ Stück des Snapshots –
+  das ist auch bei Prozentnotiz und Fremdwährungskurs EUR –, sonst sein Kurs);
+  das Kursdatum ist der Stichtag dieses Snapshots. Ohne Bestand oder ohne
+  Kurs gibt es keinen (leer, nicht 0).
+- **Sonderfälle**: Anfangsbestand (Buchungsart `Opening`, sein Wert ist der
+  Einstand) und Depotübertrag herein (Art `Transfer`, positiver Betrag)
+  eröffnen ein Los zum gebuchten Wert; Depotübertrag hinaus (Art `Transfer`,
+  negativer Betrag) verbraucht Lose zum Einstand ohne Gewinn, der gebuchte
+  Wert zählt nicht; Split (Art `Split`, Wert 0) skaliert die Stückzahl der
+  offenen Lose, der Einstand bleibt; ein Posting ohne Stück mit Wert
+  (Kapitalrückzahlung) ändert den Einstand der offenen Lose. Ein Verkauf von
+  mehr als dem Bestand rechnet den ungedeckten Teil mit Einstand 0 und meldet
+  ihn als „Verkauft ohne Bestand“ – es fehlt ein Kauf; nichts bricht ab.
+- **Zeitraum**: realisierter Gewinn, Erträge, Kosten und Steuern für ein Jahr
+  oder insgesamt; Einstand und unrealisierter Gewinn sind der Stand von heute.
+  **Ergebnis** (vor Steuern) = realisiert + Erträge − Kosten außerhalb von
+  Käufen und Verkäufen (die Handelskosten stecken schon in Einstand und
+  realisiertem Gewinn), über die ganze Zeit zuzüglich des unrealisierten
+  Gewinns; ein einzelnes Jahr hat keinen eigenen unrealisierten Gewinn, weil
+  die Bücher keinen Kurs zu seinem Beginn kennen. Depot = Summe seiner
+  Positionen, auch der aufgelösten.
+- **Gewinn laut Bank**: Nennt eine Verkaufsabrechnung ihren
+  Veräußerungsgewinn, steht er als Referenzwert am Wertpapier-Posting
+  (`Posting.statedGain`, wie `statedBalance`). Die Depots-Seite zeigt die
+  Abweichung des FIFO-Gewinns davon; ungleich 0 heißt meist: ein früherer Kauf
+  fehlt oder der Einstand eines Anfangsbestands stimmt nicht. Der Status des
+  Dokuments ändert sich dadurch nicht.
+- **Dokumenttyp `ING:Ertragsabrechnung`** (Dividendengutschrift,
+  Ertragsgutschrift, Ausschüttung, Zinsgutschrift): eine ausgeglichene Buchung
+  aus Gutschrift auf dem Verrechnungskonto, Bruttoertrag auf der Kategorie
+  `dividend`/`distribution`/`interest` und Steuern auf `tax`, Ertrag und
+  Steuern mit dem Wertpapier. **Ohne echtes Muster geschrieben** (nach dem
+  Aufbau der Wertpapierabrechnung, mit erfundenen Testdokumenten); dasselbe
+  gilt für das Lesen des Gewinns laut Bank. Was ein echtes Dokument anders
+  druckt, zeigt sich als „passt nicht“ oder als fehlgeschlagene Prüfung, nicht
+  als falsche Buchung.
+- **Nicht enthalten**: zeitgewichtete Rendite je Jahr, steuerliche
+  Sonderregeln (Teilfreistellung, Vorabpauschale, Verlusttöpfe) – die Bank
+  rechnet den steuerlichen Gewinn danach, die Abweichung zeigt es.
+
 ### Zuordnen: Gegenkonto, Vorschläge, Regeln (#21)
 
 Eine Auszugszeile kennt nur die Seite ihres Kontos und ist `Unbalanced`. Die
@@ -601,6 +677,9 @@ Posting                       Eintrag auf einem Konto
   assignedBy enum?            Manual | History | Rule | Automatic: gesetzt an einem Posting, das eine
                               Zuordnung in die Buchung gebracht hat (nur diese nimmt „Zuordnung
                               zurücknehmen“ zurück)
+  instrument → Instrument?    das Wertpapier, für das ein Posting auf einem anderen Konto als seiner
+                              Position steht (Ertrag einer Dividende, deren Steuer, eine Gebühr); die
+                              Kosten und Steuern eines Handels brauchen es nicht (#23)
                               -- was die Bank zu der Bewegung sagt; schreibt nur der Import, alles optional --
   bookingDate, valueDate      Buchungstag und Valuta der Bank auf diesem Konto
   counterparty, counterpartyAccount, counterpartyBic, counterpartyEmail
@@ -612,6 +691,8 @@ Posting                       Eintrag auf einem Konto
   statedBalance Double?       Saldo nach der Zeile laut Bank (Referenzwert, nie die Wahrheit)
   originalAmount, originalCurrency, exchangeRate           Fremdwährung
   price, tradingVenue, executionTime                       Wertpapier-Posting eines Handels
+  statedGain Double?          Veräußerungsgewinn laut Verkaufsabrechnung am Wertpapier-Posting
+                              (Referenzwert; der Gewinn der Bücher wird aus den Losen berechnet, #23)
   sources   PostingSource[]   composite: je Dokument, das die Bewegung nennt, eine Quelle; die erste ist
                               das Dokument, aus dem gebucht wurde (leer bei Postings von Hand)
   sourceDocuments Document[]  berechnet: die Dokumente der Quellen
@@ -716,6 +797,7 @@ Drei Designentscheidungen, die das Verhalten prägen:
 | Import-Pipeline (#4) | Upload mit Inhalts-Hash und Duplikat-Schutz, Erkennung des Dokumenttyps, generischer Buchungsschritt (`haumacher.de.finanzen.importer`), Gründe im Eingang, erneuter Import; eine Buchung aus mehreren Quellen wird einmal gebucht (#18); Konto des Dokuments, Upload in der Kontosicht, Konto aus Dokument anlegen (#16, #13); siehe „Import-Pipeline“ |
 | Zuordnen (#21) | Gegenkonto für viele Zeilen in einem Befehl oder direkt in der Zeile, Vorschläge aus Regeln und aus früheren Buchungen, Regeln-Seite, automatische Regeln beim Import mit Markierung, Filter und Zurücknehmen, Umbuchungen zwischen eigenen Konten in beiden Reihenfolgen; siehe „Zuordnen“ |
 | Inhaber (#22, erster Schritt) | Konten gehören einem oder mehreren Benutzern, Unterkonten erben; Spalte und Filter „Meine Konten“ auf Konten und Depots; Vorschlag der Inhaber beim Anlegen eines Kontos aus einem Dokument. Keine Anteile, keine Sichtbarkeit je Inhaber |
+| Gewinne der Depotpositionen (#23) | FIFO-Lose, Einstand, realisierter und unrealisierter Gewinn, Erträge, Kosten, Steuern und Ergebnis je Position, Depot und Wertpapier, für ein Jahr oder insgesamt – berechnet, nie gebucht (`finGain…`); Gewinn laut Bank als Referenzwert; `ING:Ertragsabrechnung` und das Lesen des Gewinns laut Bank ohne echtes Muster; siehe „Gewinne der Depotpositionen“ |
 | Buchungs-Store + Aggregation | Parser-Ergebnis → Buchungen/Snapshots steht; Bestand und Buchwert je Depotposition berechnet die Depots-Seite (`finLedger…`); Salden als Modell-Attribut und Summen übergeordneter Konten offen (#8) |
 | UI (React-Views) | Eingang, Konten (Baum mit Institut und Kennung + Kontoblatt), Depots (Positionen je Depot mit Stückzahl, Buchwert und Abgleich gegen den neuesten Snapshot), Buchungen (mit Postings und Summe), Dokumente, Wertpapiere, Institute, Bestandsabgleich; mobil nutzbar (`adaptive-detail`). Upload in der Kontosicht (Reiter „Dokumente“ auf Konten und Depots) und auf der Dokumente-Seite, dort auch „Importieren / neu parsen“, „Konto zuweisen“, „Konto aus Dokument anlegen“ und der Reiter „Mögliche Dubletten“; Eingang und Journal zeigen Konto, Auftraggeber/Empfänger und Betrag je Buchung; Snapshots entstehen nur aus Dokumenten (kein Anlegen von Hand) |
 

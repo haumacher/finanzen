@@ -35,11 +35,21 @@ public class ArtificialSettlementLayout {
 
 	private String _depotLabel = "Direkt-Depot Nr.";
 
+	private String _depot = "1234567890";
+
 	/**
 	 * Starts a settlement with the lines every settlement has, up to the trading venue.
 	 */
 	public static ArtificialSettlementLayout order(String orderType, String unit, String quantity, String priceUnit,
 			String price) {
+		return order(orderType, unit, quantity, priceUnit, price, "11.11.2032");
+	}
+
+	/**
+	 * Starts a settlement executed at the given day.
+	 */
+	public static ArtificialSettlementLayout order(String orderType, String unit, String quantity, String priceUnit,
+			String price, String executionDay) {
 		return new ArtificialSettlementLayout()
 			.row("Wertpapierabrechnung", orderType, null)
 			.row("Ordernummer", "777888999.001", null)
@@ -49,7 +59,49 @@ public class ArtificialSettlementLayout {
 			.row("Nominale", unit, quantity)
 			.row("Kurs", priceUnit, price)
 			.row("Handelsplatz", "Testhandel", null)
-			.row("Ausführungstag", "11.11.2032", null);
+			.row("Ausführungstag", executionDay, null);
+	}
+
+	/**
+	 * Starts the settlement of an income of the security of {@link #order}: the title alone on its
+	 * line, the security and the quantity held.
+	 */
+	public static ArtificialSettlementLayout income(String title, String quantity) {
+		return new ArtificialSettlementLayout()
+			.row(title, null, null)
+			.row("ISIN (WKN)", "YY0000TEST25 (TEST02)", null)
+			.row("Wertpapierbezeichnung", "Artificial Industries Corp.", null)
+			.row(null, "Reg.Shares (Test)/1 YY-,000001", null)
+			.row("Nominale", "Stück", quantity);
+	}
+
+	/**
+	 * Another security than the one {@link #order} and {@link #income} print.
+	 */
+	public ArtificialSettlementLayout security(String isin, String wkn, String name) {
+		for (int n = 0; n < _rows.size(); n++) {
+			if ("ISIN (WKN)".equals(_rows.get(n).label())) {
+				_rows.set(n, new Row("ISIN (WKN)", isin + " (" + wkn + ")", null));
+			} else if ("Wertpapierbezeichnung".equals(_rows.get(n).label())) {
+				_rows.set(n, new Row("Wertpapierbezeichnung", name, null));
+				// The second line of the name of the standard security.
+				_rows.set(n + 1, new Row(null, "Reg.Shares (Test)", null));
+			}
+		}
+		return this;
+	}
+
+	/**
+	 * Another depot and settlement account than the standard ones; called after {@link #end}.
+	 */
+	public ArtificialSettlementLayout accounts(String depot, String iban) {
+		_depot = depot;
+		for (int n = 0; n < _rows.size(); n++) {
+			if ("Abrechnungs-IBAN".equals(_rows.get(n).label())) {
+				_rows.set(n, new Row("Abrechnungs-IBAN", iban, null));
+			}
+		}
+		return this;
 	}
 
 	/** A line of the main block: label, value and, for an amount, the right-aligned number. */
@@ -65,8 +117,13 @@ public class ArtificialSettlementLayout {
 
 	/** The end amount and the lines below it. */
 	public ArtificialSettlementLayout end(String label, String number) {
+		return end(label, number, "13.11.2032");
+	}
+
+	/** The end amount and the lines below it, with the given value date. */
+	public ArtificialSettlementLayout end(String label, String number, String valueDay) {
 		return eur(label, number).row("Abrechnungs-IBAN", "DE00 1234 5678 9012 3456 78", null)
-			.row("Valuta", "13.11.2032", null);
+			.row("Valuta", valueDay, null);
 	}
 
 	/** Continues the main block on a second page from the line added next. */
@@ -98,7 +155,7 @@ public class ArtificialSettlementLayout {
 		String colon = _colons ? ":" : "";
 		pdf.text(330f, 168.6f, "Depotinhaber" + colon).words(429.3f, 168.6f, "Erika Mustermann");
 		pdf.words(429.3f, 180.9f, "Max Mustermann");
-		pdf.text(330f, 194.1f, _depotLabel + colon).text(429.3f, 194.1f, "1234567890");
+		pdf.text(330f, 194.1f, _depotLabel + colon).text(429.3f, 194.1f, _depot);
 		pdf.text(330f, 206.7f, "Datum" + colon).text(429.3f, 206.7f, "12.11.2032");
 		pdf.text(330f, 219.0f, "Seite" + colon).text(429.3f, 219.0f, page);
 	}
@@ -126,7 +183,9 @@ public class ArtificialSettlementLayout {
 			if (row.label() != null) {
 				pdf.text(66.6f, y, row.label());
 			}
-			pdf.text(236.7f, y, row.value());
+			if (row.value() != null && !row.value().isEmpty()) {
+				pdf.text(236.7f, y, row.value());
+			}
 			if (row.number() != null) {
 				pdf.right(401f, y, row.number());
 			}

@@ -1,0 +1,292 @@
+/*
+ * Copyright (c) 2026 haumacher.de. All Rights Reserved
+ */
+package haumacher.de.finanzen.ledger;
+
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
+/**
+ * The lots of one position by the rule "first in, first out": what was acquired first is disposed of
+ * first. Pure arithmetic without access to the books; {@link Gains} feeds it with the postings of a
+ * position account in their order.
+ *
+ * <ul>
+ * <li>{@link #open An acquisition} (buy, opening balance, transfer in) opens a lot with its quantity
+ * and its cost.</li>
+ * <li>{@link #sell A sale} consumes the oldest lots. Its gain is its proceeds minus the cost of what
+ * it consumed.</li>
+ * <li>{@link #transferOut A transfer out} consumes the oldest lots at their cost: no gain but its own
+ * costs.</li>
+ * <li>{@link #split A split} changes the quantity of all open lots by one factor; their cost stays,
+ * so the cost per unit changes.</li>
+ * <li>{@link #adjust An adjustment} changes the cost of the open lots without changing their
+ * quantity (a repayment of capital).</li>
+ * </ul>
+ *
+ * <p>
+ * Nothing here fails on books that are incomplete: a disposal of more than the lots hold consumes
+ * what is there, counts the rest with a cost of zero and records it as {@link #uncovered()}.
+ * </p>
+ */
+public final class Lots {
+
+	/**
+	 * A lot: what one acquisition brought, and what is left of it.
+	 *
+	 * @param key
+	 *        What the caller identifies the acquisition by (its posting).
+	 * @param day
+	 *        The day of the acquisition.
+	 * @param quantity
+	 *        The quantity acquired, in the units of today: a later split has changed it.
+	 * @param cost
+	 *        What the acquired quantity cost, including the costs of the acquisition.
+	 * @param remaining
+	 *        The quantity that is not disposed of yet.
+	 * @param remainingCost
+	 *        The cost of the remaining quantity.
+	 */
+	public record Lot(Object key, LocalDate day, double quantity, double cost, double remaining, double remainingCost) {
+
+		/** The cost of one unit of the lot, 0 for a lot without quantity. */
+		public double unitCost() {
+			return quantity == 0 ? 0 : cost / quantity;
+		}
+
+		/** Whether something of the lot is left. */
+		public boolean isOpen() {
+			return remaining >= Positions.QUANTITY_TOLERANCE;
+		}
+	}
+
+	/**
+	 * A disposal: a sale or a transfer out.
+	 *
+	 * @param key
+	 *        What the caller identifies the disposal by (its posting).
+	 * @param day
+	 *        The day of the disposal.
+	 * @param quantity
+	 *        The quantity disposed of (positive).
+	 * @param proceeds
+	 *        What the sale brought after its own costs; for a transfer the cost of what left.
+	 * @param cost
+	 *        The cost of the lots consumed.
+	 * @param gain
+	 *        Proceeds minus cost; for a transfer minus its own costs.
+	 * @param uncovered
+	 *        The part of the quantity no lot was there for; it is contained in the gain with a cost
+	 *        of zero.
+	 * @param transfer
+	 *        Whether the quantity was transferred out instead of sold.
+	 */
+	public record Disposal(Object key, LocalDate day, double quantity, double proceeds, double cost, double gain,
+			double uncovered, boolean transfer) {
+		// Pure data.
+	}
+
+	private static final class Open {
+		final Object _key;
+
+		final LocalDate _day;
+
+		double _quantity;
+
+		double _cost;
+
+		double _remaining;
+
+		double _remainingCost;
+
+		Open(Object key, LocalDate day, double quantity, double cost) {
+			_key = key;
+			_day = day;
+			_quantity = quantity;
+			_cost = cost;
+			_remaining = quantity;
+			_remainingCost = cost;
+		}
+
+		boolean isOpen() {
+			return _remaining >= Positions.QUANTITY_TOLERANCE;
+		}
+	}
+
+	private final List<Open> _lots = new ArrayList<>();
+
+	private final List<Disposal> _disposals = new ArrayList<>();
+
+	private double _uncovered;
+
+	/**
+	 * An acquisition opens a lot.
+	 *
+	 * @param quantity
+	 *        The quantity acquired (positive).
+	 * @param cost
+	 *        What it cost, including the costs of the acquisition.
+	 */
+	public void open(Object key, LocalDate day, double quantity, double cost) {
+		_lots.add(new Open(key, day, quantity, cost));
+	}
+
+	/**
+	 * A sale consumes the oldest lots.
+	 *
+	 * @param quantity
+	 *        The quantity sold (positive).
+	 * @param proceeds
+	 *        What the sale brought, after its own costs.
+	 * @return The disposal with its gain.
+	 */
+	public Disposal sell(Object key, LocalDate day, double quantity, double proceeds) {
+		double[] consumed = consume(quantity);
+		Disposal disposal = new Disposal(key, day, quantity, proceeds, consumed[0], proceeds - consumed[0], consumed[1], false);
+		_disposals.add(disposal);
+		return disposal;
+	}
+
+	/**
+	 * A transfer out consumes the oldest lots at their cost.
+	 *
+	 * @param quantity
+	 *        The quantity transferred (positive).
+	 * @param costs
+	 *        The costs of the transfer itself: its only result.
+	 * @return The disposal.
+	 */
+	public Disposal transferOut(Object key, LocalDate day, double quantity, double costs) {
+		double[] consumed = consume(quantity);
+		Disposal disposal = new Disposal(key, day, quantity, consumed[0], consumed[0], -costs, consumed[1], true);
+		_disposals.add(disposal);
+		return disposal;
+	}
+
+	/**
+	 * A split (or a merger of shares): the quantity of the position changes by the given quantity
+	 * without a payment. The open lots are scaled by one factor, their cost stays.
+	 *
+	 * @param delta
+	 *        The quantity added (positive) or taken (negative).
+	 * @return Whether there was a position to split. Without one, an added quantity is a lot without
+	 *         cost, and a taken one is uncovered.
+	 */
+	public boolean split(Object key, LocalDate day, double delta) {
+		double held = quantity();
+		if (held < Positions.QUANTITY_TOLERANCE || held + delta < -Positions.QUANTITY_TOLERANCE) {
+			if (delta > 0) {
+				open(key, day, delta, 0);
+			} else {
+				consume(-delta);
+			}
+			return false;
+		}
+		double factor = (held + delta) / held;
+		for (Open lot : _lots) {
+			if (lot.isOpen()) {
+				// The whole lot in the units after the split, so that it stays comparable with what is left.
+				lot._quantity *= factor;
+				lot._remaining *= factor;
+			}
+		}
+		return true;
+	}
+
+	/**
+	 * Changes the cost of the open lots, each by its share of the quantity held: a payment that
+	 * belongs to the position without changing its quantity.
+	 *
+	 * @param value
+	 *        What was paid (positive: the cost increases) or received (negative).
+	 */
+	public void adjust(Object key, LocalDate day, double value) {
+		double held = quantity();
+		if (held < Positions.QUANTITY_TOLERANCE) {
+			// Nothing is held: what was received is a gain, what was paid a loss.
+			_disposals.add(new Disposal(key, day, 0, -value, 0, -value, 0, false));
+			return;
+		}
+		for (Open lot : _lots) {
+			if (lot.isOpen()) {
+				double share = value * lot._remaining / held;
+				lot._cost += share;
+				lot._remainingCost += share;
+			}
+		}
+	}
+
+	/** Consumes the oldest lots; returns the cost consumed and the quantity no lot was there for. */
+	private double[] consume(double quantity) {
+		double open = quantity;
+		double cost = 0;
+		for (Open lot : _lots) {
+			if (open < Positions.QUANTITY_TOLERANCE) {
+				break;
+			}
+			if (!lot.isOpen()) {
+				continue;
+			}
+			if (lot._remaining - open < Positions.QUANTITY_TOLERANCE) {
+				// The rest of the lot, with all of its cost: no remainder of a rounding stays behind.
+				open -= lot._remaining;
+				cost += lot._remainingCost;
+				lot._remaining = 0;
+				lot._remainingCost = 0;
+			} else {
+				double part = lot._remainingCost * open / lot._remaining;
+				cost += part;
+				lot._remaining -= open;
+				lot._remainingCost -= part;
+				open = 0;
+			}
+		}
+		double uncovered = open < Positions.QUANTITY_TOLERANCE ? 0 : open;
+		_uncovered += uncovered;
+		return new double[] { cost, uncovered };
+	}
+
+	/** All lots in the order they were opened, also those that are consumed. */
+	public List<Lot> lots() {
+		List<Lot> result = new ArrayList<>();
+		for (Open lot : _lots) {
+			result.add(new Lot(lot._key, lot._day, lot._quantity, lot._cost, lot.isOpen() ? lot._remaining : 0,
+				lot.isOpen() ? lot._remainingCost : 0));
+		}
+		return result;
+	}
+
+	/** All disposals in their order. */
+	public List<Disposal> disposals() {
+		return Collections.unmodifiableList(_disposals);
+	}
+
+	/** The quantity the open lots hold. */
+	public double quantity() {
+		double sum = 0;
+		for (Open lot : _lots) {
+			if (lot.isOpen()) {
+				sum += lot._remaining;
+			}
+		}
+		return sum;
+	}
+
+	/** The cost of the open lots: the cost basis of the position. */
+	public double costBasis() {
+		double sum = 0;
+		for (Open lot : _lots) {
+			if (lot.isOpen()) {
+				sum += lot._remainingCost;
+			}
+		}
+		return sum;
+	}
+
+	/** The quantity that was disposed of without a lot: the books lack an acquisition. */
+	public double uncovered() {
+		return _uncovered;
+	}
+}

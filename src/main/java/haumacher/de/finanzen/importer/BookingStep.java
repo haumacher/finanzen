@@ -95,6 +95,15 @@ import haumacher.de.finanzen.parser.result.ProposedTransaction;
  * </p>
  *
  * <p>
+ * <b>The security of a posting</b>: a proposed posting on a money or category account may name a
+ * security ({@link ProposedPosting#instrument()}: the income of a dividend, its taxes). The
+ * instrument is found or created like the one of a snapshot position and stored in
+ * <code>Posting.instrument</code>. A result with such a posting has no posting on the depot, so the
+ * depot it states as its account ({@link ParseResult#account()}) must be known like the depot of a
+ * settlement; that depot gets the position account of the security, if it has none.
+ * </p>
+ *
+ * <p>
  * <b>One booking, several sources</b>: a line of a statement is booked once, from whichever
  * documents it arrives.
  * </p>
@@ -561,10 +570,17 @@ public class BookingStep {
 	}
 
 	private void resolveAll() {
+		boolean namesSecurity = false;
 		for (ProposedTransaction transaction : _result.transactions()) {
 			for (ProposedPosting posting : transaction.postings()) {
 				check(posting.account());
+				namesSecurity |= posting.instrument() != null;
 			}
+		}
+		if (namesSecurity && _result.account() != null) {
+			// Income of a security has no posting on its depot: the depot the document names must be
+			// known all the same, it says which position the income is for.
+			check(_result.account());
 		}
 		for (ProposedSnapshot snapshot : _result.snapshots()) {
 			if (snapshot.account() instanceof AccountRef.Category) {
@@ -1084,6 +1100,7 @@ public class BookingStep {
 		posting.tUpdateByName("amount", Double.valueOf(proposed.amount().doubleValue()));
 		posting.tUpdateByName("value", Double.valueOf(proposed.value().doubleValue()));
 		posting.tUpdateByName("memo", memo(proposed));
+		posting.tUpdateByName("instrument", security(proposed));
 		for (Map.Entry<String, Object> attribute : proposed.bankAttributes().entrySet()) {
 			posting.tUpdateByName(attribute.getKey(), stored(attribute.getValue()));
 		}
@@ -1192,6 +1209,27 @@ public class BookingStep {
 		return duplicate;
 	}
 
+	/**
+	 * The security a proposed posting is for (<code>Posting.instrument</code>), created with the
+	 * data of the document if unknown. If the document belongs to a depot, the depot gets the
+	 * position account of the security, if it has none: a dividend proves the position, also where
+	 * no buy is booked, and the Depots page shows its income there.
+	 *
+	 * @return The <code>finanzen:Instrument</code>, <code>null</code> if the posting names none.
+	 */
+	private TLObject security(ProposedPosting proposed) {
+		ProposedPosting.Security security = proposed.instrument();
+		if (security == null) {
+			return null;
+		}
+		TLObject instrument = instrument(security.isin(), security.wkn(), security.name());
+		if (_documentAccount != null && Accounts.hasIdentifier(_documentAccount, DEPOT_NUMBER)
+			&& positionAccounts(_documentAccount, instrument).isEmpty()) {
+			positionAccount(_documentAccount, instrument);
+		}
+		return instrument;
+	}
+
 	/** Counterparty and purpose as one line, <code>null</code> if there is neither. */
 	private static String title(String counterparty, String purpose) {
 		List<String> parts = new ArrayList<>();
@@ -1247,6 +1285,9 @@ public class BookingStep {
 		TLObject first = PostingSources.first(posting);
 		String rowKey = rowKey(proposed);
 		boolean authoritative = rowKey != null && first != null && rowKey.equals(Fin.text(first, "lineHash"));
+		if (posting.tValueByName("instrument") == null && proposed.instrument() != null) {
+			posting.tUpdateByName("instrument", security(proposed));
+		}
 		for (Map.Entry<String, Object> attribute : proposed.bankAttributes().entrySet()) {
 			String name = attribute.getKey();
 			Object stated = stored(attribute.getValue());
@@ -1334,13 +1375,7 @@ public class BookingStep {
 			if (!existing.isEmpty()) {
 				return existing.get(0);
 			}
-			TLObject account = Fin.create("Account");
-			account.tUpdateByName("name", instrument.tValueByName("name"));
-			account.tUpdateByName("accountType", Fin.classifier("AccountType", "Asset"));
-			account.tUpdateByName("parent", depot);
-			account.tUpdateByName("instrument", instrument);
-			index(account);
-			return account;
+			return positionAccount(depot, instrument);
 		} else {
 			AccountRef.Category category = (AccountRef.Category) ref;
 			List<TLObject> existing = accounts(CATEGORY, category.category());
@@ -1359,6 +1394,17 @@ public class BookingStep {
 			index(account);
 			return account;
 		}
+	}
+
+	/** Creates the account of the position of a security in a depot. */
+	private TLObject positionAccount(TLObject depot, TLObject instrument) {
+		TLObject account = Fin.create("Account");
+		account.tUpdateByName("name", instrument.tValueByName("name"));
+		account.tUpdateByName("accountType", Fin.classifier("AccountType", "Asset"));
+		account.tUpdateByName("parent", depot);
+		account.tUpdateByName("instrument", instrument);
+		index(account);
+		return account;
 	}
 
 	/**

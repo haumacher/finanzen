@@ -48,9 +48,26 @@ import java.util.Map;
  * @param bankAttributes
  *        What the bank states about the movement, by attribute name; without <code>null</code>
  *        values.
+ * @param instrument
+ *        The security a posting on another account than its position is for (the income of a
+ *        dividend, its taxes), for <code>Posting.instrument</code>; <code>null</code> for none.
  */
 public record ProposedPosting(AccountRef account, BigDecimal amount, BigDecimal value, String memo,
-		String sourceLineHash, Integer sourceLine, Map<String, Object> bankAttributes) {
+		String sourceLineHash, Integer sourceLine, Map<String, Object> bankAttributes, Security instrument) {
+
+	/**
+	 * A security by its bank-side identifiers.
+	 *
+	 * @param isin
+	 *        The ISIN.
+	 * @param wkn
+	 *        The WKN, <code>null</code> if not stated.
+	 * @param name
+	 *        The name, <code>null</code> if not stated.
+	 */
+	public record Security(String isin, String wkn, String name) {
+		// Pure data.
+	}
 
 	/**
 	 * The bank attributes of a posting in the order of the model, each with the type of its value in
@@ -81,6 +98,7 @@ public record ProposedPosting(AccountRef account, BigDecimal amount, BigDecimal 
 		attributes.put("price", BigDecimal.class);
 		attributes.put("tradingVenue", String.class);
 		attributes.put("executionTime", LocalDateTime.class);
+		attributes.put("statedGain", BigDecimal.class);
 		BANK_ATTRIBUTES = Collections.unmodifiableMap(attributes);
 	}
 
@@ -113,10 +131,25 @@ public record ProposedPosting(AccountRef account, BigDecimal amount, BigDecimal 
 	}
 
 	/**
+	 * Creates a {@link ProposedPosting} that names no security.
+	 */
+	public ProposedPosting(AccountRef account, BigDecimal amount, BigDecimal value, String memo, String sourceLineHash,
+			Integer sourceLine, Map<String, Object> bankAttributes) {
+		this(account, amount, value, memo, sourceLineHash, sourceLine, bankAttributes, null);
+	}
+
+	/**
 	 * Creates a {@link ProposedPosting} without row key, position and bank attributes.
 	 */
 	public ProposedPosting(AccountRef account, BigDecimal amount, BigDecimal value, String memo) {
-		this(account, amount, value, memo, null, null, Map.of());
+		this(account, amount, value, memo, null, null, Map.of(), null);
+	}
+
+	/**
+	 * This posting for the given security.
+	 */
+	public ProposedPosting withInstrument(Security security) {
+		return new ProposedPosting(account, amount, value, memo, sourceLineHash, sourceLine, bankAttributes, security);
 	}
 
 	/**
@@ -125,21 +158,21 @@ public record ProposedPosting(AccountRef account, BigDecimal amount, BigDecimal 
 	public ProposedPosting with(String name, Object attribute) {
 		Map<String, Object> attributes = new LinkedHashMap<>(bankAttributes);
 		attributes.put(name, attribute);
-		return new ProposedPosting(account, amount, value, memo, sourceLineHash, sourceLine, attributes);
+		return new ProposedPosting(account, amount, value, memo, sourceLineHash, sourceLine, attributes, instrument);
 	}
 
 	/**
 	 * This posting with the given row key.
 	 */
 	public ProposedPosting withSourceLineHash(String rowKey) {
-		return new ProposedPosting(account, amount, value, memo, rowKey, sourceLine, bankAttributes);
+		return new ProposedPosting(account, amount, value, memo, rowKey, sourceLine, bankAttributes, instrument);
 	}
 
 	/**
 	 * This posting with the given position in its document.
 	 */
 	public ProposedPosting withSourceLine(Integer line) {
-		return new ProposedPosting(account, amount, value, memo, sourceLineHash, line, bankAttributes);
+		return new ProposedPosting(account, amount, value, memo, sourceLineHash, line, bankAttributes, instrument);
 	}
 
 	/** The day the bank booked the line on the account, <code>null</code> if not stated. */
@@ -185,6 +218,11 @@ public record ProposedPosting(AccountRef account, BigDecimal amount, BigDecimal 
 	/** The trading venue, <code>null</code> if not stated. */
 	public String tradingVenue() {
 		return (String) bankAttributes.get("tradingVenue");
+	}
+
+	/** The gain the settlement of a sale states, <code>null</code> if not stated. */
+	public BigDecimal statedGain() {
+		return (BigDecimal) bankAttributes.get("statedGain");
 	}
 
 	/** The time of the execution of a trade, <code>null</code> if not stated. */

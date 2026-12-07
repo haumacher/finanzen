@@ -1,10 +1,54 @@
 <?xml version="1.0" encoding="utf-8" ?>
 
-<!-- The instruments (securities) beside the selected instrument and the accounts holding it. -->
+<!--
+	The instruments (securities) beside the selected instrument and the accounts holding it. The tab
+	"Gains" sums the numbers of the Depots page over the positions of the instrument in all depots,
+	plus income, costs and taxes that name the instrument without the books saying which position
+	they are for (finGainSummary, haumacher.de.finanzen.ledger.Gains); nothing of it is stored.
+-->
 <view>
 	<channels>
 		<channel name="selectedInstrument"
 			type="finanzen:Instrument"
+		/>
+		<!-- The year the gains are summed for, as text; empty: all time. -->
+		<channel name="year"/>
+		<derived-channel name="gains"
+			expr="if($selectedInstrument == null, null, finGainSummary($selectedInstrument, $year))"
+			inputs="selectedInstrument, year"
+			observed-types="finanzen:Posting, finanzen:Transaction, finanzen:Account, finanzen:Snapshot, finanzen:SnapshotPosition"
+		/>
+		<derived-channel name="gain_costBasis"
+			expr="if($gains == null, null, $gains['costBasis'])"
+			inputs="gains"
+		/>
+		<derived-channel name="gain_realized"
+			expr="if($gains == null, null, $gains['realized'])"
+			inputs="gains"
+		/>
+		<derived-channel name="gain_unrealized"
+			expr="if($gains == null, null, $gains['unrealized'])"
+			inputs="gains"
+		/>
+		<derived-channel name="gain_income"
+			expr="if($gains == null, null, $gains['income'])"
+			inputs="gains"
+		/>
+		<derived-channel name="gain_costs"
+			expr="if($gains == null, null, $gains['costs'])"
+			inputs="gains"
+		/>
+		<derived-channel name="gain_taxes"
+			expr="if($gains == null, null, $gains['taxes'])"
+			inputs="gains"
+		/>
+		<derived-channel name="gain_result"
+			expr="if($gains == null, null, $gains['result'])"
+			inputs="gains"
+		/>
+		<derived-channel name="gain_resultAfterTaxes"
+			expr="if($gains == null, null, $gains['resultAfterTaxes'])"
+			inputs="gains"
 		/>
 	</channels>
 	<adaptive-detail id="main"
@@ -86,6 +130,38 @@
 							attribute="kind"
 							hide-when-compact="true"
 						/>
+						<computed-column name="costBasis"
+							hide-when-compact="true"
+							type="tl.core:Double"
+							visible="false"
+						>
+							<label>
+								<en>Cost basis</en>
+								<de>Einstand</de>
+							</label>
+							<value>finGainCostBasis($row)</value>
+							<annotations>
+								<format>
+									<decimal pattern="#,##0.00"/>
+								</format>
+							</annotations>
+						</computed-column>
+						<computed-column name="result"
+							hide-when-compact="true"
+							type="tl.core:Double"
+							visible="false"
+						>
+							<label>
+								<en>Result</en>
+								<de>Ergebnis</de>
+							</label>
+							<value>finGainResult($row, null)</value>
+							<annotations>
+								<format>
+									<decimal pattern="#,##0.00"/>
+								</format>
+							</annotations>
+						</computed-column>
 					</columns>
 					<rows>all(`finanzen:Instrument`)</rows>
 				</table>
@@ -117,6 +193,157 @@
 								<field attribute="wkn"/>
 								<field attribute="kind"/>
 							</form>
+						</panel>
+					</tab>
+					<tab id="gains"
+						route="none"
+					>
+						<label>
+							<en>Gains</en>
+							<de>Gewinne</de>
+						</label>
+						<panel id="gains-panel">
+							<title>
+								<en>Gains over all depots</en>
+								<de>Gewinne über alle Depots</de>
+							</title>
+							<fields
+								max-columns="3"
+								with-inset="true"
+							>
+								<value-input
+									clearable="true"
+									inputs="selectedInstrument"
+									options="finGainYears($selectedInstrument)"
+									type="tl.core:String"
+									value="year"
+								>
+									<label>
+										<en>Year (empty: all)</en>
+										<de>Jahr (leer: alle)</de>
+									</label>
+								</value-input>
+								<value-input
+									readonly="true"
+									type="tl.core:Double"
+									value="gain_costBasis"
+								>
+									<label>
+										<en>Cost basis (EUR)</en>
+										<de>Einstand (EUR)</de>
+									</label>
+									<annotations>
+										<format>
+											<decimal pattern="#,##0.00"/>
+										</format>
+									</annotations>
+								</value-input>
+								<value-input
+									readonly="true"
+									type="tl.core:Double"
+									value="gain_realized"
+								>
+									<label>
+										<en>Realized gain (EUR)</en>
+										<de>Realisierter Gewinn (EUR)</de>
+									</label>
+									<annotations>
+										<format>
+											<decimal pattern="#,##0.00"/>
+										</format>
+									</annotations>
+								</value-input>
+								<value-input
+									readonly="true"
+									type="tl.core:Double"
+									value="gain_unrealized"
+								>
+									<label>
+										<en>Unrealized gain (EUR)</en>
+										<de>Unrealisierter Gewinn (EUR)</de>
+									</label>
+									<annotations>
+										<format>
+											<decimal pattern="#,##0.00"/>
+										</format>
+									</annotations>
+								</value-input>
+								<value-input
+									readonly="true"
+									type="tl.core:Double"
+									value="gain_income"
+								>
+									<label>
+										<en>Income (EUR)</en>
+										<de>Erträge (EUR)</de>
+									</label>
+									<annotations>
+										<format>
+											<decimal pattern="#,##0.00"/>
+										</format>
+									</annotations>
+								</value-input>
+								<value-input
+									readonly="true"
+									type="tl.core:Double"
+									value="gain_costs"
+								>
+									<label>
+										<en>Costs (EUR)</en>
+										<de>Kosten (EUR)</de>
+									</label>
+									<annotations>
+										<format>
+											<decimal pattern="#,##0.00"/>
+										</format>
+									</annotations>
+								</value-input>
+								<value-input
+									readonly="true"
+									type="tl.core:Double"
+									value="gain_taxes"
+								>
+									<label>
+										<en>Taxes (EUR)</en>
+										<de>Steuern (EUR)</de>
+									</label>
+									<annotations>
+										<format>
+											<decimal pattern="#,##0.00"/>
+										</format>
+									</annotations>
+								</value-input>
+								<value-input
+									readonly="true"
+									type="tl.core:Double"
+									value="gain_result"
+								>
+									<label>
+										<en>Result before taxes (EUR)</en>
+										<de>Ergebnis vor Steuern (EUR)</de>
+									</label>
+									<annotations>
+										<format>
+											<decimal pattern="#,##0.00"/>
+										</format>
+									</annotations>
+								</value-input>
+								<value-input
+									readonly="true"
+									type="tl.core:Double"
+									value="gain_resultAfterTaxes"
+								>
+									<label>
+										<en>Result after taxes (EUR)</en>
+										<de>Ergebnis nach Steuern (EUR)</de>
+									</label>
+									<annotations>
+										<format>
+											<decimal pattern="#,##0.00"/>
+										</format>
+									</annotations>
+								</value-input>
+							</fields>
 						</panel>
 					</tab>
 					<tab id="accounts"

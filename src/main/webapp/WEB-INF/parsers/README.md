@@ -31,6 +31,7 @@ interaction context (a session thread has one).
 | Document type | Document | Result |
 |---|---|---|
 | `ING:Wertpapierabrechnung` | Settlement of a securities order (PDF, one or more pages): buy or sell, shares or bonds, also in a foreign currency | one balanced transaction |
+| `ING:Ertragsabrechnung` | Settlement of an income of a security (PDF): dividend, distribution, interest. **Written without a real sample** | one balanced transaction without a posting on the position; income and taxes name the security |
 | `ING:Bestandsdetails` | Detail view of one security of a depot (PDF) | one snapshot of the position of that security |
 | `ING:Jahresdepotauszug` | Annual depot statement (PDF, several pages; any number of positions, also none) | one snapshot of the depot with all positions |
 | `ING:Umsatzanzeige` | Export of a current account (CSV), in two layouts, in any of the usual charsets and separators | one one-sided transaction per line, the balance as snapshot |
@@ -267,6 +268,55 @@ document does, also where it needs no text for its own key.
   rate. The posting of the security gets `originalAmount`, `originalCurrency`, `exchangeRate`. The
   end amount must be in EUR (`amounts in EUR` fails otherwise, or without rate).
 
+- **Gain stated by a sale** (optional, `statedGain` on the posting of the security): a line anywhere
+  from the title page on that names it (`Veräußerungsgewinn`, `Veräußerungsverlust`,
+  `Veräußerungsergebnis`, `Gewinn/Verlust`, `Kursgewinn`, `Kursverlust`) and ends with a number,
+  optionally followed by `EUR`. A minus before or behind the number, or a label naming a loss only,
+  makes it negative. A line naming another currency, and several such lines with different amounts,
+  are not read. No settlement of a sale was available: the labels are assumptions. The value is a
+  reference only - the booking step stores it, the Depots page compares it with the gain of the
+  lots; it never changes the status of the document.
+
+`ING:Ertragsabrechnung` (dividend, distribution, interest of a security) is **written without a
+real sample**, as the sibling of `ING:Wertpapierabrechnung`: the same depot header, a main block of
+one field per line from the title down to `Valuta`. Its assumptions:
+
+- **Title**: the first line of the main block, one of the list `titles` of the script
+  (`Dividendengutschrift`, `Ertragsgutschrift`, `Ertragsabrechnung`, `Ausschüttung`,
+  `Zinsgutschrift`, ...). A title naming a dividend gives the kind `Dividend` and the category
+  `dividend`, one starting with `Zins` gives `Interest` and `interest`, any other `Distribution`
+  and `distribution`. A document without such a title, depot header or `Valuta` does not fit - so
+  the script and those of the other document types refuse each other's documents.
+- **Read by labels**: `ISIN (WKN)`, `Wertpapierbezeichnung`; optional `Nominale` (`Stück 25`, `25
+  Stück` or a nominal value), the income per unit (`Zins-/Dividendensatz`, `Ausschüttung pro
+  Stück`, ...), `Ex-Tag`, `Zahltag` (the day of the transaction; else the value date); the gross
+  amount (the first line starting with `Brutto...` that ends with an amount); the end amount (the
+  line containing `zu Ihren Gunsten` or `zu Ihren Lasten`); `Abrechnungs-IBAN`, `Valuta`.
+- **Every line with an amount** between gross and end amount is a posting, whatever its label:
+  taxes (`Kapitalertragsteuer`, `Solidaritätszuschlag`, `Kirchensteuer`, `Quellensteuer`, `KapSt`,
+  `QuSt`, ...; the label may contain a rate in percent) on the category `tax`, anything else on
+  `fee`. Sums (`Zwischensumme`, `Netto`, a second `Brutto ...`, the converted amount) are no
+  postings. Deductions reduce the amount, printed unsigned or with a minus - the reading that
+  explains the end amount is taken.
+- **Foreign currency**: the exchange rate is the number in parentheses of the first rate line
+  (`Umg. z. Dev.-Kurs (1,083)`), else the last number of it (`Devisenkurs`, `Umrechnungskurs`,
+  `Wechselkurs`; foreign units per EUR); amounts in the foreign currency are divided by it. The
+  gross amount in EUR is a second `Brutto ...` line in EUR, else the converted one; if that explains
+  the end amount up to one cent per converted line, the gross amount takes the cent of rounding, so
+  that the transaction balances. The income posting gets `originalAmount`, `originalCurrency` and
+  `exchangeRate`.
+- **Result**: the end amount on the settlement account (`valueDate`), the gross amount negative on
+  the income category (`accountType` `Income`), the deductions positive on their categories. The
+  position gets no posting (its quantity does not change). Income and deductions carry
+  `"instrument"`, and the result states `"account": {"depot"}`: the depot must be known (an unknown
+  one stops the document like a settlement of an order), and the booking step creates the position
+  account of the security in it, if there is none.
+- **Checks**: `amounts in EUR`; `quantity * income per unit = gross amount` (compared only where
+  the document prints a number of shares and an income per unit in the currency of the gross
+  amount; tolerant of the rounding of the income per unit); `gross amount - deductions = end
+  amount`. An informational line with an amount that is no deduction therefore fails the last
+  check: the document is Inconsistent, not booked wrongly.
+
 `ING:Jahresdepotauszug` and `ING:Bestandsdetails` find their labels tolerant of case, spacing and
 a colon. The statement reads a position that is split by a page break as one, ends the table of a
 page at the closing line, a carry-over or the small print of the footer, and may have one position
@@ -329,6 +379,9 @@ place, e.g. `transactions[0].postings[1].value: number expected, found text`.
 	"memo":    "<text>",                                   a remark, e.g. the label of a fee
 	"sourceLineHash": "<row key>",                         see below
 	"sourceLine":     <whole number from 1 on>,            position of the line in the document, see below
+	"instrument":     { "isin": "...", "wkn": "...", "name": "..." },
+	                                                       the security a posting on another account than
+	                                                       its position is for, see below
 
 	what the bank states about the movement, all optional (same names as finanzen:Posting):
 	"bookingDate":         <date>,                         the day the bank booked the line
@@ -351,7 +404,9 @@ place, e.g. `transactions[0].postings[1].value: number expected, found text`.
 	"exchangeRate":        <number>,
 	"price":               <number>,                       per unit in EUR, on the security of a trade
 	"tradingVenue":        "<text>",
-	"executionTime":       <date-time>                     as finFindDateTime() returns it
+	"executionTime":       <date-time>,                    as finFindDateTime() returns it
+	"statedGain":          <number>                        the gain (negative: loss) a sale states, on the
+	                                                       security of the sale
 }
 
 <account> = { "iban": "<IBAN without spaces>" }                              a cash account
@@ -400,6 +455,15 @@ place, e.g. `transactions[0].postings[1].value: number expected, found text`.
   and `valueDate` on the posting of the settlement account. `counterpartyAccount`,
   `counterpartyBic`, `counterpartyEmail`, `relatedReference`, `invoiceNumber` and
   `endToEndReference` are filled by no script yet.
+- **`instrument`** (optional, `ProposedPosting.instrument()`, for `Posting.instrument`): the
+  security a posting on a money or category account is for - the income of a dividend, its taxes -
+  by `isin` (mandatory), `wkn` and `name`. The booking step finds or creates the instrument like
+  the one of a snapshot position. The postings of a trade need none: costs and taxes in the
+  transaction of a security posting belong to it. A result with such a posting states the depot as
+  its `account`; the evaluation (`haumacher.de.finanzen.ledger.Gains`) then counts the posting for
+  the position of the security in that depot.
+- **`statedGain`**: a reference value like `statedBalance`. Nothing is booked from it; the gain of
+  a sale is computed from the lots of the position and compared with it.
 - **`description`** is a title of the transaction, stored when the booking step creates the
   transaction and never written again. Nothing of a document may be in the description only.
 - **`sourceLineHash`** (optional, `ProposedPosting.sourceLineHash()`, for

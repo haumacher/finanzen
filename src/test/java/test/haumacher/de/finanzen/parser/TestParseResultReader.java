@@ -242,7 +242,7 @@ public class TestParseResultReader extends TestCase {
 		value = valid();
 		this.<Map<String, Object>> at(value, "transactions", 0, "postings", 0).put("note", "x");
 		assertMalformed(
-			"transactions[0].postings[0]: unknown entry 'note', expected one of [account, amount, value, memo, sourceLineHash, sourceLine, "
+			"transactions[0].postings[0]: unknown entry 'note', expected one of [account, amount, value, memo, sourceLineHash, sourceLine, instrument, "
 				+ String.join(", ", ProposedPosting.BANK_ATTRIBUTES.keySet()) + "]",
 			value);
 
