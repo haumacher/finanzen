@@ -1,0 +1,215 @@
+/*
+ * Copyright (c) 2026 haumacher.de. All Rights Reserved
+ */
+package haumacher.de.finanzen.parser;
+
+import java.awt.geom.Rectangle2D;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Optional;
+import java.util.function.Predicate;
+
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.common.PDRectangle;
+import org.apache.pdfbox.text.PDFTextStripper;
+import org.apache.pdfbox.text.TextPosition;
+
+/**
+ * All text runs of one page with their positions: the base block of the parser pipeline.
+ *
+ * <p>
+ * A parser searches anchors in a page ({@link #findFirst(Predicate)}, {@link #anchor(String)}),
+ * computes regions relative to them ({@link Region}) and reads the text of such a region
+ * ({@link #textInRegion(Rectangle2D)}).
+ * </p>
+ *
+ * <p>
+ * Coordinates are PDF points (1/72 inch) with the origin in the top left corner of the page, x
+ * growing to the right and y growing downwards.
+ * </p>
+ */
+public final class PageText {
+
+	/**
+	 * A contiguous text fragment as PDFBox delivers it: typically a word, or a cell content written
+	 * with real space characters.
+	 *
+	 * @param text
+	 *        The text of the run.
+	 * @param x
+	 *        The left edge.
+	 * @param y
+	 *        The vertical position PDFBox reports for the run (its base line). The run counts as
+	 *        covering the range from <code>y</code> to {@link #bottom()}.
+	 * @param w
+	 *        The width.
+	 * @param h
+	 *        The glyph height.
+	 */
+	public record TextRun(String text, float x, float y, float w, float h) {
+
+		/**
+		 * The right edge.
+		 */
+		public float right() {
+			return x + w;
+		}
+
+		/**
+		 * The lower edge.
+		 */
+		public float bottom() {
+			return y + h;
+		}
+	}
+
+	private final float _width;
+
+	private final float _height;
+
+	private final List<TextRun> _runs;
+
+	private PageText(float width, float height, List<TextRun> runs) {
+		_width = width;
+		_height = height;
+		_runs = List.copyOf(runs);
+	}
+
+	/**
+	 * Creates a {@link PageText} from already known runs.
+	 *
+	 * @param width
+	 *        The page width.
+	 * @param height
+	 *        The page height.
+	 * @param runs
+	 *        The runs in reading order (top to bottom, left to right).
+	 */
+	public static PageText of(float width, float height, List<TextRun> runs) {
+		return new PageText(width, height, runs);
+	}
+
+	/**
+	 * Reads all text runs of the page with the given zero-based index.
+	 */
+	public static PageText of(PDDocument doc, int pageIndex) throws IOException {
+		RunCollector collector = new RunCollector();
+		collector.setSortByPosition(true);
+		collector.setStartPage(pageIndex + 1);
+		collector.setEndPage(pageIndex + 1);
+		collector.getText(doc);
+		PDRectangle box = doc.getPage(pageIndex).getMediaBox();
+		return new PageText(box.getWidth(), box.getHeight(), collector._collected);
+	}
+
+	/**
+	 * The page width.
+	 */
+	public float width() {
+		return _width;
+	}
+
+	/**
+	 * The page height.
+	 */
+	public float height() {
+		return _height;
+	}
+
+	/**
+	 * The runs of the page in reading order (top to bottom, left to right).
+	 */
+	public List<TextRun> runs() {
+		return _runs;
+	}
+
+	/**
+	 * The first run whose text fulfills the given predicate.
+	 */
+	public Optional<TextRun> findFirst(Predicate<String> pred) {
+		return _runs.stream().filter(r -> pred.test(r.text())).findFirst();
+	}
+
+	/**
+	 * The first run below the given vertical position whose text fulfills the given predicate.
+	 */
+	public Optional<TextRun> findFirstAfter(float minY, Predicate<String> pred) {
+		return _runs.stream().filter(r -> r.y() > minY && pred.test(r.text())).findFirst();
+	}
+
+	/**
+	 * The first run with exactly the given text.
+	 *
+	 * @throws ParseBlockException
+	 *         If there is none.
+	 */
+	public TextRun anchor(String exact) {
+		return findFirst(exact::equals)
+			.orElseThrow(() -> new ParseBlockException("Anchor not found: '" + exact + "'"));
+	}
+
+	/**
+	 * The first run below the given vertical position whose text fulfills the given predicate.
+	 *
+	 * @param description
+	 *        What was searched, for the message of the failure.
+	 * @throws ParseBlockException
+	 *         If there is none.
+	 */
+	public TextRun anchorAfter(float minY, Predicate<String> pred, String description) {
+		return findFirstAfter(minY, pred).orElseThrow(
+			() -> new ParseBlockException("Anchor not found below y=" + minY + ": " + description));
+	}
+
+	/**
+	 * The text of a rectangular region.
+	 *
+	 * <p>
+	 * A run belongs to the region if its center is inside. The runs are sorted by (y, x); runs on
+	 * the same line (tolerance: half the glyph height) are joined by a space, lines by a newline.
+	 * </p>
+	 */
+	public String textInRegion(Rectangle2D area) {
+		List<TextRun> inRegion = _runs.stream()
+			.filter(r -> area.contains(r.x() + r.w() / 2, r.y() + r.h() / 2))
+			.sorted(Comparator.<TextRun> comparingDouble(TextRun::y).thenComparingDouble(TextRun::x))
+			.toList();
+
+		StringBuilder sb = new StringBuilder();
+		TextRun prev = null;
+		for (TextRun r : inRegion) {
+			if (prev != null) {
+				boolean sameLine = Math.abs(r.y() - prev.y()) < Math.max(prev.h(), r.h()) / 2;
+				sb.append(sameLine ? ' ' : '\n');
+			}
+			sb.append(r.text());
+			prev = r;
+		}
+		return sb.toString();
+	}
+
+	private static class RunCollector extends PDFTextStripper {
+
+		final List<TextRun> _collected = new ArrayList<>();
+
+		RunCollector() {
+			super();
+		}
+
+		@Override
+		protected void writeString(String text, List<TextPosition> positions) {
+			if (positions.isEmpty()) {
+				return;
+			}
+			TextPosition first = positions.get(0);
+			TextPosition last = positions.get(positions.size() - 1);
+			float x = first.getXDirAdj();
+			float y = first.getYDirAdj();
+			float w = (last.getXDirAdj() + last.getWidthDirAdj()) - x;
+			float h = first.getHeightDir();
+			_collected.add(new TextRun(text, x, y, w, h));
+		}
+	}
+}

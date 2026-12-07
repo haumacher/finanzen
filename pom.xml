@@ -96,6 +96,12 @@
                 <artifactId>tl-service-openapi-server</artifactId>
         </dependency>
 
+		<!-- PDF text with glyph positions for the document parsers (haumacher.de.finanzen.parser). -->
+		<dependency>
+			<groupId>org.apache.pdfbox</groupId>
+			<artifactId>pdfbox</artifactId>
+		</dependency>
+
 		<!-- Tests -->
 		<dependency>
 			<groupId>com.top-logic</groupId>
