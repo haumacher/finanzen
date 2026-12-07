@@ -149,7 +149,7 @@ public record ArtificialIbanAccountCsv(String createdAt, String iban, String per
 
 	/**
 	 * The text of the file as the bank writes it: semicolons, a cell in quotes only where it
-	 * contains the separator or a quote, lines ending with CR LF.
+	 * contains the separator, a quote or a line break, lines ending with CR LF.
 	 */
 	public String text() {
 		return text(';', false);
@@ -196,7 +196,7 @@ public record ArtificialIbanAccountCsv(String createdAt, String iban, String per
 				out.append(separator);
 			}
 			String cell = n < cells.length ? cells[n] : "";
-			if (cell.indexOf(separator) >= 0 || cell.indexOf('"') >= 0) {
+			if (cell.indexOf(separator) >= 0 || cell.indexOf('"') >= 0 || cell.indexOf('\n') >= 0) {
 				out.append('"').append(cell.replace("\"", "\"\"")).append('"');
 			} else {
 				out.append(cell);

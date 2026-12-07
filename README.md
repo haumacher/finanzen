@@ -244,7 +244,27 @@ ohne Online-Dienst.
      der App-Texte, umbenennbar, weil das Konto über den Identifier
      wiedergefunden wird).
   3. *Buchen*: `Transaction` + `Posting`s und `Snapshot` +
-     `SnapshotPosition`s mit `sourceDocument`; danach der Snapshot-Abgleich.
+     `SnapshotPosition`s; danach der Snapshot-Abgleich und der Abgleich der
+     Salden je Zeile.
+- **Die Auszugszeile gehört zum Posting** (verlustfreier Import): eine Zeile
+  eines Kontoauszugs ist eine Bewegung auf einem Konto. Alles, was die Bank
+  dazu sagt, steht in Attributen des Postings auf diesem Konto, jede Spalte
+  wörtlich (der Verwendungszweck mit Zeilenumbrüchen und inneren
+  Leerzeichen; nur die Auffüllung um die Zelle entfällt): `bookingDate`,
+  `valueDate`, `counterparty`, `purpose`, `bookingText`, `reference`,
+  `statedBalance`, …, dazu `sourceDocument` und der Zeilenschlüssel
+  `sourceLineHash`. Es gibt keinen Rohdaten-Blob. Die Buchung behält, was
+  ihren Postings gemeinsam ist: `executedAt` setzt der Import aus dem
+  Dokument (bei einer Auszugszeile der Buchungstag), `description` ist ein
+  Titel, den der Import **nur beim Anlegen** aus Gegenseite und
+  Verwendungszweck vorbelegt und danach nie überschreibt. `memo` ist ein
+  freier Text des Nutzers; der Import schreibt dort nur die Bezeichnung
+  eines Gebührenbetrags einer Abrechnung („Provision“). Bei einer
+  Wertpapierabrechnung stehen Ordernummer (`reference`), Kurs (`price`),
+  Handelsplatz und Ausführungszeit am Wertpapier-Posting, die Valuta am
+  Posting des Verrechnungskontos (dort bewegt sich an diesem Tag das Geld;
+  Wertpapier- und Gebühren-Posting bekommen keine). Die Buchungen eines
+  Dokuments sind die mit einem Posting, das es als `sourceDocument` nennt.
 - **Snapshot-Abgleich**: ein Snapshot ist Referenzdatum und wird gespeichert,
   sobald die Checks des Skripts bestehen. Verglichen wird mit den Postings
   bis einschließlich Stichtag:
@@ -254,18 +274,70 @@ ohne Online-Dienst.
     ebenfalls eine Abweichung.
   - Snapshot einer **Depotposition** (Depot + ISIN): nur diese Position.
   - Snapshot eines **Bankkontos** (IBAN) mit `totalValue`: Σ `value` der
-    Postings des Kontos gegen den Saldo (Toleranz ein halber Cent).
+    Postings des Kontos gegen den Saldo (Toleranz ein halber Cent). Der
+    Grund nennt, was verglichen wird: `Balance of <Konto> on <Datum>:
+    postings sum to X (Y of it from this document), the bank states Z;
+    difference D.` — Y ist der Anteil der Zeilen dieses Dokuments (jetzt
+    gebucht oder über den Zeilenschlüssel wiedererkannt), D = Z − X (positiv:
+    in den Büchern fehlt etwas).
 
   Eine Abweichung löscht nichts: das Dokument wird `Inconsistent`, und
   `parseError` nennt je Position gebuchte und Snapshot-Menge.
+- **Reihenfolge der Zeilen eines Kontos**
+  (`haumacher.de.finanzen.ledger.PostingOrder`, überall dort, wo Zeilen
+  nacheinander aufgelistet oder aufsummiert werden — Kontoblatt, Abgleich der
+  Salden je Zeile): nach `bookingDate` (ersatzweise `executedAt` der Buchung),
+  dann nach Quelldokument und `sourceLine`. `sourceLine` ist die Position der
+  Zeile in ihrem Dokument, 1 = die **älteste** Zeile, auch wenn die Datei die
+  neueste zuerst nennt (die Skripte der Umsatzanzeige füllen sie; das Layout
+  mit IBAN nennt seine Sortierung). Sie ist nur innerhalb eines Dokuments
+  vergleichbar und bleibt mit `sourceDocument` am Posting, auch wenn dieselbe
+  Zeile später aus einem anderen Export wiedererkannt wird. Zeilen eines Tages
+  aus **verschiedenen** Dokumenten haben keine von der Bank definierte
+  Reihenfolge; als Konvention kommt das zuerst hochgeladene Dokument zuerst,
+  von Hand angelegte Postings zuletzt. Ein laufender Saldo wird daraus
+  berechnet und **nirgends gespeichert**.
+- **Saldo je Zeile** (`statedBalance`): nennt ein Auszug nach jeder Zeile den
+  Saldo, wird er nach dem Buchen je Konto von der ältesten zur neuesten Zeile
+  (`sourceLine`) mit den Postings verglichen (ein Posting zählt am Buchungstag der Bank,
+  sonst am Tag seiner Buchung):
+  - *Anfang*: der Saldo vor der ersten Zeile (ihr Saldo minus ihr Wert) muss
+    die Summe der Postings vor deren Tag sein. Wenn nicht, ist die Historie
+    des Kontos unvollständig; das wird in **einer** Zeile gemeldet (`Stated
+    balance of <Konto>: opening difference <x> before <Datum>: …`), die
+    einzelnen Zeilen werden dann nicht verglichen.
+  - *Je Zeile*: Σ Postings bis einschließlich der Zeile gegen den genannten
+    Saldo. Postings anderer Herkunft zählen ab dem Tag nach ihrem Datum; am
+    eigenen Tag vor den Zeilen dieses Dokuments, wenn sie aus einem früher
+    hochgeladenen Dokument stammen, sonst erst mit der letzten Zeile dieses
+    Tages (die Konvention von oben). Gemeldet wird eine Zeile, deren
+    Differenz nicht die der Zeile davor ist — eine falsche oder fehlende
+    Buchung also einmal, mit ihrem Datum: `Stated balance of <Konto> on
+    <Datum>: the postings up to and including this line sum to X, the bank
+    states Z; difference D.`
+
+  Auch hier bleibt alles gebucht; das Dokument wird `Inconsistent`.
 - **Idempotenz / erneuter Import**: ein erneuter Import ersetzt das frühere
-  Ergebnis des Dokuments — die Buchungen und Snapshots mit diesem
-  `sourceDocument` werden gelöscht und neu angelegt (Einschränkung:
-  Änderungen, die ein Nutzer an ihnen vorgenommen hat, gehen dabei
-  verloren). Buchungen mit Zeilenschlüssel (`sourceLineHash`, CSV) bleiben
-  dagegen stehen und werden über Schlüssel + Konto wiedererkannt, auch aus
-  einem überlappenden Export eines anderen Dokuments. Schlägt ein erneuter
-  Import fehl, bleibt das frühere Ergebnis gebucht; der Grund sagt das.
+  Ergebnis des Dokuments — seine Snapshots und die Buchungen, deren Postings
+  das Dokument nennen und keinen Zeilenschlüssel haben (PDF-Dokumente),
+  werden gelöscht und neu angelegt (Einschränkung: Änderungen, die ein Nutzer
+  an ihnen vorgenommen hat, gehen dabei verloren).
+  **Idempotenz je Posting**: ein Posting mit Zeilenschlüssel
+  (`sourceLineHash`, CSV) bleibt stehen und wird über Schlüssel + Konto
+  wiedererkannt, aus demselben Dokument, aus einem überlappenden Export und
+  aus dem anderen Layout. Die Zeile wird nicht noch einmal gebucht; die
+  Bank-Attribute des vorhandenen Postings werden mit den Werten des
+  Dokuments aufgefrischt — ein vorhandener Wert wird nie durch „leer“
+  ersetzt (das alte Layout kennt weder Referenz noch Saldo). Sonst wird
+  nichts angefasst: Betrag, Wert und `memo` des Postings, `description`,
+  `kind`, `executedAt` der Buchung und vom Nutzer ergänzte Gegen-Postings
+  bleiben; `sourceDocument` nennt weiter das Dokument, aus dem die Zeile
+  zuerst gebucht wurde (ein späterer überlappender Export zeigt deshalb nur
+  seine neuen Zeilen als „Buchungen aus dem Dokument“). Ein Übertrag zwischen
+  zwei eigenen Konten, importiert aus beiden Auszügen, bleibt vorerst zwei
+  einseitige Buchungen, jedes Posting mit seinen eigenen Bank-Attributen.
+  Schlägt ein erneuter Import fehl, bleibt das frühere Ergebnis gebucht; der
+  Grund sagt das.
 - **Ergebnis am Dokument**: `parseStatus` `Parsed` (kein `parseError`),
   `Inconsistent` oder `Failed`; `parseError` enthält die Gründe als
   technische englische Texte, einer pro Zeile; `documentType`,
@@ -318,13 +390,13 @@ Document                      Quelldokument oder Beleg
   extractedJson text           Audit-Trail der Parser-Extraktion
   notes        string?
 
-Transaction                   eine Buchung mit ≥2 Postings (einseitig, solange Unbalanced)
-  executedAt, valueDate, description
+Transaction                   eine Buchung mit ≥2 Postings (einseitig, solange Unbalanced);
+                              hält, was ihren Postings gemeinsam ist
+  executedAt                  der wirtschaftliche Tag (Import: aus dem Dokument)
+  description                 freier Titel; vom Import nur beim Anlegen vorbelegt
   kind          enum           Buy | Sell | Dividend | Credit | Transfer | … (Hinweis, nicht semantisch)
   balanceStatus enum           Balanced | Unbalanced | Inconsistent — vom Modell berechnet (BalanceStatusRule)
   postings      Posting[]      composite, Σ value muss 0 sein
-  sourceDocument Document?
-  sourceLineHash string?       CSV-Dedup-Key
   attachedDocuments Document[]
   notes         text?
 
@@ -332,7 +404,22 @@ Posting                       Eintrag auf einem Konto
   account                     Konto-Ref
   amount    Double            in der Commodity des Kontos (EUR oder Stück)
   value     Double            Bewertung in EUR (für Balance-Check)
-  memo      String?
+  memo      String?           freier Text des Nutzers
+                              -- was die Bank zu der Bewegung sagt; schreibt nur der Import, alles optional --
+  bookingDate, valueDate      Buchungstag und Valuta der Bank auf diesem Konto
+  counterparty, counterpartyAccount, counterpartyBic, counterpartyEmail
+  purpose   String?           Verwendungszweck wie geschrieben (mehrzeilig)
+  bookingText                 Buchungstext der Bank ("Lastschrift")
+  reference                   Referenz der Bank; beim Wertpapier-Posting die Ordernummer
+  relatedReference, invoiceNumber
+  endToEndReference, mandateReference, creditorId          SEPA
+  statedBalance Double?       Saldo nach der Zeile laut Bank (Referenzwert, nie die Wahrheit)
+  originalAmount, originalCurrency, exchangeRate           Fremdwährung
+  price, tradingVenue, executionTime                       Wertpapier-Posting eines Handels
+  sourceDocument Document?    Dokument, aus dem das Posting zuerst gebucht wurde
+  sourceLine Integer?         Zeile in diesem Dokument, 1 = dessen älteste Zeile (Reihenfolge innerhalb
+                              eines Tages; nur innerhalb eines Dokuments vergleichbar)
+  sourceLineHash String?      Zeilenschlüssel für den idempotenten Import (CSV)
 
 Snapshot                      Stichtagsbestand zur Validierung
   account, snapshotDate, totalValue

@@ -2,6 +2,8 @@
 
 <!--
 	The journal: all transactions, newest first, beside the selected transaction with its postings.
+	A posting carries what the bank states about its movement (dates, counterparty, purpose,
+	references, the document it came from); the transaction has the title and what is common.
 	The sum of the values of the postings is computed here from the stored postings for display. The
 	balance status is not set by this view: the model computes it in every commit that changes the
 	postings (haumacher.de.finanzen.ledger.BalanceStatusRule), so that an unbalanced transaction is
@@ -89,10 +91,6 @@
 							attribute="executedAt"
 							sort="DESC"
 						/>
-						<column
-							attribute="valueDate"
-							hide-when-compact="true"
-						/>
 						<column attribute="description"/>
 						<column
 							attribute="kind"
@@ -125,7 +123,6 @@
 						<leave-edit-mode/>
 					</save-action>
 					<field attribute="executedAt"/>
-					<field attribute="valueDate"/>
 					<field attribute="description"/>
 					<field attribute="kind"/>
 					<field
@@ -143,11 +140,132 @@
 						</label>
 					</value-input>
 					<composition-table attribute="postings">
+						<!--
+							What the bank states about a posting is written by the import only: read-only
+							here. A selection is displayed; the column selection of the table offers the rest.
+						-->
 						<columns>
 							<column attribute="account"/>
 							<column attribute="amount"/>
 							<column attribute="value"/>
+							<column
+								attribute="bookingDate"
+								readonly="true"
+							/>
+							<column
+								attribute="counterparty"
+								readonly="true"
+							/>
+							<column
+								attribute="purpose"
+								readonly="true"
+							/>
 							<column attribute="memo"/>
+							<column
+								attribute="valueDate"
+								readonly="true"
+								visible="false"
+							/>
+							<column
+								attribute="bookingText"
+								readonly="true"
+								visible="false"
+							/>
+							<column
+								attribute="reference"
+								readonly="true"
+								visible="false"
+							/>
+							<column
+								attribute="statedBalance"
+								readonly="true"
+								visible="false"
+							/>
+							<column
+								attribute="counterpartyAccount"
+								readonly="true"
+								visible="false"
+							/>
+							<column
+								attribute="counterpartyBic"
+								readonly="true"
+								visible="false"
+							/>
+							<column
+								attribute="counterpartyEmail"
+								readonly="true"
+								visible="false"
+							/>
+							<column
+								attribute="relatedReference"
+								readonly="true"
+								visible="false"
+							/>
+							<column
+								attribute="invoiceNumber"
+								readonly="true"
+								visible="false"
+							/>
+							<column
+								attribute="endToEndReference"
+								readonly="true"
+								visible="false"
+							/>
+							<column
+								attribute="mandateReference"
+								readonly="true"
+								visible="false"
+							/>
+							<column
+								attribute="creditorId"
+								readonly="true"
+								visible="false"
+							/>
+							<column
+								attribute="originalAmount"
+								readonly="true"
+								visible="false"
+							/>
+							<column
+								attribute="originalCurrency"
+								readonly="true"
+								visible="false"
+							/>
+							<column
+								attribute="exchangeRate"
+								readonly="true"
+								visible="false"
+							/>
+							<column
+								attribute="price"
+								readonly="true"
+								visible="false"
+							/>
+							<column
+								attribute="tradingVenue"
+								readonly="true"
+								visible="false"
+							/>
+							<column
+								attribute="executionTime"
+								readonly="true"
+								visible="false"
+							/>
+							<column
+								attribute="sourceDocument"
+								readonly="true"
+								visible="false"
+							/>
+							<column
+								attribute="sourceLine"
+								readonly="true"
+								visible="false"
+							/>
+							<column
+								attribute="sourceLineHash"
+								readonly="true"
+								visible="false"
+							/>
 						</columns>
 					</composition-table>
 					<group>
@@ -155,7 +273,6 @@
 							<en>Documents and notes</en>
 							<de>Dokumente und Notizen</de>
 						</label>
-						<field attribute="sourceDocument"/>
 						<field attribute="attachedDocuments"/>
 						<field attribute="notes"/>
 					</group>

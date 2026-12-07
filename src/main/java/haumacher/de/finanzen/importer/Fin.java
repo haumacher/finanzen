@@ -4,6 +4,7 @@
 package haumacher.de.finanzen.importer;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.Calendar;
 import java.util.Collection;
 import java.util.Date;
@@ -102,6 +103,23 @@ public final class Fin {
 		Calendar calendar = CalendarUtil.createCalendar();
 		calendar.clear();
 		calendar.set(day.getYear(), day.getMonthValue() - 1, day.getDayOfMonth(), 0, 0, 0);
+		return calendar.getTime();
+	}
+
+	/**
+	 * The value of a <code>tl.core:DateTime</code> attribute for the given local time as a document
+	 * prints it: that time in the system time zone.
+	 *
+	 * @return The value, <code>null</code> for no time.
+	 */
+	public static Date dateTime(LocalDateTime time) {
+		if (time == null) {
+			return null;
+		}
+		Calendar calendar = CalendarUtil.createCalendar();
+		calendar.clear();
+		calendar.set(time.getYear(), time.getMonthValue() - 1, time.getDayOfMonth(), time.getHour(), time.getMinute(),
+			time.getSecond());
 		return calendar.getTime();
 	}
 

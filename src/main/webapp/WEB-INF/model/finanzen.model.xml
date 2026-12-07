@@ -218,6 +218,10 @@
 			<!-- ==================================================== -->
 
 			<!--
+				A transaction holds what its postings have in common. What a bank says about a movement
+				on one account (dates, counterparty, purpose, references, the document and the line it
+				came from) belongs to the posting on that account.
+
 				The balance status is computed by BalanceStatusRule in the commit of every transaction
 				that creates a Transaction, changes its postings or the value of one of its postings.
 			-->
@@ -235,7 +239,6 @@
 				</annotations>
 				<attributes>
 					<property name="executedAt" type="tl.core:Date" mandatory="true"/>
-					<property name="valueDate" type="tl.core:Date"/>
 					<property name="description" type="tl.core:String"/>
 					<reference name="kind" type="finanzen:TransactionKind"/>
 					<reference name="balanceStatus" type="finanzen:BalanceStatus" mandatory="true"/>
@@ -247,8 +250,6 @@
 							</change-handlers>
 						</annotations>
 					</reference>
-					<reference name="sourceDocument" type="Document"/>
-					<property name="sourceLineHash" type="tl.core:String"/>
 					<property name="notes" type="tl.core:Text"/>
 					<reference name="attachedDocuments" type="Document"
 						multiple="true" ordered="true"/>
@@ -275,6 +276,48 @@
 						</annotations>
 					</property>
 					<property name="memo" type="tl.core:String"/>
+
+					<!--
+						What the bank states about the movement, written by the import only: every column
+						of a statement line as stated. None of it is the truth of the books; the stated
+						balance in particular is a reference value.
+					-->
+					<property name="bookingDate" type="tl.core:Date"/>
+					<property name="valueDate" type="tl.core:Date"/>
+					<property name="counterparty" type="tl.core:String"/>
+					<property name="counterpartyAccount" type="tl.core:String"/>
+					<property name="counterpartyBic" type="tl.core:String"/>
+					<property name="counterpartyEmail" type="tl.core:String"/>
+					<!-- As the bank wrote it, with its line breaks and inner spacing. -->
+					<property name="purpose" type="tl.core:String">
+						<annotations>
+							<multi-line/>
+						</annotations>
+					</property>
+					<property name="bookingText" type="tl.core:String"/>
+					<property name="reference" type="tl.core:String"/>
+					<property name="relatedReference" type="tl.core:String"/>
+					<property name="invoiceNumber" type="tl.core:String"/>
+					<property name="endToEndReference" type="tl.core:String"/>
+					<property name="mandateReference" type="tl.core:String"/>
+					<property name="creditorId" type="tl.core:String"/>
+					<property name="statedBalance" type="tl.core:Double"/>
+					<property name="originalAmount" type="tl.core:Double"/>
+					<property name="originalCurrency" type="tl.core:String"/>
+					<property name="exchangeRate" type="tl.core:Double"/>
+					<property name="price" type="tl.core:Double"/>
+					<property name="tradingVenue" type="tl.core:String"/>
+					<property name="executionTime" type="tl.core:DateTime"/>
+
+					<!-- Where the posting came from, and the identity of its line for the idempotent import. -->
+					<reference name="sourceDocument" type="Document"/>
+					<!--
+						The position of the line in the source document, 1 = its oldest line: the order of
+						the lines of one day. Comparable within one document only; it belongs to
+						sourceDocument and is never changed without it.
+					-->
+					<property name="sourceLine" type="tl.core:Integer"/>
+					<property name="sourceLineHash" type="tl.core:String"/>
 				</attributes>
 			</class>
 

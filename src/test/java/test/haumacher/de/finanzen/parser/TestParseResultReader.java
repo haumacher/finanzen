@@ -58,7 +58,6 @@ public class TestParseResultReader extends TestCase {
 				"list", list("a", dict("label", "Rabatt", "amount", Double.valueOf(-5.31)))),
 			"transactions", list(dict(
 				"executedAt", DAY,
-				"valueDate", DAY.plusDays(2),
 				"kind", "Buy",
 				"description", "Kauf Artificial Global Fund",
 				"postings", list(
@@ -115,7 +114,6 @@ public class TestParseResultReader extends TestCase {
 		assertEquals(1, result.transactions().size());
 		ProposedTransaction transaction = result.transactions().get(0);
 		assertEquals(DAY, transaction.executedAt());
-		assertEquals(DAY.plusDays(2), transaction.valueDate());
 		assertEquals("Buy", transaction.kind());
 		assertEquals("Kauf Artificial Global Fund", transaction.description());
 		assertEquals(List.of(
@@ -244,7 +242,9 @@ public class TestParseResultReader extends TestCase {
 		value = valid();
 		this.<Map<String, Object>> at(value, "transactions", 0, "postings", 0).put("note", "x");
 		assertMalformed(
-			"transactions[0].postings[0]: unknown entry 'note', expected one of [account, amount, value, memo]", value);
+			"transactions[0].postings[0]: unknown entry 'note', expected one of [account, amount, value, memo, sourceLineHash, sourceLine, "
+				+ String.join(", ", ProposedPosting.BANK_ATTRIBUTES.keySet()) + "]",
+			value);
 
 		value = valid();
 		this.<Map<String, Object>> at(value, "checks", 0).put("ok", Boolean.TRUE);

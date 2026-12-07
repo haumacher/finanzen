@@ -93,7 +93,7 @@
 							<de>Löschen</de>
 						</label>
 						<executability>
-							<disabled-if expr="if(!$selectedDocument.referers(`finanzen:Transaction#sourceDocument`).isEmpty(), #('There are transactions parsed from the document.'@en, 'Es gibt Buchungen aus dem Dokument.'@de), null)"/>
+							<disabled-if expr="if(!$selectedDocument.referers(`finanzen:Posting#sourceDocument`).isEmpty(), #('There are postings booked from the document.'@en, 'Es gibt Postings aus dem Dokument.'@de), null)"/>
 							<disabled-if expr="if(!$selectedDocument.referers(`finanzen:Snapshot#sourceDocument`).isEmpty(), #('There are snapshots taken from the document.'@en, 'Es gibt Snapshots aus dem Dokument.'@de), null)"/>
 						</executability>
 						<confirm expr="#('Delete document {0}?'@en, 'Dokument {0} löschen?'@de).fill($selectedDocument.get(`finanzen:Document#fileName`))"/>
@@ -258,7 +258,7 @@
 							</title>
 							<table id="transactions-table"
 								inputs="selectedDocument"
-								observed-types="finanzen:Transaction"
+								observed-types="finanzen:Transaction, finanzen:Posting"
 								types="finanzen:Transaction"
 							>
 								<columns>
@@ -273,7 +273,7 @@
 									/>
 									<column attribute="balanceStatus"/>
 								</columns>
-								<rows>$selectedDocument.referers(`finanzen:Transaction#sourceDocument`)</rows>
+								<rows>$selectedDocument.referers(`finanzen:Posting#sourceDocument`).map(p -> $p.container()).toSet()</rows>
 								<on-activate class="com.top_logic.layout.view.command.GenericViewCommand"
 									image="css:bi bi-box-arrow-up-right"
 								>

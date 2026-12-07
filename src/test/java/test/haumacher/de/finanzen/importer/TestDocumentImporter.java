@@ -8,6 +8,7 @@ import java.io.InputStream;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.Date;
 import java.util.LinkedHashMap;
@@ -67,6 +68,13 @@ public class TestDocumentImporter extends AbstractFinanzenTest {
 	private static final String INBOX_DOCUMENTS =
 		"all(`finanzen:Document`).filter(d -> [`finanzen:ParseStatus#Pending`, `finanzen:ParseStatus#Failed`, `finanzen:ParseStatus#Inconsistent`].containsElement($d.get(`finanzen:Document#parseStatus`)))";
 
+	/**
+	 * The rows of the transaction table of a document, see
+	 * <code>views/finanzen/documents.view.xml</code>: the transactions with a posting from it.
+	 */
+	private static final String DOCUMENT_TRANSACTIONS =
+		"$selectedDocument.referers(`finanzen:Posting#sourceDocument`).map(p -> $p.container()).toSet()";
+
 	/** One file: a generated PDF carries its creation time, so every generation has other bytes. */
 	private static final byte[] SINGLE_ORDER = ArtificialBuySettlement.SINGLE_ORDER.toPdf();
 
@@ -109,7 +117,7 @@ public class TestDocumentImporter extends AbstractFinanzenTest {
 	}
 
 	private static List<TLObject> transactionsOf(TLObject document) {
-		return List.copyOf(Fin.referers(document, "Transaction", "sourceDocument"));
+		return query(DOCUMENT_TRANSACTIONS.replace("$selectedDocument", "$document"), document);
 	}
 
 	private static TLObject single(Collection<? extends TLObject> objects) {
@@ -150,6 +158,15 @@ public class TestDocumentImporter extends AbstractFinanzenTest {
 	}
 
 	private static List<TLObject> query(String script) {
+		return execute(script);
+	}
+
+	/** The rows a view computes for a document: the script with the document as <code>$document</code>. */
+	private static List<TLObject> query(String script, TLObject document) {
+		return execute("document -> " + script, document);
+	}
+
+	private static List<TLObject> execute(String script, Object... arguments) {
 		TLModel model = ModelService.getApplicationModel();
 		QueryExecutor executor;
 		try {
@@ -159,7 +176,7 @@ public class TestDocumentImporter extends AbstractFinanzenTest {
 			throw new AssertionError(ex);
 		}
 		@SuppressWarnings("unchecked")
-		Collection<TLObject> result = (Collection<TLObject>) executor.execute();
+		Collection<TLObject> result = (Collection<TLObject>) executor.execute(arguments);
 		return List.copyOf(result);
 	}
 
@@ -212,13 +229,11 @@ public class TestDocumentImporter extends AbstractFinanzenTest {
 		assertTrue(json, json.contains("\"executionTime\": \"2032-11-11T09:15:42\""));
 
 		TLObject transaction = single(all("Transaction"));
-		assertSame(document, transaction.tValueByName("sourceDocument"));
+		assertEquals(List.of(transaction), transactionsOf(document));
 		assertEquals("Buy", status(transaction, "kind"));
 		assertEquals("Balanced", status(transaction, "balanceStatus"));
 		assertEquals("The day must not shift.", LocalDate.of(2032, 11, 11),
 			Fin.day((Date) transaction.tValueByName("executedAt")));
-		assertEquals(LocalDate.of(2032, 11, 13), Fin.day((Date) transaction.tValueByName("valueDate")));
-		assertNull(transaction.tValueByName("sourceLineHash"));
 
 		List<TLObject> postings = postings(transaction);
 		assertEquals(3, postings.size());
@@ -228,6 +243,18 @@ public class TestDocumentImporter extends AbstractFinanzenTest {
 		TLObject security = postings.get(0);
 		assertAmount("12", security, "amount");
 		assertAmount("1242.00", security, "value");
+		// What the document says about the trade.
+		assertEquals("444555666.001", security.tValueByName("reference"));
+		assertAmount("103.5", security, "price");
+		assertEquals("Testhandel", security.tValueByName("tradingVenue"));
+		assertEquals(Fin.dateTime(LocalDateTime.of(2032, 11, 11, 9, 15, 42)), security.tValueByName("executionTime"));
+		assertNull(security.tValueByName("valueDate"));
+		assertNull(security.tValueByName("memo"));
+		for (TLObject posting : postings) {
+			assertSame(document, posting.tValueByName("sourceDocument"));
+			assertNull(posting.tValueByName("sourceLineHash"));
+			assertNull(posting.tValueByName("bookingDate"));
+		}
 		TLObject position = (TLObject) security.tValueByName("account");
 		assertSame(_depot, position.tValueByName("parent"));
 		assertEquals("Asset", status(position, "accountType"));
@@ -252,6 +279,8 @@ public class TestDocumentImporter extends AbstractFinanzenTest {
 		// The money leaves the bank account.
 		TLObject cash = postings.get(2);
 		assertAmount("-1248.90", cash, "value");
+		assertEquals(LocalDate.of(2032, 11, 13), Fin.day((Date) cash.tValueByName("valueDate")));
+		assertNull(fee.tValueByName("valueDate"));
 		assertSame(bank, cash.tValueByName("account"));
 
 		// Depot, bank account, position and category.
@@ -346,7 +375,7 @@ public class TestDocumentImporter extends AbstractFinanzenTest {
 	public void testUnbalancedProposalIsNotBooked() {
 		bankAccount();
 		TLObject document = document("unbalanced");
-		ProposedTransaction transaction = new ProposedTransaction(LocalDate.of(2033, 1, 2), null, "Buy", "Odd", List.of(
+		ProposedTransaction transaction = new ProposedTransaction(LocalDate.of(2033, 1, 2), "Buy", "Odd", List.of(
 			posting(new AccountRef.DepotPosition(DEPOT, "ZZ0000TEST33", null, null), "1", "100.00"),
 			posting(new AccountRef.Iban("DE00123456789012345678"), "-99.99", "-99.99")));
 
@@ -465,7 +494,7 @@ public class TestDocumentImporter extends AbstractFinanzenTest {
 		bankAccount();
 		String script = script(ParserScripts.resourceName(BUY));
 		DocumentImporter importer = new DocumentImporter(new DocumentParser(type -> script),
-			() -> List.of("A:Buy", "B:Buy"), t -> null);
+			() -> List.of("A:Buy", "B:Buy"));
 
 		TLObject document = importer.upload("order.pdf", "application/pdf", SINGLE_ORDER);
 
@@ -492,8 +521,7 @@ public class TestDocumentImporter extends AbstractFinanzenTest {
 	public void testOneSidedProposalIsBookedUnbalanced() {
 		TLObject bank = bankAccount();
 		TLObject document = document("statement");
-		ProposedTransaction row = new ProposedTransaction(LocalDate.of(2033, 1, 15), LocalDate.of(2033, 1, 15),
-			"DirectDebit", "Invented Supermarket", List.of(posting(new AccountRef.Iban(IBAN), "-42.50", "-42.50")));
+		ProposedTransaction row = new ProposedTransaction(LocalDate.of(2033, 1, 15), "DirectDebit", "Invented Supermarket", List.of(posting(new AccountRef.Iban(IBAN), "-42.50", "-42.50")));
 
 		_importer.book(document, result(List.of(row), List.of()));
 
@@ -527,7 +555,7 @@ public class TestDocumentImporter extends AbstractFinanzenTest {
 	public void testUnknownKindIsLeftEmpty() {
 		bankAccount();
 		TLObject document = document("statement");
-		ProposedTransaction row = new ProposedTransaction(LocalDate.of(2033, 1, 15), null, "NoSuchKind", null,
+		ProposedTransaction row = new ProposedTransaction(LocalDate.of(2033, 1, 15), "NoSuchKind", null,
 			List.of(posting(new AccountRef.Iban(IBAN), "1", "1")));
 
 		_importer.book(document, result(List.of(row), List.of()));
@@ -537,25 +565,24 @@ public class TestDocumentImporter extends AbstractFinanzenTest {
 	}
 
 	/**
-	 * A transaction with a row key is booked once per account, also from an overlapping document,
-	 * and survives the re-import of its document with what the user added.
+	 * A posting with a row key is booked once per account, also from an overlapping document, and
+	 * its transaction survives the re-import of its document with what the user added.
 	 */
 	public void testRowKeyIsBookedOnce() {
 		bankAccount();
-		DocumentImporter importer = new DocumentImporter(DocumentParser.getInstance(), ParserScripts::documentTypes,
-			t -> t.description() == null ? null : "key:" + t.description());
-		ProposedTransaction first = new ProposedTransaction(LocalDate.of(2033, 1, 15), null, null, "row 1",
-			List.of(posting(new AccountRef.Iban(IBAN), "-1", "-1")));
-		ProposedTransaction second = new ProposedTransaction(LocalDate.of(2033, 1, 16), null, null, "row 2",
-			List.of(posting(new AccountRef.Iban(IBAN), "-2", "-2")));
-		ProposedTransaction third = new ProposedTransaction(LocalDate.of(2033, 1, 17), null, null, "row 3",
-			List.of(posting(new AccountRef.Iban(IBAN), "-3", "-3")));
+		DocumentImporter importer = _importer;
+		ProposedTransaction first = new ProposedTransaction(LocalDate.of(2033, 1, 15), null, "row 1",
+			List.of(posting(new AccountRef.Iban(IBAN), "-1", "-1").withSourceLineHash("key:row 1")));
+		ProposedTransaction second = new ProposedTransaction(LocalDate.of(2033, 1, 16), null, "row 2",
+			List.of(posting(new AccountRef.Iban(IBAN), "-2", "-2").withSourceLineHash("key:row 2")));
+		ProposedTransaction third = new ProposedTransaction(LocalDate.of(2033, 1, 17), null, "row 3",
+			List.of(posting(new AccountRef.Iban(IBAN), "-3", "-3").withSourceLineHash("key:row 3")));
 
 		TLObject january = document("january");
 		importer.book(january, result(List.of(first, second), List.of()));
 		assertEquals(2, all("Transaction").size());
 		TLObject booked = transactionsOf(january).stream()
-			.filter(t -> "key:row 1".equals(t.tValueByName("sourceLineHash"))).findFirst().get();
+			.filter(t -> "key:row 1".equals(single(postings(t)).tValueByName("sourceLineHash"))).findFirst().get();
 		try (Transaction tx = begin()) {
 			booked.tUpdateByName("notes", "categorized by the user");
 			tx.commit();
@@ -658,7 +685,7 @@ public class TestDocumentImporter extends AbstractFinanzenTest {
 	public void testTransactionAndSnapshotInOneDocument() {
 		bankAccount();
 		TLObject document = document("statement");
-		ProposedTransaction buy = new ProposedTransaction(LocalDate.of(2033, 2, 1), null, "Buy", "Buy", List.of(
+		ProposedTransaction buy = new ProposedTransaction(LocalDate.of(2033, 2, 1), "Buy", "Buy", List.of(
 			posting(new AccountRef.DepotPosition(DEPOT, "ZZ0000TEST33", "TEST03", "Artificial Bond"), "7", "700"),
 			posting(new AccountRef.Iban(IBAN), "-700", "-700")));
 		ParseResult result =
@@ -678,11 +705,11 @@ public class TestDocumentImporter extends AbstractFinanzenTest {
 	public void testCashSnapshot() {
 		TLObject bank = bankAccount();
 		TLObject statement = document("statement");
-		ProposedTransaction opening = new ProposedTransaction(LocalDate.of(2033, 1, 1), null, "Opening", "Opening",
+		ProposedTransaction opening = new ProposedTransaction(LocalDate.of(2033, 1, 1), "Opening", "Opening",
 			List.of(posting(new AccountRef.Iban(IBAN), "1300.00", "1300.00")));
-		ProposedTransaction debit = new ProposedTransaction(LocalDate.of(2033, 1, 20), null, "DirectDebit", "Rent",
+		ProposedTransaction debit = new ProposedTransaction(LocalDate.of(2033, 1, 20), "DirectDebit", "Rent",
 			List.of(posting(new AccountRef.Iban(IBAN), "-65.44", "-65.44")));
-		ProposedTransaction later = new ProposedTransaction(LocalDate.of(2033, 2, 1), null, "DirectDebit", "Later",
+		ProposedTransaction later = new ProposedTransaction(LocalDate.of(2033, 2, 1), "DirectDebit", "Later",
 			List.of(posting(new AccountRef.Iban(IBAN), "-10", "-10")));
 		ProposedSnapshot balance =
 			new ProposedSnapshot(new AccountRef.Iban(IBAN), LocalDate.of(2033, 1, 31), num("1234.56"), List.of());
@@ -701,8 +728,17 @@ public class TestDocumentImporter extends AbstractFinanzenTest {
 			new ProposedSnapshot(new AccountRef.Iban(IBAN), LocalDate.of(2033, 2, 1), num("1234.56"), List.of()))));
 
 		assertEquals("Inconsistent", parseStatus(other));
-		assertEquals("Snapshot of 2033-02-01 for \"Giro\": booked balance 1224.56, snapshot balance 1234.56.",
-			error(other));
+		assertEquals("Balance of \"Giro\" on 2033-02-01: postings sum to 1224.56 (0.00 of it from this document), "
+			+ "the bank states 1234.56; difference 10.00.", error(other));
+
+		// The same balance stated by the document of the rows: its share of the sum is named.
+		_importer.book(statement, result(List.of(opening, debit, later), List.of(
+			new ProposedSnapshot(new AccountRef.Iban(IBAN), LocalDate.of(2033, 1, 31), num("1300"), List.of()))));
+		assertEquals("Inconsistent", parseStatus(statement));
+		assertEquals("Balance of \"Giro\" on 2033-01-31: postings sum to 1234.56 (1234.56 of it from this document), "
+			+ "the bank states 1300.00; difference 65.44.", error(statement));
+		_importer.book(statement, result(List.of(opening, debit, later), List.of(balance)));
+		assertParsed(statement);
 		assertEquals(2, all("Snapshot").size());
 
 		// A snapshot without balance says nothing.
@@ -821,6 +857,8 @@ public class TestDocumentImporter extends AbstractFinanzenTest {
 		String view = script("/WEB-INF/views/finanzen/inbox.view.xml");
 		assertTrue(view.contains("<rows>" + INBOX_TRANSACTIONS + "</rows>"));
 		assertTrue(view.contains("<rows>" + INBOX_DOCUMENTS + "</rows>"));
+		assertTrue(script("/WEB-INF/views/finanzen/documents.view.xml")
+			.contains("<rows>" + DOCUMENT_TRANSACTIONS + "</rows>"));
 	}
 
 	public static Test suite() {

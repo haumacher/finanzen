@@ -70,13 +70,12 @@ public class TestAccountStatementParser extends BasicTestCase {
 	}
 
 	private static List<String> keys(ParseResult result) {
-		return result.transactions().stream().map(ProposedTransaction::sourceLineHash).toList();
+		return result.transactions().stream().map(t -> t.postings().get(0).sourceLineHash()).toList();
 	}
 
 	private static void assertTransaction(ProposedTransaction transaction, LocalDate executedAt, LocalDate valueDate,
-			String kind, String description, String amount, String memo) {
+			String kind, String description, String amount, String bookingText) {
 		assertEquals(executedAt, transaction.executedAt());
-		assertEquals(valueDate, transaction.valueDate());
 		assertEquals(kind, transaction.kind());
 		assertEquals(description, transaction.description());
 		// One posting on the current account; the other side is not proposed.
@@ -85,9 +84,14 @@ public class TestAccountStatementParser extends BasicTestCase {
 		assertEquals(ACCOUNT, posting.account());
 		assertNumber(amount, posting.amount());
 		assertNumber(amount, posting.value());
-		assertEquals(memo, posting.memo());
+		// The line belongs to the posting: its dates, its booking text and its key. The memo is a
+		// text of the user.
+		assertEquals(executedAt, posting.bookingDate());
+		assertEquals(valueDate, posting.valueDate());
+		assertEquals(bookingText, posting.bookingText());
+		assertNull(posting.memo());
 		assertFalse(transaction.balanced());
-		assertTrue(transaction.sourceLineHash(), transaction.sourceLineHash().matches("[0-9a-f]{64}"));
+		assertTrue(posting.sourceLineHash(), posting.sourceLineHash().matches("[0-9a-f]{64}"));
 	}
 
 	public void testExport() throws DocumentParseException {
@@ -305,6 +309,8 @@ public class TestAccountStatementParser extends BasicTestCase {
 						"texts": $rows.map(row -> $row["Text"]),
 						"sum": $rows.map(row -> $row["Amount"].finDecimal()).sum(),
 						"keys": $rows.map(row -> $row["rowKey"]),
+						"numbers": $rows.finNumberRows(false).map(row -> $row["rowNumber"]),
+						"numbersNewestFirst": $rows.finNumberRows(true).map(row -> $row["rowNumber"]),
 						"days": finDays(finDate("28.02.2032"), finDate("01.03.2032")),
 						"daysBack": finDays(finDate("01.03.2032"), finDate("28.02.2032")),
 						"iban": $csv.finCsvFields(["Date"]).finField("IBAN").firstElement().finIban().finIbanValid(),
@@ -325,6 +331,10 @@ public class TestAccountStatementParser extends BasicTestCase {
 		// The double quote is no quote of this file.
 		assertEquals(List.of("Müller, Erika", "\"Test\"", "\"Test\""), fields.get("texts"));
 		assertNumber("1987.5", fields.get("sum"));
+		assertEquals(List.of(1, 2, 3), ((List<?>) fields.get("numbers")).stream()
+			.map(number -> Integer.valueOf(((Number) number).intValue())).toList());
+		assertEquals(List.of(3, 2, 1), ((List<?>) fields.get("numbersNewestFirst")).stream()
+			.map(number -> Integer.valueOf(((Number) number).intValue())).toList());
 		List<?> rowKeys = (List<?>) fields.get("keys");
 		assertEquals(3, new HashSet<>(rowKeys).size());
 		assertNumber("2", fields.get("days"));
@@ -372,7 +382,7 @@ public class TestAccountStatementParser extends BasicTestCase {
 		assertEquals(LocalDate.of(2031, 12, 18), fields.get("balanceDate"));
 		assertNumber("5", fields.get("rowCount"));
 
-		// A transaction per line, in the order of the file; the reference is no part of it.
+		// A transaction per line, in the order of the file.
 		List<ProposedTransaction> transactions = result.transactions();
 		assertEquals(5, transactions.size());
 		// Two lines of the same day.
@@ -397,6 +407,116 @@ public class TestAccountStatementParser extends BasicTestCase {
 		assertEquals("IBAN " + ArtificialAccountCsv.IBAN, result.check("IBAN check digits").message());
 		assertEquals("the balance of 5 line(s) follows from the line before",
 			result.check("running balance").message());
+	}
+
+	private static LocalDate day(String german) {
+		return LocalDate.of(Integer.parseInt(german.substring(6)), Integer.parseInt(german.substring(3, 5)),
+			Integer.parseInt(german.substring(0, 2)));
+	}
+
+	private static String german(String number) {
+		return number.replace(".", "").replace(',', '.');
+	}
+
+	/** The text of a cell as a bank attribute: an empty cell is no value. */
+	private static String cell(String text) {
+		return text.isEmpty() ? null : text;
+	}
+
+	/** Every column the layouts share is found verbatim in the named entry of the posting. */
+	private static void assertLine(ArtificialAccountCsv.Row row, ProposedTransaction transaction) {
+		ProposedPosting posting = transaction.postings().get(0);
+		assertEquals(day(row.booking()), posting.bookingDate());
+		assertEquals(day(row.valueDate()), posting.valueDate());
+		assertEquals(cell(row.counterparty()), posting.counterparty());
+		assertEquals(cell(row.bookingText()), posting.bookingText());
+		assertEquals(cell(row.purpose()), posting.purpose());
+		assertNumber(german(row.amount()), posting.amount());
+		assertNumber(german(row.amount()), posting.value());
+		assertEquals(day(row.booking()), transaction.executedAt());
+		// The description is a title made of these values; no column is in it alone.
+		String title = String.join(": ", List.of(row.counterparty(), row.purpose().replaceAll("\\s+", " ")).stream()
+			.filter(text -> !text.isEmpty()).toList());
+		assertEquals(title, transaction.description());
+	}
+
+	/** A purpose of several lines with inner spacing, as a bank writes a quoted cell. */
+	private static final ArtificialAccountCsv.Row LINES = new ArtificialAccountCsv.Row("15.09.2031", "16.09.2031",
+		"Erfundener  Verein e.V.", "Lastschrift", "Beitrag 2031\nMitglied   Nr. 4711\n  Danke", "-12,34");
+
+	/**
+	 * Lossless, the layout with the account number: every column of every line is an entry of its
+	 * posting with the text of its cell, the purpose with its line breaks and inner spacing. This
+	 * layout states neither a reference nor a balance per line.
+	 */
+	public void testEveryColumnIsAPostingEntry() throws DocumentParseException {
+		List<ArtificialAccountCsv.Row> rows = new ArrayList<>(ArtificialAccountCsv.EXPORT.rows());
+		rows.add(0, LINES);
+		ParseResult result = parse(ArtificialAccountCsv.EXPORT.withRows(rows));
+
+		assertEquals(rows.size(), result.transactions().size());
+		for (int n = 0; n < rows.size(); n++) {
+			assertLine(rows.get(n), result.transactions().get(n));
+			ProposedPosting posting = result.transactions().get(n).postings().get(0);
+			assertNull(posting.reference());
+			assertNull(posting.statedBalance());
+			assertEquals(new TreeSet<>(posting.bankAttributes().keySet()).toString(),
+				rows.get(n).purpose().isEmpty() ? 4 : 5, posting.bankAttributes().size());
+			// The newest line first: the oldest line is line 1 of the document.
+			assertEquals(Integer.valueOf(rows.size() - n), posting.sourceLine());
+		}
+		ProposedTransaction lines = result.transactions().get(0);
+		assertEquals("Beitrag 2031\nMitglied   Nr. 4711\n  Danke", lines.postings().get(0).purpose());
+		assertEquals("Erfundener  Verein e.V.", lines.postings().get(0).counterparty());
+		assertEquals("Erfundener  Verein e.V.: Beitrag 2031 Mitglied Nr. 4711 Danke", lines.description());
+		// The card payment: lines of fixed width in one cell.
+		assertEquals(ArtificialAccountCsv.CARD.purpose(), result.transactions().get(2).postings().get(0).purpose());
+		assertTrue(ArtificialAccountCsv.CARD.purpose().contains("   "));
+	}
+
+	/**
+	 * Lossless, the layout with the IBAN: as {@link #testEveryColumnIsAPostingEntry()}, and the
+	 * reference and the balance after the line are entries of the posting as well.
+	 */
+	public void testEveryColumnIsAPostingEntryIbanLayout() throws DocumentParseException {
+		List<ArtificialAccountCsv.Row> rows = new ArrayList<>(ArtificialAccountCsv.EXPORT.rows());
+		rows.add(0, LINES);
+		ArtificialIbanAccountCsv export = ArtificialIbanAccountCsv.descending("18.12.2031 00:20",
+			"23.03.2031 - 18.12.2031", "-861,96", rows);
+		ParseResult result = parseIban(export);
+
+		assertPassed(result, IBAN_CHECKS);
+		assertEquals(rows.size(), result.transactions().size());
+		int references = 0;
+		for (int n = 0; n < rows.size(); n++) {
+			ArtificialIbanAccountCsv.Line line = export.lines().get(n);
+			assertLine(line.row(), result.transactions().get(n));
+			ProposedPosting posting = result.transactions().get(n).postings().get(0);
+			assertEquals(cell(line.reference()), posting.reference());
+			assertNumber(german(line.runningBalance()), posting.statedBalance());
+			references += posting.reference() == null ? 0 : 1;
+			assertEquals(Integer.valueOf(rows.size() - n), posting.sourceLine());
+		}
+		// The same file with the oldest line first, as its head says: the same positions.
+		List<ProposedTransaction> ascending = parseIban(export.ascending()).transactions();
+		for (int n = 0; n < rows.size(); n++) {
+			ProposedPosting posting = ascending.get(n).postings().get(0);
+			assertEquals(Integer.valueOf(n + 1), posting.sourceLine());
+			assertEquals(result.transactions().get(rows.size() - 1 - n).postings().get(0), posting);
+		}
+		assertEquals("Some lines have a reference, most have none.", 2, references);
+		assertEquals("Beitrag 2031\nMitglied   Nr. 4711\n  Danke", result.transactions().get(0).postings().get(0).purpose());
+		assertNumber("-861.96", result.transactions().get(0).postings().get(0).statedBalance());
+
+		// The same line in the other layout: the same key, the same entries but those two.
+		ParseResult other = parse(ArtificialAccountCsv.EXPORT.withRows(rows));
+		assertEquals(keys(other), keys(result));
+		for (int n = 0; n < rows.size(); n++) {
+			ProposedPosting posting = result.transactions().get(n).postings().get(0);
+			assertEquals(other.transactions().get(n).postings().get(0),
+				posting.with("reference", null).with("statedBalance", null));
+			assertEquals(other.transactions().get(n).description(), result.transactions().get(n).description());
+		}
 	}
 
 	/** The second layout as the bank writes it: semicolons, ISO-8859-15, a cell quoted where needed. */

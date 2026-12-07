@@ -4,6 +4,7 @@
 package haumacher.de.finanzen.ledger;
 
 import java.time.LocalDate;
+import java.util.Collection;
 import java.util.List;
 
 import com.top_logic.basic.config.annotation.Mandatory;
@@ -238,5 +239,19 @@ public class LedgerFunctions extends TLScriptFunctions {
 	@SideEffectFree
 	public static Double difference(@Mandatory TLObject position) {
 		return Positions.difference(position);
+	}
+
+	/**
+	 * The postings of an account in the order of its ledger: by the day the bank booked them (or
+	 * else the day of their transaction), within a day by source document (the one uploaded first
+	 * comes first, postings entered by hand last) and by their line in that document.
+	 *
+	 * @param postings
+	 *        Objects of type <code>finanzen:Posting</code>.
+	 * @return The postings in that order.
+	 */
+	@SideEffectFree
+	public static List<TLObject> sorted(Collection<? extends TLObject> postings) {
+		return postings == null ? List.of() : PostingOrder.sorted(postings);
 	}
 }

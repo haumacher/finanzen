@@ -35,7 +35,7 @@ public class TestAccountStatementProbe extends BasicTestCase {
 	}
 
 	private static List<String> keys(ParseResult result) {
-		return result.transactions().stream().map(ProposedTransaction::sourceLineHash).sorted().toList();
+		return result.transactions().stream().map(t -> t.postings().get(0).sourceLineHash()).sorted().toList();
 	}
 
 	private static BigDecimal sum(ParseResult result) {
@@ -81,7 +81,7 @@ public class TestAccountStatementProbe extends BasicTestCase {
 		for (ProposedTransaction tx : parse(ArtificialAccountCsv.EXPORT.text()).transactions()) {
 			assertEquals(1, tx.postings().size());
 			assertEquals(0, tx.postings().get(0).amount().compareTo(tx.postings().get(0).value()));
-			assertNotNull(tx.sourceLineHash());
+			assertNotNull(tx.postings().get(0).sourceLineHash());
 		}
 	}
 

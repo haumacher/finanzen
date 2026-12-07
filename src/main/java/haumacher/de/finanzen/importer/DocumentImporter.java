@@ -11,7 +11,6 @@ import java.util.ArrayList;
 import java.util.Date;
 import java.util.HexFormat;
 import java.util.List;
-import java.util.function.Function;
 import java.util.function.Supplier;
 
 import com.top_logic.basic.Logger;
@@ -26,7 +25,6 @@ import haumacher.de.finanzen.parser.DocumentParseException.Reason;
 import haumacher.de.finanzen.parser.DocumentParser;
 import haumacher.de.finanzen.parser.ParserScripts;
 import haumacher.de.finanzen.parser.result.ParseResult;
-import haumacher.de.finanzen.parser.result.ProposedTransaction;
 
 /**
  * The import pipeline: upload &rarr; <code>finanzen:Document</code> &rarr; parse with the script of
@@ -61,13 +59,11 @@ public class DocumentImporter {
 
 	private final Supplier<List<String>> _documentTypes;
 
-	private final Function<ProposedTransaction, String> _rowKey;
-
 	/**
 	 * Creates the importer of the application: the parser scripts shipped with it.
 	 */
 	public DocumentImporter() {
-		this(DocumentParser.getInstance(), ParserScripts::documentTypes, DocumentImporter::rowKey);
+		this(DocumentParser.getInstance(), ParserScripts::documentTypes);
 	}
 
 	/**
@@ -77,28 +73,10 @@ public class DocumentImporter {
 	 *        The parser to use.
 	 * @param documentTypes
 	 *        The document types the parser has scripts for, for the detection of the type.
-	 * @param rowKey
-	 *        The row key of a proposed transaction, see
-	 *        {@link BookingStep#BookingStep(TLObject, ParseResult, Function)}.
 	 */
-	public DocumentImporter(DocumentParser parser, Supplier<List<String>> documentTypes,
-			Function<ProposedTransaction, String> rowKey) {
+	public DocumentImporter(DocumentParser parser, Supplier<List<String>> documentTypes) {
 		_parser = parser;
 		_documentTypes = documentTypes;
-		_rowKey = rowKey;
-	}
-
-	/**
-	 * The row key of a proposed transaction.
-	 *
-	 * <p>
-	 * The hash of a row of an account statement, where the script sets one. The booking step stores
-	 * it in <code>Transaction#sourceLineHash</code> and skips a row that is already
-	 * booked on the same account, also from another document.
-	 * </p>
-	 */
-	private static String rowKey(ProposedTransaction transaction) {
-		return transaction.sourceLineHash();
 	}
 
 	/**
@@ -164,7 +142,8 @@ public class DocumentImporter {
 
 	/**
 	 * Imports the document: parses it and books the result, replacing the result of an earlier
-	 * import of the document. Afterwards the <code>parseStatus</code> of the document tells the
+	 * import of the document; a line with a row key that is booked already is not booked again, its
+	 * bank attributes are refreshed (see {@link BookingStep}). Afterwards the <code>parseStatus</code> of the document tells the
 	 * outcome and <code>parseError</code> the reason.
 	 */
 	public void importDocument(TLObject document) {
@@ -186,7 +165,7 @@ public class DocumentImporter {
 	 */
 	public void book(TLObject document, ParseResult result) {
 		try (Transaction tx = PersistencyLayer.getKnowledgeBase().beginTransaction()) {
-			new BookingStep(document, result, _rowKey).run();
+			new BookingStep(document, result).run();
 			tx.commit();
 		} catch (RuntimeException ex) {
 			// The transaction is rolled back: nothing of the document is booked. The failure

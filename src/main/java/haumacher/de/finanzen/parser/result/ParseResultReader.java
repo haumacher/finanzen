@@ -90,7 +90,7 @@ public final class ParseResultReader {
 
 	private static ProposedTransaction transaction(String path, Object value) throws MalformedResultException {
 		Map<?, ?> map = map(path, value);
-		checkKeys(path, map, "executedAt", "valueDate", "kind", "description", "postings", "sourceLineHash");
+		checkKeys(path, map, "executedAt", "kind", "description", "postings");
 
 		List<ProposedPosting> postings = new ArrayList<>();
 		int index = 0;
@@ -102,22 +102,45 @@ public final class ParseResultReader {
 		}
 		return new ProposedTransaction(
 			date(path + ".executedAt", mandatory(path + ".executedAt", map.get("executedAt"))),
-			date(path + ".valueDate", map.get("valueDate")),
 			string(path + ".kind", map.get("kind")),
 			string(path + ".description", map.get("description")),
-			List.copyOf(postings),
-			map.get("sourceLineHash") == null ? null
-				: nonEmpty(path + ".sourceLineHash", map.get("sourceLineHash")));
+			List.copyOf(postings));
 	}
 
 	private static ProposedPosting posting(String path, Object value) throws MalformedResultException {
 		Map<?, ?> map = map(path, value);
-		checkKeys(path, map, "account", "amount", "value", "memo");
+		List<String> known = new ArrayList<>(List.of("account", "amount", "value", "memo", "sourceLineHash", "sourceLine"));
+		known.addAll(ProposedPosting.BANK_ATTRIBUTES.keySet());
+		checkKeys(path, map, known.toArray(String[]::new));
+
+		Map<String, Object> bankAttributes = new LinkedHashMap<>();
+		for (Map.Entry<String, Class<?>> attribute : ProposedPosting.BANK_ATTRIBUTES.entrySet()) {
+			String name = attribute.getKey();
+			Object entry = map.get(name);
+			Class<?> type = attribute.getValue();
+			Object converted;
+			if (type == LocalDate.class) {
+				converted = date(path + "." + name, entry);
+			} else if (type == BigDecimal.class) {
+				converted = number(path + "." + name, entry);
+			} else if (type == LocalDateTime.class) {
+				converted = dateTime(path + "." + name, entry);
+			} else {
+				// A text is taken as it is; a text of white space only is no value.
+				String text = string(path + "." + name, entry);
+				converted = text == null || text.isBlank() ? null : text;
+			}
+			bankAttributes.put(name, converted);
+		}
 		return new ProposedPosting(
 			account(path + ".account", mandatory(path + ".account", map.get("account"))),
 			number(path + ".amount", mandatory(path + ".amount", map.get("amount"))),
 			number(path + ".value", mandatory(path + ".value", map.get("value"))),
-			string(path + ".memo", map.get("memo")));
+			string(path + ".memo", map.get("memo")),
+			map.get("sourceLineHash") == null ? null
+				: nonEmpty(path + ".sourceLineHash", map.get("sourceLineHash")),
+			lineNumber(path + ".sourceLine", map.get("sourceLine")),
+			bankAttributes);
 	}
 
 	private static AccountRef account(String path, Object value) throws MalformedResultException {
@@ -276,6 +299,25 @@ public final class ParseResultReader {
 			return (LocalDate) value;
 		}
 		throw wrongType(path, "date (as finDate() returns it)", value);
+	}
+
+	private static Integer lineNumber(String path, Object value) throws MalformedResultException {
+		BigDecimal number = number(path, value);
+		if (number == null) {
+			return null;
+		}
+		if (number.stripTrailingZeros().scale() > 0 || number.signum() <= 0
+			|| number.compareTo(BigDecimal.valueOf(Integer.MAX_VALUE)) > 0) {
+			throw new MalformedResultException(path, "a line number is a whole number from 1 on, found " + number);
+		}
+		return Integer.valueOf(number.intValueExact());
+	}
+
+	private static LocalDateTime dateTime(String path, Object value) throws MalformedResultException {
+		if (value == null || value instanceof LocalDateTime) {
+			return (LocalDateTime) value;
+		}
+		throw wrongType(path, "date with time (as finFindDateTime() returns it)", value);
 	}
 
 	/**

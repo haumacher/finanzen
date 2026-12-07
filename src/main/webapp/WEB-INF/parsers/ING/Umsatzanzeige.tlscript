@@ -28,21 +28,34 @@
  *
  * Result: one transaction per line with ONE posting on the current account. The other side is
  * deliberately not proposed: the booking step books such a transaction as unbalanced, to be
- * categorized later.
+ * categorized later. Everything the line says is an entry of that posting.
+ *  - Lossless: every column of a line is an entry of the posting with the text of its cell (without
+ *    the padding around the cell, everything inside as written): "Buchung" -> bookingDate, "Valuta" /
+ *    "Wertstellungsdatum" -> valueDate, "Auftraggeber/Empfänger" -> counterparty, "Buchungstext" ->
+ *    bookingText, "Verwendungszweck" -> purpose (with its line breaks and inner spacing), "Betrag"
+ *    -> amount and value; layout "IBAN" also "Referenz" -> reference and "Saldo" -> statedBalance.
+ *    The currency columns are not stored: the check "amounts in EUR" stops a file with another one.
+ *  - Title: the description of the transaction is counterparty and purpose joined by ": ", the
+ *    purpose with each run of white space as one space. It is a title only; nothing of the line is
+ *    in the description alone.
  *  - Account: the layout "IBAN" states the IBAN. The layout "Konto" names the account by its number
  *    only; there the IBAN is computed from the bank code of ING-DiBa (50010517) and the account
  *    number by the standard rule.
- *  - Identity: "sourceLineHash" is the row key of finKeyRows over the seven columns both layouts
+ *  - Identity: "sourceLineHash" of the posting is the row key of finKeyRows over the seven columns both layouts
  *    have, in this order: booking date, value date, counterparty, booking text, purpose, amount,
  *    currency of the amount; each as the text of the cell, scoped by the IBAN. A line has the same
  *    key in every export containing it, whatever the layout, as long as the bank writes these cells
  *    with the same text. The reference and the running balance are not part of the key. Lines that
  *    are equal in the seven columns are counted; see finKeyRows in ../README.md.
+ *  - Position: "sourceLine" of the posting numbers the lines from the oldest (1) to the newest. The
+ *    bank lists the newest line first; the layout "IBAN" states its sorting and is numbered the
+ *    other way round for "Datum aufsteigend". The number orders the lines of a day and is
+ *    comparable within one file only.
  *  - Kind: the column "Buchungstext" is mapped to a transaction kind where its text names one (see
- *    "kinds" below); any other text leaves the kind empty. The text itself is the memo of the
- *    posting.
- *  - "Referenz" (layout "IBAN", empty in most lines) is not part of the transaction: description
- *    and memo are the same in both layouts. It stays available in the document.
+ *    "kinds" below); any other text leaves the kind empty. The posting has no memo: that is a
+ *    text of the user.
+ *  - "Referenz" (layout "IBAN", empty in most lines) is the reference of the posting, "Saldo" its
+ *    stated balance; the layout "Konto" has neither, so its postings lack both entries.
  *  - Balance: the stated balance ("Kontosaldo", "Saldo") is proposed as snapshot of the account at
  *    the day the file was created, if the exported period ends on that day; for an export of an
  *    earlier period it is a field only. The same rule for both layouts.
@@ -113,19 +126,26 @@ doc -> {
 			"purpose": $row["Verwendungszweck"],
 			"amount": $row["Betrag"],
 			"currency": $row[$currencyColumn],
+			"reference": $withIban ? $row["Referenz"] : "",
 			"runningBalance": $withIban ? $row["Saldo"] : "",
 			"runningCurrency": $withIban ? $row["Währung"] : ""
 		})
 		.finKeyRows($keyColumns, $iban)
+		// 1 = the oldest line: the bank lists the newest first unless the file says otherwise.
+		.finNumberRows($sorting != "Datum aufsteigend")
 		.map(row -> {
 			"key": $row["rowKey"],
+			"line": $row["rowNumber"],
 			"date": $row["bookingDate"],
 			"bookingDate": $row["bookingDate"].finDate(),
 			"valueDate": $row["valueDate"].finDate(),
 			"counterparty": $row["counterparty"],
 			"bookingText": $row["bookingText"],
-			// The purpose may be a sequence of lines of fixed width.
-			"purpose": regex("\\s+").regexReplace($row["purpose"], " "),
+			// As the bank wrote it: the purpose may be a sequence of lines of fixed width.
+			"purpose": $row["purpose"],
+			// For the title only: each run of white space as one space.
+			"purposeTitle": regex("\\s+").regexReplace($row["purpose"], " "),
+			"reference": $row["reference"],
 			"amount": $row["amount"].finDecimal(),
 			"currency": $row["currency"],
 			"runningBalance": $withIban ? $row["runningBalance"].finDecimal() : 0,
@@ -209,18 +229,24 @@ doc -> {
 			},
 		"transactions": $rows.map(row -> {
 			"executedAt": $row["bookingDate"],
-			"valueDate": $row["valueDate"],
 			"kind": $kinds[$row["bookingText"]],
-			"description": [$row["counterparty"], $row["purpose"]].filter(text -> $text != "").join(": "),
+			"description": [$row["counterparty"], $row["purposeTitle"]].filter(text -> $text != "").join(": "),
 			"postings": [
 				{
 					"account": {"iban": $iban},
 					"amount": $row["amount"],
 					"value": $row["amount"],
-					"memo": $row["bookingText"]
+					"bookingDate": $row["bookingDate"],
+					"valueDate": $row["valueDate"],
+					"counterparty": $row["counterparty"],
+					"purpose": $row["purpose"],
+					"bookingText": $row["bookingText"],
+					"reference": $withIban ? $row["reference"] : null,
+					"statedBalance": $withIban ? $row["runningBalance"] : null,
+					"sourceLineHash": $row["key"],
+					"sourceLine": $row["line"]
 				}
-			],
-			"sourceLineHash": $row["key"]
+			]
 		}),
 		"snapshots": $balanceIsCurrent
 			? [{"account": {"iban": $iban}, "snapshotDate": $exportDate, "totalValue": $balanceAmount}]

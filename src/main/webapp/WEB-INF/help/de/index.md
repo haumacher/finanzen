@@ -46,7 +46,8 @@ Worauf zu achten ist:
 - Nehmen Sie für Wertpapiere den Wert am Starttag, nicht den einstigen Kaufpreis, es sei denn, Sie
   kennen Ihre Anschaffungskosten: Mit dem Wert einer Position werden spätere Verkäufe verglichen.
 - Eine Umsatzanzeige darf sich mit einer schon importierten überschneiden; jede Zeile wird einmal
-  gebucht.
+  gebucht. Kommt eine Zeile erneut, werden nur die Angaben der Bank dazu aktualisiert; Ihre
+  Beschreibung, die Art und die von Ihnen ergänzten Postings bleiben.
 - Mehrere Depots oder Bankkonten sind einfach mehrere Konten. Dasselbe Wertpapier in zwei Depots
   hat in jedem ein Positionskonto.
 
@@ -62,6 +63,11 @@ Worauf zu achten ist:
 3. **Ergebnis ansehen.** *Konten* zeigt den Kontenbaum mit Kontoblatt und Saldo je Konto,
    *Buchungen* das Journal, *Bestandsabgleich* die Bestände, die Ihre Bank genannt hat.
 
+   Das Kontoblatt zeigt jede Zeile Ihrer Auszüge mit Buchungstag, Auftraggeber/Empfänger,
+   Verwendungszweck und Betrag. Alles Weitere, was die Bank zu einer Zeile angibt - Valuta,
+   Buchungstext, Referenz, der Saldo nach der Zeile, das Dokument, aus dem sie stammt - ist
+   ebenfalls gespeichert: Blenden Sie diese Spalten über die Spaltenauswahl im Tabellenkopf ein.
+
    *Depots* listet die Wertpapiere je Depot: die Stückzahl und den Wert, die auf jeder Position
    gebucht sind, und daneben, was der letzte Auszug Ihrer Bank nennt. Die Differenz ist 0, wenn die
    Buchungen den Auszug erklären. Das Öffnen einer Position führt zu ihrem Kontoblatt.
@@ -74,7 +80,7 @@ Der Grund steht im Eingang und am Dokument.
 |--------|-----------|----------------|
 | Fehlgeschlagen, unbekanntes Bankkonto oder Depot | Das Dokument nennt ein Konto, das die Anwendung nicht kennt. | Unter *Konten* das Konto anlegen (Art Vermögen) oder ein vorhandenes öffnen, die im Grund genannte Kennung (IBAN oder Depot-Nr.) eintragen und am Dokument *Importieren / neu parsen* wählen. |
 | Fehlgeschlagen, kein Parser passt | Diese Art von Dokument wird noch nicht unterstützt. | Es wird nichts gebucht; das Dokument bleibt im Eingang. |
-| Inkonsistent | Die Zahlen des Dokuments gehen nicht auf, oder eine Angabe Ihrer Bank weicht vom Gebuchten ab. | Den Grund lesen: Er nennt die Prüfung und beide Werte. Ein Depotauszug weicht ab, solange die Anfangsbestände nicht gebucht sind. |
+| Inkonsistent | Die Zahlen des Dokuments gehen nicht auf, oder eine Angabe Ihrer Bank weicht vom Gebuchten ab. | Den Grund lesen: Er nennt die Prüfung und beide Werte. Ein Depotauszug weicht ab, solange die Anfangsbestände nicht gebucht sind. Bei einem Bankkonto vergleicht „Balance of ...“ die Summe Ihrer Postings mit dem Saldo, den die Bank nennt; „opening difference ... before ...“ heißt, dass dem Konto die Buchungen (oder der Anfangsbestand) für die Zeit vor dem Auszug fehlen; „Stated balance ... on ...“ nennt den Tag, ab dem Bücher und Bank voneinander abweichen. |
 
 Wertpapiere und ihre Positionskonten unter einem Depot sowie Konten für Gebühren werden
 automatisch angelegt.
@@ -86,6 +92,10 @@ Sie sie unter *Buchungen*, ergänzen Sie ein Posting auf der Gegenseite (ein Auf
 Einkommenskonto, bei einem Übertrag ein anderes eigenes Konto) mit dem entgegengesetzten Wert und
 speichern Sie. Sobald die Werte sich zu null summieren, ist die Buchung *Ausgeglichen* und
 verschwindet aus dem Eingang.
+
+Die Beschreibung ist ein Titel, den Sie frei ändern können: Der Import belegt sie einmal aus
+Auftraggeber/Empfänger und Verwendungszweck vor und überschreibt sie nie. Die Angaben der Bank
+stehen am Posting Ihres Kontos und lassen sich nicht bearbeiten.
 
 ## Konten
 
