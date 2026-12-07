@@ -92,8 +92,10 @@ PDF ──► Glyphen + Positionen
 ```
 
 Ein konkreter Parser ist dann ein **TL-Script-Ausdruck** über diesen
-Bausteinen — versionierbar, persistierbar, in der laufenden App anpassbar und
-ohne Build gegen ein Dokument ausprobierbar (Entscheidung 2026-12-07; ersetzt
+Bausteinen — versionierbar und ohne Java-Änderung anpassbar. Die Skripte
+liegen zunächst als Dateien im Repository und werden nur per Redeploy
+aktualisiert; das Bearbeiten in der laufenden App kommt ggf. später
+(Entscheidung 2026-12-07; ersetzt
 die ursprünglich geplante reine XML/JSON-Konfiguration, die für
 Layout-Varianten, optionale Felder, wiederholte Zeilen und
 Plausibilitätsausdrücke ohnehin eine eigene Ausdruckssprache gebraucht hätte).
@@ -132,7 +134,8 @@ doc -> {
 
 Jedes Skript hat künstliche Fixtures als Regressionstests;
 `Document.parserVersion` identifiziert die Skriptversion, damit ein erneutes
-Parsen nachvollziehbar ist.
+Parsen nachvollziehbar ist. Die Skripte werden mit der App ausgeliefert und
+vom Build gegen ihre Fixtures getestet.
 
 ### LLMs nur am Rand, nie im Hot Path
 
@@ -350,7 +353,7 @@ finanzen/
 ### Phase 4 — UI + Tooling
 - [ ] Document-Upload + Erkennungs-Pipeline
 - [ ] Depot- und Konto-Ansichten
-- [ ] Parser-Editor (Skript in der App bearbeiten und gegen ein Dokument ausprobieren)
+- [ ] Parser-Editor (Skript in der App bearbeiten und gegen ein Dokument ausprobieren) — bewusst später; bis dahin Skript-Updates nur per Redeploy
 - [ ] LLM-Assist: aus unbekanntem Dokument einen Skript-Entwurf generieren,
       Nutzer reviewt
 - [ ] Parser-Sharing / Marketplace (Parser-Katalog pro Institut)
