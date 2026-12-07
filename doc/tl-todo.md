@@ -16,3 +16,14 @@ shipped. After an engine upgrade, go through the entries and drop the ones that 
 - **Workaround:** none in the app. `doc/debian.md` ("Upgrading") tells the operator to restart
   Tomcat after many upgrades or reconfigurations.
 - **When fixed:** remove that paragraph from `doc/debian.md` and this entry.
+
+## TL #30744: the generated initial password of root is not logged prominently
+
+- **Found:** 2026-12-07, TopLogic 8.0.0-rc1 (since TL #30407 the console box is gone; the password
+  is one `INFO` line of `PersonManager` in the middle of the start log).
+- **Effect:** on a new database without `tl_initial_password`, the password of `root` has to be
+  searched in the log (`grep "Initial password"`).
+- **Workaround:** none needed in the app. The Debian package sets `tl_initial_password` itself
+  (`/etc/finanzen/secrets.env`), and the `tl-app` start of the development setup sets it too
+  (`root` / `root1234`).
+- **When fixed:** remove this entry.
