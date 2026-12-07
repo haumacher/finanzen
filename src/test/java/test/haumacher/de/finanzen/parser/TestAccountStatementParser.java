@@ -8,6 +8,8 @@ import static test.haumacher.de.finanzen.parser.ParserTests.*;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -28,7 +30,8 @@ import haumacher.de.finanzen.parser.result.ProposedTransaction;
 
 /**
  * Test of the parser script for <code>ING:Umsatzanzeige</code> shipped with the application, against
- * the artificial fixtures {@link ArtificialAccountCsv}.
+ * the artificial fixtures of its two layouts, {@link ArtificialAccountCsv} and
+ * {@link ArtificialIbanAccountCsv}.
  *
  * <p>
  * The test evaluates TL-Script and therefore starts the knowledge base and the model service, which
@@ -43,6 +46,24 @@ public class TestAccountStatementParser extends BasicTestCase {
 	private static final AccountRef ACCOUNT = new AccountRef.Iban(ArtificialAccountCsv.IBAN);
 
 	private static final String[] CHECKS = { "amounts in EUR", "bookings within the period" };
+
+	private static final String[] IBAN_CHECKS = { "amounts in EUR", "bookings within the period", "IBAN check digits",
+		"sorting", "running balance", "balance of the newest line" };
+
+	/**
+	 * The row keys of {@link ArtificialAccountCsv#EXPORT} as the script computed them when it knew the
+	 * first layout only (recorded from a run of that version).
+	 */
+	private static final List<String> PINNED_KEYS = List.of(
+		"da547c3205256b766d0a8a106ae2b5fc7b4290dbf41db91ad037c406a6e07502",
+		"1442038c556a2bb83a212d0ac34efe3e58d302151db52e1dacd153597b3254ef",
+		"c133b79e4e5d34f3b01fab9ed72427e8b956f902f733b202917737f0d849698c",
+		"cf0aac54fe295fdec2dd0275735af14ec034c210b679bf039fe501ee09db3f63",
+		"67101544dc37bf753a94343cfdf2622e2549b8b7fa195cdb8b5394e22eb934fb");
+
+	private static ParseResult parseIban(ArtificialIbanAccountCsv fixture) throws DocumentParseException {
+		return DocumentParser.getInstance().parse(EXPORT, fixture.toBytes(), "Umsatzanzeige.csv");
+	}
 
 	private static ParseResult parse(ArtificialAccountCsv fixture) throws DocumentParseException {
 		return DocumentParser.getInstance().parse(EXPORT, fixture.toBytes(), "Umsatzanzeige.csv");
@@ -220,8 +241,22 @@ public class TestAccountStatementParser extends BasicTestCase {
 			.getBytes(ArtificialAccountCsv.CHARSET);
 		DocumentParseException ex = assertFails(Reason.EVALUATION_FAILED, EXPORT, other, "other.csv");
 		assertEquals("The document does not fit the parser for 'ING:Umsatzanzeige': Table header not found: "
-			+ "no line has the columns [Buchung, Valuta, Auftraggeber/Empfänger, Buchungstext, Verwendungszweck, "
-			+ "Betrag, Währung]", ex.getMessage());
+			+ "no line has the columns of one of the layouts 'Konto' [Buchung, Valuta, Auftraggeber/Empfänger, "
+			+ "Buchungstext, Verwendungszweck, Betrag, Währung], 'IBAN' [Buchung, Wertstellungsdatum, "
+			+ "Auftraggeber/Empfänger, Buchungstext, Verwendungszweck, Referenz, Saldo, Währung, Betrag]; "
+			+ "read as ISO-8859-15 separated by ';', UTF-8 separated by tab", ex.getMessage());
+
+		// The second layout without the lines before its table, and with a line too short.
+		String ibanText = ArtificialIbanAccountCsv.EXPORT.text();
+		ex = assertFails(Reason.EVALUATION_FAILED, EXPORT,
+			ibanText.substring(ibanText.indexOf("Buchung;")).getBytes(ArtificialAccountCsv.CHARSET), "table.csv");
+		assertTrue(ex.getMessage(), ex.getMessage().endsWith("Field not found: 'Umsatzanzeige'"));
+		ex = assertFails(Reason.EVALUATION_FAILED, EXPORT,
+			ibanText.replace(";0,5;EUR", ";0,5").getBytes(ArtificialAccountCsv.CHARSET), "short.csv");
+		assertTrue(ex.getMessage(), ex.getMessage().contains("Table row 1 has 9 cell(s), the header row has 10"));
+		ex = assertFails(Reason.EVALUATION_FAILED, EXPORT,
+			ibanText.replace(ArtificialIbanAccountCsv.PRINTED_IBAN, "unknown").getBytes(ArtificialAccountCsv.CHARSET), "iban.csv");
+		assertTrue(ex.getMessage(), ex.getMessage().contains("IBAN"));
 
 		// The table without the lines before it.
 		String text = ArtificialAccountCsv.EXPORT.text();
@@ -310,10 +345,214 @@ public class TestAccountStatementParser extends BasicTestCase {
 		}
 	}
 
+	/**
+	 * The row keys of the first layout are those of the version of the script that knew this layout
+	 * only: transactions booked with these keys are recognized when their export is imported again.
+	 */
+	public void testPinnedKeys() throws DocumentParseException {
+		assertEquals(PINNED_KEYS, keys(parse(ArtificialAccountCsv.EXPORT)));
+	}
+
+	private static void assertIbanExport(ParseResult result) {
+		assertEquals(EXPORT, result.documentType());
+		Map<String, Object> fields = result.fields();
+		assertEquals(new TreeSet<>(List.of("exportedAt", "customer", "accountName", "bank", "sorting", "iban",
+			"periodStart", "periodEnd", "balance", "balanceCurrency", "balanceDate", "rowCount")),
+			new TreeSet<>(fields.keySet()));
+		assertEquals(LocalDateTime.of(2031, 12, 18, 0, 20), fields.get("exportedAt"));
+		assertEquals("Erika Mustermann", fields.get("customer"));
+		assertEquals("Testkonto", fields.get("accountName"));
+		assertEquals("Artificial Test Bank", fields.get("bank"));
+		assertEquals("Datum absteigend", fields.get("sorting"));
+		assertEquals(ArtificialAccountCsv.IBAN, fields.get("iban"));
+		assertEquals(LocalDate.of(2031, 3, 23), fields.get("periodStart"));
+		assertEquals(LocalDate.of(2031, 12, 18), fields.get("periodEnd"));
+		assertNumber("-849.62", fields.get("balance"));
+		assertEquals("EUR", fields.get("balanceCurrency"));
+		assertEquals(LocalDate.of(2031, 12, 18), fields.get("balanceDate"));
+		assertNumber("5", fields.get("rowCount"));
+
+		// A transaction per line, in the order of the file; the reference is no part of it.
+		List<ProposedTransaction> transactions = result.transactions();
+		assertEquals(5, transactions.size());
+		// Two lines of the same day.
+		assertTransaction(transactions.get(0), LocalDate.of(2031, 9, 12), LocalDate.of(2031, 9, 11), "Credit",
+			"ARTIFICIAL TEST BANK: TAGESSUMME TESTBONUS", "0.5", "Gutschrift");
+		assertTransaction(transactions.get(1), LocalDate.of(2031, 9, 12), LocalDate.of(2031, 9, 10), "DirectDebit",
+			"VISA TESTMARKT MUSTERSTADT: NR000000000 MUSTERSTADT KAUFUMSATZ 08.09 20.43 UHR", "-84.68",
+			"Lastschrifteinzug");
+		// Umlauts, the separator inside a quoted cell, a thousands separator.
+		assertTransaction(transactions.get(2), LocalDate.of(2031, 8, 29), LocalDate.of(2031, 8, 29), null,
+			"Müller & Söhne GmbH: Lohn August; Prämie für Überstunden", "1234.56", "Gehalt/Rente");
+		assertTransaction(transactions.get(3), LocalDate.of(2031, 8, 1), LocalDate.of(2031, 8, 1), "Transfer",
+			"Mustermann, Erika: Miete \"Musterweg 1\" Größe 80 m²", "-2500", "Überweisung");
+		assertTransaction(transactions.get(4), LocalDate.of(2031, 6, 9), LocalDate.of(2031, 6, 9), "Credit",
+			"MUSTERMANN, MAX", "500", "Gutschrift");
+
+		// The balance at the day the file was created: the same rule as in the first layout.
+		assertEquals(List.of(new ProposedSnapshot(ACCOUNT, LocalDate.of(2031, 12, 18), num("-849.62"), List.of())),
+			result.snapshots());
+
+		assertPassed(result, IBAN_CHECKS);
+		assertEquals("IBAN " + ArtificialAccountCsv.IBAN, result.check("IBAN check digits").message());
+		assertEquals("the balance of 5 line(s) follows from the line before",
+			result.check("running balance").message());
+	}
+
+	/** The second layout as the bank writes it: semicolons, ISO-8859-15, a cell quoted where needed. */
+	public void testIbanLayout() throws DocumentParseException {
+		String text = ArtificialIbanAccountCsv.EXPORT.text();
+		assertTrue(text.contains(";\"Lohn August; Prämie für Überstunden\";"));
+		assertTrue(text.contains(";-2.000,00;EUR;-2.500;EUR\r\n"));
+		assertIbanExport(parseIban(ArtificialIbanAccountCsv.EXPORT));
+	}
+
+	/**
+	 * The second layout after a spreadsheet saved it: tabs, UTF-8, every line filled with empty
+	 * cells. The same transactions with the same keys.
+	 */
+	public void testIbanLayoutTabSeparated() throws DocumentParseException {
+		ArtificialIbanAccountCsv export = ArtificialIbanAccountCsv.EXPORT;
+		assertTrue(export.tabText().contains("\r\n\t\t\t\t\t\t\t\t\t\r\nIBAN\t"));
+		ParseResult tabs = DocumentParser.getInstance().parse(EXPORT, export.toTabBytes(), "Umsatzanzeige.csv");
+		assertIbanExport(tabs);
+
+		ParseResult semicolons = parseIban(export);
+		assertEquals(semicolons.transactions(), tabs.transactions());
+		assertEquals(keys(semicolons), keys(tabs));
+		assertEquals(semicolons, tabs);
+
+		// The tab-separated file in the charset of the bank is not read: its header row has no umlauts
+		// in UTF-8, and it is no line of the reading with semicolons.
+		DocumentParseException ex = assertFails(Reason.EVALUATION_FAILED, EXPORT,
+			export.tabText().getBytes(ArtificialAccountCsv.CHARSET), "latin-tabs.csv");
+		assertTrue(ex.getMessage(), ex.getMessage().contains("Table header not found"));
+		assertTrue(ex.getMessage(), ex.getMessage().contains("UTF-8 separated by tab (no text in this charset)"));
+	}
+
+	/**
+	 * The same bookings exported once in each layout have the same keys, so that a line is booked
+	 * once: the whole export, and overlapping exports of the two layouts.
+	 */
+	public void testKeysAcrossLayouts() throws DocumentParseException {
+		List<String> first = keys(parse(ArtificialAccountCsv.EXPORT));
+		List<String> second = keys(parseIban(ArtificialIbanAccountCsv.EXPORT));
+		assertEquals(PINNED_KEYS, first);
+		assertEquals(first, second);
+
+		// A later export in the second layout shares four lines with the earlier one in the first.
+		ParseResult later = parseIban(ArtificialIbanAccountCsv.LATER_EXPORT);
+		List<String> laterKeys = keys(later);
+		assertEquals(6, new HashSet<>(laterKeys).size());
+		assertEquals(first.subList(0, 4), laterKeys.subList(2, 6));
+		assertFalse(first.contains(laterKeys.get(0)));
+		assertFalse(first.contains(laterKeys.get(1)));
+		assertEquals(keys(parse(ArtificialAccountCsv.LATER_EXPORT)), laterKeys);
+		assertPassed(later, IBAN_CHECKS);
+		assertNumber("-899.12", later.snapshots().get(0).totalValue());
+
+		// Neither the reference nor the running balance is part of the key.
+		ArtificialIbanAccountCsv export = ArtificialIbanAccountCsv.EXPORT;
+		List<ArtificialIbanAccountCsv.Line> changed = export.lines().stream()
+			.map(line -> new ArtificialIbanAccountCsv.Line(line.row(), "OTHER-REF", "1,00", "EUR")).toList();
+		assertEquals(first, keys(parseIban(export.withLines(changed))));
+
+		// The same lines of another account are other lines.
+		ParseResult other = parseIban(export.withIban("DE57 5001 0517 0000 0000 42"));
+		assertEquals(new AccountRef.Iban("DE57500105170000000042"), other.transactions().get(0).postings().get(0).account());
+		assertPassed(other, IBAN_CHECKS);
+		for (String key : keys(other)) {
+			assertFalse(first.contains(key));
+		}
+	}
+
+	/** The balances of the lines and of the head of the second layout are checked, as data. */
+	public void testBalanceChecks() throws DocumentParseException {
+		ArtificialIbanAccountCsv export = ArtificialIbanAccountCsv.EXPORT;
+
+		// The balance of the middle line is wrong: it does not follow from the older line, and the
+		// newer line does not follow from it.
+		List<ArtificialIbanAccountCsv.Line> lines = new ArrayList<>(export.lines());
+		lines.set(2, lines.get(2).withRunningBalance("-765,40"));
+		ParseResult result = parseIban(export.withLines(lines));
+		assertEquals("29.08.2031: balance -765.4, expected -765.44; 12.09.2031: balance -850.12, expected -850.08",
+			assertFailed(result, "running balance").message());
+		assertEquals(5, result.transactions().size());
+
+		// The second of two lines of a day is the older one: its balance is the one before the first.
+		lines = new ArrayList<>(export.lines());
+		lines.set(0, export.lines().get(0).withRunningBalance("-850,12"));
+		lines.set(1, export.lines().get(1).withRunningBalance("-849,62"));
+		result = parseIban(export.withLines(lines));
+		assertEquals(List.of("running balance", "balance of the newest line"),
+			result.failedChecks().stream().map(check -> check.name()).toList());
+
+		// The balance in the head is not the one of the newest line.
+		result = parseIban(export.withBalance("-849,60"));
+		assertEquals("Saldo = -849.6 differs from balance of the line of 12.09.2031 = -849.62 (tolerance 0.005)",
+			assertFailed(result, "balance of the newest line").message());
+
+		// A balance in another currency.
+		lines = new ArrayList<>(export.lines());
+		lines.set(4, new ArtificialIbanAccountCsv.Line(lines.get(4).row(), "", "500,00", "CHF"));
+		assertEquals("other currencies: CHF",
+			assertFailed(parseIban(export.withLines(lines)), "amounts in EUR").message());
+
+		// A line after the exported period, and therefore no balance of the day of the export.
+		result = parseIban(export.withPeriod("23.03.2031 - 31.08.2031"));
+		assertEquals("2 of 5 booking(s) outside 23.03.2031 - 31.08.2031",
+			assertFailed(result, "bookings within the period").message());
+		assertEquals(List.of(), result.snapshots());
+
+		// An IBAN with wrong check digits.
+		result = parseIban(export.withIban("DE71 5001 0517 1234 5678 90"));
+		assertEquals("IBAN DE71500105171234567890", assertFailed(result, "IBAN check digits").message());
+
+		// An export of an earlier period: all checks pass, the balance is a field only.
+		List<ArtificialAccountCsv.Row> rows = ArtificialAccountCsv.EXPORT.rows();
+		result = parseIban(ArtificialIbanAccountCsv.descending("18.12.2031 00:20", "01.06.2031 - 30.09.2031",
+			"-849,62", rows));
+		assertPassed(result, IBAN_CHECKS);
+		assertEquals(List.of(), result.snapshots());
+		assertNumber("-849.62", result.fields().get("balance"));
+
+		// No line at all.
+		result = parseIban(export.withLines(List.of()));
+		assertPassed(result, IBAN_CHECKS);
+		assertEquals(0, result.transactions().size());
+	}
+
+	/** The sorting stated in the head says which line is the older one. */
+	public void testSorting() throws DocumentParseException {
+		ArtificialIbanAccountCsv export = ArtificialIbanAccountCsv.EXPORT;
+		ParseResult descending = parseIban(export);
+
+		// The oldest line first: the same transactions in the opposite order, with the same keys.
+		ParseResult ascending = parseIban(export.ascending());
+		assertPassed(ascending, IBAN_CHECKS);
+		assertEquals("Datum aufsteigend", ascending.fields().get("sorting"));
+		List<ProposedTransaction> reversed = new ArrayList<>(ascending.transactions());
+		Collections.reverse(reversed);
+		assertEquals(descending.transactions(), reversed);
+		assertEquals(descending.snapshots(), ascending.snapshots());
+
+		// The lines in the other order than stated.
+		ParseResult wrong = parseIban(export.ascending().withSorting(ArtificialIbanAccountCsv.DESCENDING));
+		assertEquals(List.of("running balance", "balance of the newest line"),
+			wrong.failedChecks().stream().map(check -> check.name()).toList());
+
+		// A sorting the script does not know: nothing is taken for granted.
+		ParseResult unknown = parseIban(export.withSorting("Betrag absteigend"));
+		assertEquals("unknown sorting: Betrag absteigend", assertFailed(unknown, "sorting").message());
+		assertEquals(5, unknown.transactions().size());
+	}
+
 	public void testDeterministic() throws DocumentParseException {
 		for (ArtificialAccountCsv fixture : List.of(ArtificialAccountCsv.EXPORT, ArtificialAccountCsv.LATER_EXPORT)) {
 			assertDeterministic(EXPORT, fixture.toBytes(), "Umsatzanzeige.csv");
 		}
+		assertDeterministic(EXPORT, ArtificialIbanAccountCsv.EXPORT.toBytes(), "Umsatzanzeige.csv");
+		assertDeterministic(EXPORT, ArtificialIbanAccountCsv.EXPORT.toTabBytes(), "Umsatzanzeige.csv");
 	}
 
 	public static Test suite() {

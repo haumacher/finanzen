@@ -156,6 +156,25 @@ public final class DocumentText {
 	 *         charset.
 	 */
 	public String text(String charset) {
+		String text = findText(charset);
+		if (text == null) {
+			throw new ParseBlockException("The document is no text in the charset " + Charset.forName(charset).name());
+		}
+		return text;
+	}
+
+	/**
+	 * The text of a text file, if it is text in the given charset: for a file that is written in one
+	 * of several charsets.
+	 *
+	 * @param charset
+	 *        The name of the charset to read the file in.
+	 * @return The text without a leading byte order mark; <code>null</code>, if the content is no
+	 *         text in that charset.
+	 * @throws ParseBlockException
+	 *         If the document is a PDF or the charset is unknown.
+	 */
+	public String findText(String charset) {
 		if (_content == null) {
 			throw new ParseBlockException("The document is a PDF, no text file");
 		}
@@ -173,7 +192,7 @@ public final class DocumentText {
 				.toString();
 			return text.startsWith("\uFEFF") ? text.substring(1) : text;
 		} catch (CharacterCodingException ex) {
-			throw new ParseBlockException("The document is no text in the charset " + decoderCharset.name(), ex);
+			return null;
 		}
 	}
 

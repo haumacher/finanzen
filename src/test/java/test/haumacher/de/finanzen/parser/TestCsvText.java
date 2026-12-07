@@ -5,6 +5,7 @@ package test.haumacher.de.finanzen.parser;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -13,6 +14,7 @@ import junit.framework.TestCase;
 import haumacher.de.finanzen.parser.CsvText;
 import haumacher.de.finanzen.parser.DocumentText;
 import haumacher.de.finanzen.parser.ParseBlockException;
+import haumacher.de.finanzen.parser.ParserFunctions;
 
 /**
  * Test of the blocks for text files: {@link DocumentText} for a file that is no PDF and
@@ -186,5 +188,104 @@ public class TestCsvText extends TestCase {
 		assertFails("No columns given to find the header row of the table", () -> export().table(List.of()));
 		assertFails("Table row 2 has 2 cell(s), the header row has 3: [a, b, c]",
 			() -> CsvText.parse("a;b;c\n1;2;3\n4;5\n", ';', '"').table(List.of("a")));
+	}
+	/** A line of empty cells, as a spreadsheet fills it up, is an empty line of the table. */
+	public void testFilledEmptyLines() {
+		CsvText csv = CsvText.parse("Key\tValue\t\n\t\t\nDate\tText\tAmount\n\t\t\n01.02.2031\tTest\t1\n \t\t \n", '\t',
+			'"');
+		assertEquals(List.of(Map.of("Date", "01.02.2031", "Text", "Test", "Amount", "1")),
+			csv.table(List.of("Date", "Amount")));
+		assertEquals(Map.of("Key", List.of("Value", "")), csv.fields(List.of("Date")));
+		assertTrue(csv.hasTable(List.of("Amount", "Date")));
+		assertFalse(csv.hasTable(List.of("Date", "Betrag")));
+		assertTrue(export().hasTable(COLUMNS));
+		assertFalse(export().hasTable(List.of("Date")));
+		assertTrue(commaFile().hasTable(List.of("Balance", "Currency")));
+	}
+
+	/**
+	 * Choosing the reading and the layout of a file by its header row, on the two layouts of this
+	 * test and the two of the export of a current account.
+	 */
+	public void testLayout() {
+		List<Map<String, String>> readings = List.of(Map.of("charset", "ISO-8859-15", "separator", ";"),
+			Map.of("charset", "UTF-8", "separator", ","), Map.of("charset", "UTF-8", "separator", "\t"));
+		Map<String, List<String>> layouts = new LinkedHashMap<>();
+		layouts.put("export", COLUMNS);
+		layouts.put("iban", ArtificialIbanAccountCsv.COLUMNS);
+		layouts.put("comma", List.of("Date", "Text", "Balance"));
+
+		Map<String, Object> found = ParserFunctions.csvLayout(
+			DocumentText.ofText(ArtificialAccountCsv.EXPORT.toBytes()), readings, layouts, null);
+		assertEquals("export", found.get("layout"));
+		assertEquals("ISO-8859-15", found.get("charset"));
+		assertEquals(";", found.get("separator"));
+		assertEquals(export().records(), ((CsvText) found.get("csv")).records());
+
+		found = ParserFunctions.csvLayout(DocumentText.ofText(ArtificialIbanAccountCsv.EXPORT.toBytes()), readings,
+			layouts, null);
+		assertEquals("iban", found.get("layout"));
+		assertEquals(";", found.get("separator"));
+		assertEquals(5, ((CsvText) found.get("csv")).table(ArtificialIbanAccountCsv.COLUMNS).size());
+
+		// The same file written with tabs in UTF-8: no text in the first charset tried.
+		found = ParserFunctions.csvLayout(DocumentText.ofText(ArtificialIbanAccountCsv.EXPORT.toTabBytes()),
+			List.of(Map.of("charset", "US-ASCII", "separator", ";"), readings.get(0), readings.get(2)), layouts, null);
+		assertEquals("iban", found.get("layout"));
+		assertEquals("UTF-8", found.get("charset"));
+		assertEquals("\t", found.get("separator"));
+
+		// The file with commas is text in ISO-8859-15, too, but has no header row there.
+		found = ParserFunctions.csvLayout(DocumentText.ofText(COMMA_FILE.getBytes(StandardCharsets.UTF_8)), readings,
+			layouts, null);
+		assertEquals("comma", found.get("layout"));
+		assertEquals(",", found.get("separator"));
+		assertEquals(commaFile().records(), ((CsvText) found.get("csv")).records());
+
+		// Another quote.
+		found = ParserFunctions.csvLayout(DocumentText.ofText("Date,'Text, long',Balance\n".getBytes(StandardCharsets.UTF_8)),
+			readings, Map.of("quoted", List.of("Text, long")), "'");
+		assertEquals("quoted", found.get("layout"));
+
+		DocumentText other = DocumentText.ofText("Datum;Text\n01.02.2031;Größe\n".getBytes(StandardCharsets.ISO_8859_1));
+		assertFails("Table header not found: no line has the columns of one of the layouts 'a' [Date], 'b' [Text, Betrag]; "
+			+ "read as ISO-8859-15 separated by ';', UTF-8 separated by ',' (no text in this charset), "
+			+ "UTF-8 separated by tab (no text in this charset)",
+			() -> ParserFunctions.csvLayout(other, readings, layouts("a", List.of("Date"), "b", List.of("Text", "Betrag")),
+				null));
+		assertFails("No readings or no layouts given to read the file",
+			() -> ParserFunctions.csvLayout(other, List.of(), layouts, null));
+		assertFails("A reading is a dictionary with the texts 'charset' and 'separator', found {charset=UTF-8}",
+			() -> ParserFunctions.csvLayout(other, List.of(Map.of("charset", "UTF-8")), layouts, null));
+		assertFails("The columns of a layout are a list of names, found Date",
+			() -> ParserFunctions.csvLayout(other, readings, Map.of("a", "Date"), null));
+		assertFails("Unknown charset: 'no-charset'", () -> ParserFunctions.csvLayout(other,
+			List.of(Map.of("charset", "no-charset", "separator", ";")), layouts, null));
+	}
+
+	private static Map<String, List<String>> layouts(String first, List<String> firstColumns, String second,
+			List<String> secondColumns) {
+		Map<String, List<String>> result = new LinkedHashMap<>();
+		result.put(first, firstColumns);
+		result.put(second, secondColumns);
+		return result;
+	}
+
+	/** Neighbours of a list, on the rows of both layouts and on plain values. */
+	public void testPairs() {
+		assertEquals(List.of(), ParserFunctions.pairs(null));
+		assertEquals(List.of(), ParserFunctions.pairs(List.of()));
+		assertEquals(List.of(), ParserFunctions.pairs(List.of("a")));
+		assertEquals(List.of(List.of("a", "b"), List.of("b", "c")), ParserFunctions.pairs(List.of("a", "b", "c")));
+
+		List<Map<String, String>> rows = export().table(COLUMNS);
+		List<List<Object>> pairs = ParserFunctions.pairs(rows);
+		assertEquals(4, pairs.size());
+		assertSame(rows.get(0), pairs.get(0).get(0));
+		assertSame(rows.get(4), pairs.get(3).get(1));
+
+		List<Map<String, String>> commaRows = commaFile().table(List.of("Date"));
+		assertEquals(List.of(List.of(commaRows.get(0), commaRows.get(1)), List.of(commaRows.get(1), commaRows.get(2))),
+			ParserFunctions.pairs(commaRows));
 	}
 }

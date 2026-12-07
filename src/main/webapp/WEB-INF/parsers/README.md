@@ -33,9 +33,36 @@ interaction context (a session thread has one).
 | `ING:Wertpapierabrechnung` | Settlement of a securities order (PDF), buy | one balanced transaction |
 | `ING:Bestandsdetails` | Detail view of one security of a depot (PDF) | one snapshot of the position of that security |
 | `ING:Jahresdepotauszug` | Annual depot statement (PDF, several pages) | one snapshot of the depot with all positions |
-| `ING:Umsatzanzeige` | Export of a current account (CSV) | one one-sided transaction per line, the balance as snapshot |
+| `ING:Umsatzanzeige` | Export of a current account (CSV), in two layouts | one one-sided transaction per line, the balance as snapshot |
 
 The comment at the head of each script describes the layout it reads and the decisions it takes.
+
+`ING:Umsatzanzeige` reads two layouts of the same export with one script:
+
+- **The layouts** are told apart by the header row of the table, not by the file name: the one with
+  `Konto`, `Kontosaldo` and seven columns (`Buchung`, `Valuta`, ...), which names the account by its
+  number, and the one with `IBAN`, `Saldo`, `Sortierung` and ten columns (`Buchung`,
+  `Wertstellungsdatum`, ..., `Referenz`, `Saldo`, `Währung`, `Betrag`, `Währung`), which states the
+  IBAN and a running balance per line. A file with neither header row does not fit
+  (`Reason.EVALUATION_FAILED`, naming the columns of both).
+- **Separator and charset**: `finCsvLayout` tries two readings in this order and takes the first in
+  which a line is the header row of a layout: semicolons in ISO-8859-15 (what the bank writes) and
+  tabs in UTF-8 (a file saved by a spreadsheet). Cells may be quoted in both. Nothing is guessed
+  from the content, and damaged text is not repaired: a file whose umlauts were destroyed has no
+  header row and does not fit.
+- **Row keys**: the seven columns both layouts have, as the text of the cell and in this order:
+  booking date, value date, counterparty, booking text, purpose, amount, currency of the amount;
+  scoped by the IBAN. The script gives these columns the same names in both layouts before it calls
+  `finKeyRows` (the names are not part of the key), so a booking has the same key in an export of
+  either layout, and the keys of the seven-column layout are the ones of the version of the script
+  that knew this layout only. `Referenz` and the running balance are not part of the key. The keys
+  are equal only as long as the bank writes these cells with the same text in both layouts.
+- **Checks** of the layout with the IBAN, besides `amounts in EUR` and `bookings within the period`:
+  `IBAN check digits`; `sorting` (`Datum absteigend` or `Datum aufsteigend`, anything else fails);
+  `running balance` (the balance of each line is the one of the next older line plus its amount,
+  lines of a day in the order of the file; the message names the date and both values of each line
+  that does not follow); `balance of the newest line` (the balance in the head of the file).
+- `Referenz` is not part of the proposed transaction.
 
 ## What a script is
 
@@ -167,9 +194,11 @@ return nothing instead, for the optional parts of a layout.
 | `finText(region)` | Text of the region: runs of a line joined by a space, lines by a newline. |
 | `finTable(region, columns, key)` | The rows of a table printed in the region (without its header row). `columns` is a dictionary name → left edge, e.g. computed from the anchors of the header row; a column ends where the next one starts, and a run belongs to the column its center lies in. Each line is a row; with `key`, a row starts with each line that has a cell in that column and the lines below continue it. A row is a dictionary name → text (runs joined by a space, lines by a newline); an empty cell has no entry. |
 | `finCsv(doc, charset, separator, quote)` | Reads a text file of separated values in the charset the bank writes (`"ISO-8859-15"`, `"UTF-8"`, ...). Cells may be quoted (default `"`) and then contain the separator, line breaks and the doubled quote. The value for `finCsvFields` and `finCsvTable`. |
+| `finCsvLayout(doc, readings, layouts, quote)` | Reads a text file that is written in one of several ways and has one of several layouts. `readings` is a list of `{"charset", "separator"}`, tried in this order (a reading in whose charset the file is no text is skipped); `layouts` is a dictionary name → columns of the header row. The result is `{"csv", "layout", "charset", "separator"}` for the first reading in which a line has all columns of a layout: `csv` is the value for `finCsvFields` and `finCsvTable`, `layout` the name of the layout. Fails naming the layouts and the readings if there is none. |
 | `finCsvFields(csv, before)` | The key/value lines of the file as dictionary key → list of values: the first cell is the key, a line of one cell `key: value` is split at the colon. With `before` (column names of the table), only the lines before the header row of the table. |
-| `finCsvTable(csv, columns)` | The table of the file: the first line with all given columns is the header row, each non-empty line below is a row, a dictionary column → trimmed cell. Fails if there is no such header row or a row has another number of cells. A repeated column name gets the suffix `#2`. |
+| `finCsvTable(csv, columns)` | The table of the file: the first line with all given columns is the header row, each line below with a non-blank cell is a row, a dictionary column → trimmed cell. Fails if there is no such header row or a row has another number of cells. A repeated column name gets the suffix `#2`. |
 | `finKeyRows(rows, columns, scope)` | The rows, each with the additional entry `rowKey`: a stable identity for `sourceLineHash`, see below. |
+| `finPairs(list)` | Each element with its successor: `[a, b, c]` → `[[a, b], [b, c]]`, to compare each row of a statement with the one before it (a running balance). |
 | `finLines(text)` | The non-empty, trimmed lines of a text. |
 | `finFields(text, labels, multiline)` | Dictionary label → value of the lines starting with a label (longest label wins); the fields named in `multiline` continue on lines without label. |
 | `finField(fields, label)` | Value of a mandatory field; an optional one is read with `$fields["label"]`. |

@@ -147,8 +147,19 @@ public final class CsvText {
 	}
 
 	/**
+	 * Whether the text has a {@link #table(Collection) table} with the given columns: a record
+	 * containing all of them.
+	 *
+	 * @param columns
+	 *        Names of columns of the table, at least one.
+	 */
+	public boolean hasTable(Collection<String> columns) {
+		return findHeaderIndex(columns) >= 0;
+	}
+
+	/**
 	 * Reads the table of a text: the first record containing all given columns is the header row,
-	 * each non-empty record after it is a row.
+	 * each record after it that has a non-blank cell is a row.
 	 *
 	 * @param columns
 	 *        Names of columns of the table, at least one. The table may have more columns.
@@ -173,7 +184,8 @@ public final class CsvText {
 		List<Map<String, String>> rows = new ArrayList<>();
 		for (int index = headerIndex + 1; index < _records.size(); index++) {
 			List<String> record = _records.get(index);
-			if (record.isEmpty()) {
+			if (record.stream().allMatch(String::isBlank)) {
+				// An empty line, also one padded with separators as a spreadsheet writes it.
 				continue;
 			}
 			if (record.size() != names.size()) {
@@ -190,6 +202,14 @@ public final class CsvText {
 	}
 
 	private int headerIndex(Collection<String> columns) {
+		int index = findHeaderIndex(columns);
+		if (index < 0) {
+			throw new ParseBlockException("Table header not found: no line has the columns " + columns);
+		}
+		return index;
+	}
+
+	private int findHeaderIndex(Collection<String> columns) {
 		if (columns.isEmpty()) {
 			throw new ParseBlockException("No columns given to find the header row of the table");
 		}
@@ -199,6 +219,6 @@ public final class CsvText {
 				return index;
 			}
 		}
-		throw new ParseBlockException("Table header not found: no line has the columns " + columns);
+		return -1;
 	}
 }

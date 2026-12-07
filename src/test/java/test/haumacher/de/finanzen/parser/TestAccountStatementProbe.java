@@ -85,6 +85,33 @@ public class TestAccountStatementProbe extends BasicTestCase {
 		}
 	}
 
+	/**
+	 * The layout with the IBAN, saved by a spreadsheet as separated values again: Windows line ends
+	 * and every line padded to the full number of cells. The same bookings as the export in the
+	 * other layout, so the row keys are those of that export.
+	 */
+	public void testIbanLayoutPaddedBySpreadsheet() throws DocumentParseException {
+		String original = ArtificialIbanAccountCsv.EXPORT.text();
+		StringBuilder padded = new StringBuilder();
+		for (String line : original.split("\\r?\\n", -1)) {
+			int cells = line.isEmpty() ? 1 : line.split(";", -1).length;
+			// Only lines without a quoted separator are padded by counting.
+			boolean countable = !line.contains("\"");
+			padded.append(line);
+			if (countable) {
+				padded.append(";".repeat(Math.max(0, 10 - cells)));
+			}
+			padded.append("\r\n");
+		}
+		ParseResult expected = parse(original);
+		ParseResult actual = parse(padded.toString());
+
+		assertEquals(actual.failedChecks().toString(), List.of(), actual.failedChecks());
+		assertEquals(keys(expected), keys(actual));
+		assertEquals(0, sum(expected).compareTo(sum(actual)));
+		assertEquals(keys(parse(ArtificialAccountCsv.EXPORT.text())), keys(actual));
+	}
+
 	public static Test suite() {
 		return ParserTests.suite(TestAccountStatementProbe.class);
 	}

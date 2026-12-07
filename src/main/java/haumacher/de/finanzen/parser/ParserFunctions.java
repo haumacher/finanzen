@@ -8,6 +8,8 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -344,6 +346,104 @@ public class ParserFunctions extends TLScriptFunctions {
 			throw new ParseBlockException("One character expected as " + what + ": '" + text + "'");
 		}
 		return text.charAt(0);
+	}
+
+	/**
+	 * Reads a text file of separated values (CSV) that is written in one of several ways and has one
+	 * of several layouts: the first of the given readings (charset and separator) in which the file
+	 * is text and has the header row of one of the given layouts.
+	 *
+	 * <p>
+	 * The header row decides, not a guess from the content: a file read with the wrong separator or
+	 * charset has no line with the columns of a layout.
+	 * </p>
+	 *
+	 * @param doc
+	 *        The document, a text file.
+	 * @param readings
+	 *        The ways the file may be written, in the order they are tried: dictionaries with the
+	 *        entries <code>charset</code> and <code>separator</code>, see
+	 *        {@link #csv(DocumentText, String, String, String)}. A reading in whose charset the file
+	 *        is no text is skipped.
+	 * @param layouts
+	 *        The layouts the file may have: dictionary from the name of a layout to the names of
+	 *        columns of the header row of its table. The layouts are tried in the order given; they
+	 *        should exclude each other.
+	 * @param quote
+	 *        The character that may enclose a cell; the double quote if not given.
+	 * @return Dictionary with the file as <code>csv</code> (the value for
+	 *         {@link #csvFields(CsvText, List)} and {@link #csvTable(CsvText, List)}), the name of
+	 *         its <code>layout</code>, and the <code>charset</code> and <code>separator</code> it is
+	 *         read with. Fails naming the layouts, if the file has none of them in any reading.
+	 */
+	@SideEffectFree
+	public static Map<String, Object> csvLayout(@Mandatory DocumentText doc, @Mandatory List<?> readings,
+			@Mandatory Map<?, ?> layouts, String quote) {
+		if (readings.isEmpty() || layouts.isEmpty()) {
+			throw new ParseBlockException("No readings or no layouts given to read the file");
+		}
+		char quoteChar = quote == null ? '"' : character(quote, "quote");
+		List<String> tried = new ArrayList<>();
+		for (Object reading : readings) {
+			if (!(reading instanceof Map<?, ?> map) || !(map.get("charset") instanceof String charset)
+				|| !(map.get("separator") instanceof String separator)) {
+				throw new ParseBlockException(
+					"A reading is a dictionary with the texts 'charset' and 'separator', found " + reading);
+			}
+			char separatorChar = character(separator, "separator");
+			String text = doc.findText(charset);
+			String description = charset + " separated by "
+				+ (separatorChar == '\t' ? "tab" : "'" + separator + "'");
+			if (text == null) {
+				tried.add(description + " (no text in this charset)");
+				continue;
+			}
+			tried.add(description);
+			CsvText csv = CsvText.parse(text, separatorChar, quoteChar);
+			for (Map.Entry<?, ?> layout : layouts.entrySet()) {
+				if (csv.hasTable(columnNames(layout.getValue()))) {
+					return dict("csv", csv, "layout", String.valueOf(layout.getKey()), "charset", charset,
+						"separator", separator);
+				}
+			}
+		}
+		StringBuilder message = new StringBuilder("Table header not found: no line has the columns of one of the layouts");
+		String delimiter = " ";
+		for (Map.Entry<?, ?> layout : layouts.entrySet()) {
+			message.append(delimiter).append('\'').append(layout.getKey()).append("' ")
+				.append(columnNames(layout.getValue()));
+			delimiter = ", ";
+		}
+		message.append("; read as ").append(String.join(", ", tried));
+		throw new ParseBlockException(message.toString());
+	}
+
+	private static List<String> columnNames(Object columns) {
+		if (!(columns instanceof Collection<?> names)) {
+			throw new ParseBlockException("The columns of a layout are a list of names, found " + columns);
+		}
+		return names.stream().map(String::valueOf).toList();
+	}
+
+	/**
+	 * Each element of a list with its successor: <code>[a, b, c]</code> gives
+	 * <code>[[a, b], [b, c]]</code>. For a check that compares each row of a statement with the row
+	 * before it, e.g. a running balance.
+	 *
+	 * @param list
+	 *        The elements in their order.
+	 * @return The pairs of neighbours in the order of the list; none for a list of less than two
+	 *         elements.
+	 */
+	@SideEffectFree
+	public static List<List<Object>> pairs(List<?> list) {
+		List<List<Object>> result = new ArrayList<>();
+		if (list != null) {
+			for (int n = 1; n < list.size(); n++) {
+				result.add(Arrays.asList(list.get(n - 1), list.get(n)));
+			}
+		}
+		return result;
 	}
 
 	/**
