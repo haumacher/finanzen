@@ -10,6 +10,46 @@ Bank gespeist: Sie laden sie hoch, die Anwendung liest sie und bucht, was darin 
 hat zwei Seiten (woher das Geld kommt, wohin es geht), und die Werte einer Buchung summieren sich
 zu null.
 
+## Einstieg
+
+Sie brauchen nicht die Buchungen seit Anbeginn der Welt. Wählen Sie einen **Starttag** und sagen
+Sie der Anwendung, was Sie an diesem Tag besaßen; alles danach kommt aus Dokumenten.
+
+1. **Starttag wählen.** Am besten ein Tag, zu dem Ihre Bank die Bestände nennt: der Stichtag eines
+   Jahresdepotauszugs (31. Dezember) oder einer Umsatzanzeige. Dokumente von vor diesem Tag werden
+   nicht importiert.
+2. **Konten anlegen** unter *Konten*, alle mit der Art *Vermögen*:
+   - jedes Bankkonto, mit einer Kennung der Art *IBAN*;
+   - jedes Depot, mit einer Kennung der Art *Depot-Nr.*
+
+   Über die Kennungen findet ein importiertes Dokument sein Konto. Fehlt eine, hält der Import an
+   und nennt die Kennung, die einzutragen ist.
+3. **Ein Konto für Anfangsbestände anlegen**, Art *Eigenkapital*, zum Beispiel "Anfangsbestände".
+4. **Anfangsbestände buchen**, als Buchungen mit dem Datum des Starttags (Art *Eröffnung*):
+   - Bankkonto: ein Posting auf dem Konto mit seinem Stand an diesem Tag (Betrag und Wert in EUR)
+     und eines auf "Anfangsbestände" mit dem entgegengesetzten Wert.
+   - Jede Wertpapierposition: ein Posting auf dem Positionskonto mit der Stückzahl als Betrag und
+     ihrem Wert in EUR an diesem Tag als Wert, und eines auf "Anfangsbestände" mit dem
+     entgegengesetzten Wert. Laden Sie zuerst den Depotauszug zum Starttag hoch: Er legt die
+     Wertpapiere an, und sein Grund nennt die Stückzahl jeder Position. Legen Sie für jede ein
+     Unterkonto des Depots an (*Neues Unterkonto*) und wählen Sie darin das Wertpapier; das ist das
+     Positionskonto. Ein später importierter Kauf legt sein Positionskonto selbst an.
+5. **Prüfen.** Wählen Sie am Auszug zum Starttag *Importieren / neu parsen*. Stimmen die
+   Anfangsbestände, ist er nicht mehr *Inkonsistent*: Die Bücher passen zu dem, was die Bank nennt.
+6. **Ab dann** jedes Dokument hochladen, das nach dem Starttag datiert ist. Ein später
+   hochgeladener Auszug prüft die Bücher erneut.
+
+Worauf zu achten ist:
+
+- Wer ohne Anfangsbestände beginnt, kann buchen, aber jeder Auszug der Bank weicht dann von den
+  Büchern ab und bleibt im Eingang.
+- Nehmen Sie für Wertpapiere den Wert am Starttag, nicht den einstigen Kaufpreis, es sei denn, Sie
+  kennen Ihre Anschaffungskosten: Mit dem Wert einer Position werden spätere Verkäufe verglichen.
+- Eine Umsatzanzeige darf sich mit einer schon importierten überschneiden; jede Zeile wird einmal
+  gebucht.
+- Mehrere Depots oder Bankkonten sind einfach mehrere Konten. Dasselbe Wertpapier in zwei Depots
+  hat in jedem ein Positionskonto.
+
 ## Der übliche Ablauf
 
 1. **Dokumente hochladen.** Öffnen Sie *Dokumente* und laden Sie die Dateien Ihrer Bank hoch

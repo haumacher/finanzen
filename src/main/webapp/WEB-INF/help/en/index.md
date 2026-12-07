@@ -9,6 +9,45 @@ Finanzen is a double-entry bookkeeping for your private finances. It is fed by t
 your bank: you upload them, the application reads them and books what they say. Every booking has
 two sides (where the money comes from, where it goes), and the values of a booking sum to zero.
 
+## Getting started
+
+You do not need the bookings since the beginning of time. Pick a **start date** and tell the
+application what you owned on that day; everything after it comes from documents.
+
+1. **Choose the start date.** Best a day for which your bank states the balances: the date of an
+   annual depot statement (31 December) or of an account statement. Documents from before that day
+   are not imported.
+2. **Create your accounts** in *Accounts*, all of type *Asset*:
+   - each bank account, with an identifier of kind *IBAN*;
+   - each depot, with an identifier of kind *Depot number*.
+
+   The identifiers are how an imported document finds its account. If one is missing, the import
+   stops and names the identifier to add.
+3. **Create one account for opening balances**, type *Equity*, for example "Opening balances".
+4. **Book the opening balances** as transactions dated on the start date (kind *Opening*):
+   - Bank account: one posting on the account with its balance of that day (amount and value in
+     EUR), and one on "Opening balances" with the opposite value.
+   - Each security position: one posting on the position account with the number of shares as
+     amount and their value in EUR on that day as value, and one on "Opening balances" with the
+     opposite value. Upload the depot statement of the start date first: it creates the
+     securities, and its reason lists the quantity of each position. For each of them create a
+     sub-account of the depot (*New sub-account*) and select the security in it; that is the
+     position account. A purchase imported later creates its position account by itself.
+5. **Check.** Choose *Import / re-parse* on the statement of the start date. When the opening
+   balances are right, it is no longer *Inconsistent*: the books match what the bank stated.
+6. **From then on** upload every document dated after the start date. A statement uploaded later
+   checks the books again.
+
+Things to watch:
+
+- If you start without opening balances, bookings work, but every statement of your bank will
+  differ from the books and stay in the inbox.
+- Use the value of the start date for securities, not what you once paid, unless you know your
+  purchase costs: the value of a position is what later sales are compared with.
+- An account statement may overlap with one you already imported; each line is booked once.
+- Several depots or bank accounts are simply several accounts. The same security in two depots
+  has a position account in each.
+
 ## The usual round
 
 1. **Upload documents.** Open *Documents* and upload the files of your bank (security settlements,
