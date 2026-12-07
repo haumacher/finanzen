@@ -19,14 +19,29 @@ consist of letters, digits, `_`, `-` and single dots. A document type without su
 parser (`DocumentParseException.Reason.UNKNOWN_DOCUMENT_TYPE`).
 
 Java API: `haumacher.de.finanzen.parser.DocumentParser.getInstance().parse(documentType, pdfBytes)`
-returns a `ParseResult`; `parserVersion(documentType)` returns the version identifier of the script
+returns a `ParseResult`. For a document of any format, `parse(documentType, content, fileName)` reads
+the content as PDF if it has the PDF header or the file name ends with `.pdf`, and hands it to the
+script as text file otherwise (the file name may be `null`). `parserVersion(documentType)` returns the version identifier of the script
 (`sha256:` + hash of the script text, independent of the line separator), which is also
 `ParseResult.parserVersion()`. Every change of the script text is a new version. The caller needs an
 interaction context (a session thread has one).
 
+## The scripts
+
+| Document type | Document | Result |
+|---|---|---|
+| `ING:Wertpapierabrechnung` | Settlement of a securities order (PDF), buy | one balanced transaction |
+| `ING:Bestandsdetails` | Detail view of one security of a depot (PDF) | one snapshot of the position of that security |
+| `ING:Jahresdepotauszug` | Annual depot statement (PDF, several pages) | one snapshot of the depot with all positions |
+| `ING:Umsatzanzeige` | Export of a current account (CSV) | one one-sided transaction per line, the balance as snapshot |
+
+The comment at the head of each script describes the layout it reads and the decisions it takes.
+
 ## What a script is
 
-A function of the document that returns the result dictionary:
+A function of the document that returns the result dictionary. The document is either a PDF, read
+by its pages, or a text file, read by `finCsv`; asking a document for the other form fails, so a
+script fed with a document of the wrong format reports that.
 
 ```
 doc -> {
@@ -47,7 +62,7 @@ pure built-in functions on texts, numbers, lists and dictionaries listed in
 `DocumentParser.ALLOWED_BUILTINS` (`map`, `concat`, `sum`, `join`, `round`, `stringStartsWith`,
 `regexReplace`, ...). Creating, changing, deleting or searching objects,
 attribute access, the session, the current user, the time, random values, logging and `throw` are
-rejected (`Reason.INVALID_SCRIPT`). The only input is the text of the document.
+rejected (`Reason.INVALID_SCRIPT`). The only input is the content of the document.
 
 ## Result structure
 
@@ -68,7 +83,8 @@ place, e.g. `transactions[0].postings[1].value: number expected, found text`.
 	"valueDate":   <date>,
 	"kind":        "<classifier of finanzen:TransactionKind, e.g. Buy>",
 	"description": "<text>",
-	"postings":    [ <posting>, ... ]                      mandatory, at least one
+	"postings":    [ <posting>, ... ],                     mandatory, at least one
+	"sourceLineHash": "<row key>"                          optional, see below
 }
 
 <posting> = {
@@ -107,6 +123,19 @@ place, e.g. `transactions[0].postings[1].value: number expected, found text`.
   must sum up to exactly 0 (`ProposedTransaction.balanced()`); the booking step checks this for every
   parser. A script takes the amounts as printed in the document instead of computing a balancing
   amount, so that an inconsistent document does not balance.
+- **One-sided transactions**: a script that reads a statement of one account (`ING:Umsatzanzeige`)
+  proposes a transaction with a single posting on that account. Such a transaction is not balanced;
+  the booking step books it as unbalanced, to be categorized later.
+- **`sourceLineHash`** (optional, `ProposedTransaction.sourceLineHash()`, for
+  `Transaction.sourceLineHash`): the stable identity of the line of the document a transaction was
+  read from, as `finKeyRows` computes it. A script that reads a statement line by line sets it, so
+  that a line contained in several overlapping exports is booked once. It is absent (`null`) for a
+  document that is imported as a whole, where the identity is the document.
+- **Snapshots**: `account` says what the balance is of. `{"depot"}` with all positions of the depot
+  (`ING:Jahresdepotauszug`); `{"depot", "isin", ...}` with the one position of that security, for a
+  document that states one holding only (`ING:Bestandsdetails`), `totalValue` being the value of
+  that position; `{"iban"}` without positions for the balance of a cash account
+  (`ING:Umsatzanzeige`). A position may lack `price` and `value`, if the document states none.
 - **Numbers** are `double` in TL-Script and become `BigDecimal` in the result with the shortest
   decimal text of the `double`, so a number read from a document keeps the digits printed there.
 - **Checks** are data: a document that fails a check still has a result, with the check marked as
@@ -117,40 +146,71 @@ place, e.g. `transactions[0].postings[1].value: number expected, found text`.
 ## Parser blocks
 
 All blocks are TL-Script functions with the prefix `fin`, implemented in
-`haumacher.de.finanzen.parser.ParserFunctions`. Coordinates are PDF points from the top left corner
-of the page. A block that does not find what it is asked for fails; only the `finFind...` blocks
+`haumacher.de.finanzen.parser.ParserFunctions` (on top of the block classes `PageText`,
+`PageRegion`, `TableRows`, `FieldExtractor`, `CsvText`, `RowKeys`, `ValueParsers`). Coordinates are
+PDF points from the top left corner of the page. A block that does not find what it is asked for fails; only the `finFind...` blocks
 return nothing instead, for the optional parts of a layout.
 
 | Function | Result |
 |---|---|
 | `finPageCount(doc)` | Number of pages. |
 | `finPage(doc, index)` | The page with the zero-based index. |
+| `finPages(doc)` | All pages, to read a table that continues on the following pages. |
 | `finPageWidth(page)`, `finPageHeight(page)` | Size of the page. |
 | `finAnchor(page, text, after)` | First text run with exactly this text; with `after` only runs below that anchor. |
 | `finAnchorPrefix(page, prefix, after)` | First text run starting with the prefix. |
 | `finFindAnchor(page, text, after)` | Like `finAnchor`, but nothing if there is none. |
+| `finFindAnchorPrefix(page, prefix, after)` | Like `finAnchorPrefix`, but nothing if there is none. |
 | `finLeft(run)`, `finRight(run)`, `finTop(run)`, `finBottom(run)` | Edges of a text run, to compute region edges with a padding. |
 | `finRegion(page, left, top, right, bottom)` | Rectangular region; an edge not given is the page edge. |
 | `finColumn(region, left, right)` | The region narrowed to a column. |
 | `finText(region)` | Text of the region: runs of a line joined by a space, lines by a newline. |
+| `finTable(region, columns, key)` | The rows of a table printed in the region (without its header row). `columns` is a dictionary name → left edge, e.g. computed from the anchors of the header row; a column ends where the next one starts, and a run belongs to the column its center lies in. Each line is a row; with `key`, a row starts with each line that has a cell in that column and the lines below continue it. A row is a dictionary name → text (runs joined by a space, lines by a newline); an empty cell has no entry. |
+| `finCsv(doc, charset, separator, quote)` | Reads a text file of separated values in the charset the bank writes (`"ISO-8859-15"`, `"UTF-8"`, ...). Cells may be quoted (default `"`) and then contain the separator, line breaks and the doubled quote. The value for `finCsvFields` and `finCsvTable`. |
+| `finCsvFields(csv, before)` | The key/value lines of the file as dictionary key → list of values: the first cell is the key, a line of one cell `key: value` is split at the colon. With `before` (column names of the table), only the lines before the header row of the table. |
+| `finCsvTable(csv, columns)` | The table of the file: the first line with all given columns is the header row, each non-empty line below is a row, a dictionary column → trimmed cell. Fails if there is no such header row or a row has another number of cells. A repeated column name gets the suffix `#2`. |
+| `finKeyRows(rows, columns, scope)` | The rows, each with the additional entry `rowKey`: a stable identity for `sourceLineHash`, see below. |
 | `finLines(text)` | The non-empty, trimmed lines of a text. |
 | `finFields(text, labels, multiline)` | Dictionary label → value of the lines starting with a label (longest label wins); the fields named in `multiline` continue on lines without label. |
 | `finField(fields, label)` | Value of a mandatory field; an optional one is read with `$fields["label"]`. |
 | `finDecimal(text)` | German decimal number: `1.267,10`, `- 7,87`. |
 | `finMoney(text)` | `EUR 1.267,10` → `{"amount", "currency"}`. |
 | `finQuantity(text)` | `Stück 1,80072` → `{"amount", "unit"}`. |
+| `finAmount(text)` | An amount followed by its unit or currency, the order of tables and web views: `20 Stück`, `297,55 EUR`, `+1.267,10 EUR` → `{"amount", "unit"}`. |
 | `finDate(text)` | First date `dd.MM.yyyy` in the text. |
 | `finFindDateTime(text)` | First date with the time of day following it; nothing if there is no time. |
-| `finIsinWkn(text)` | `ISIN (WKN)` → `{"isin", "wkn"}`. |
-| `finIban(text)` | IBAN without the spaces of its printed groups. |
+| `finDays(from, to)` | Number of days from one date to the other (negative if `to` is the earlier one), to check that a date lies in a period. |
+| `finIsinWkn(text)` | `ISIN (WKN)` or `ISIN <isin> / WKN <wkn>` → `{"isin", "wkn"}`. Checks the form only. |
+| `finIsinValid(text)` | Whether the text is an ISIN with a correct check digit; for a named check. |
+| `finIban(text)` | IBAN without the spaces of its printed groups. Checks the form only. |
+| `finIbanValid(text)` | Whether the text is an IBAN (without spaces) with correct check digits; for a named check. |
+| `finGermanIban(bankCode, accountNumber)` | The IBAN of a German account by the standard rule, for a document that names an account by its number only. Only for a bank that follows the standard rule. |
 | `finCheck(name, passed, message)` | A named check. |
 | `finCheckNear(name, leftLabel, left, rightLabel, right, tolerance)` | A named check that two numbers are equal up to a tolerance; the message names both values. |
+
+### Row keys
+
+`finKeyRows(rows, columns, scope)` gives each row the key SHA-256(scope, the values of the defining
+`columns`, n) as 64 hexadecimal digits, n being the number of rows before it in the same file that
+are equal in the scope and all defining columns. A value is taken as text without leading and
+trailing white space and with each run of white space replaced by one space.
+
+- The key does not depend on the position of the row, on the other rows or on the columns not
+  named: a line has the same key in every export that contains it.
+- The `scope` (the IBAN of the account) keeps equal lines of different accounts apart.
+- Lines that are equal in all defining columns are different bookings and cannot be told apart.
+  They get the counters 0, 1, 2, ... in the order of the file. Because they are interchangeable,
+  the set of their keys is the same in every export that contains all of them, in whatever order;
+  an export with a further equal line adds exactly one key. The limit: if the bank lists only some
+  of several equal lines of a day in one export and the rest in another one that does not repeat
+  the first, the second export yields keys that are already booked, and those lines are taken for
+  known. Exports cut by booking day do not do that.
 
 A new block is a public static method in `ParserFunctions`, annotated `@SideEffectFree`, with unit
 tests on at least two layouts.
 
 ## Tests
 
-Every script has regression tests against **artificial fixtures**: PDFs generated at test time that
-reproduce the layout with invented values (`src/test/java/test/haumacher/de/finanzen/parser/`). No
+Every script has regression tests against **artificial fixtures**: PDFs and CSV files generated at
+test time that reproduce the layout with invented values (`src/test/java/test/haumacher/de/finanzen/parser/`). No
 data of a real document belongs into a script, a test or a comment.

@@ -29,6 +29,13 @@ public final class ValueParsers {
 
 	private static final Pattern ISIN_WKN = Pattern.compile("^([A-Z]{2}[A-Z0-9]{9}\\d)\\s*\\(([A-Z0-9]{6})\\)$");
 
+	private static final Pattern ISIN_WKN_LABELLED =
+		Pattern.compile("^ISIN\\s+([A-Z]{2}[A-Z0-9]{9}\\d)\\s*/\\s*WKN\\s+([A-Z0-9]{6})$");
+
+	private static final Pattern AMOUNT_UNIT = Pattern.compile("^(" + NUMBER + ")\\s*([^\\s\\d.,+\\-]\\S*)$");
+
+	private static final Pattern ISIN = Pattern.compile("^[A-Z]{2}[A-Z0-9]{9}\\d$");
+
 	private static final Pattern IBAN = Pattern.compile("^[A-Z]{2}\\d{2}[A-Z0-9]{11,30}$");
 
 	/**
@@ -102,6 +109,23 @@ public final class ValueParsers {
 	}
 
 	/**
+	 * Parses an amount written as German decimal number followed by its unit or currency:
+	 * <code>20 Stück</code>, <code>297,55 EUR</code>, <code>+1.267,10 EUR</code>. This is the order
+	 * of tables and web views; {@link #money(String)} and {@link #quantity(String)} read the order of
+	 * forms (unit first).
+	 *
+	 * @throws ParseBlockException
+	 *         If the text has another form.
+	 */
+	public static Quantity amountUnit(String text) {
+		Matcher matcher = AMOUNT_UNIT.matcher(required(text, "Amount with unit"));
+		if (!matcher.matches()) {
+			throw new ParseBlockException("Amount followed by its unit expected: '" + text + "'");
+		}
+		return new Quantity(decimal(matcher.group(1)), matcher.group(2));
+	}
+
+	/**
 	 * Parses the first German date (<code>dd.MM.yyyy</code>) in the given text.
 	 *
 	 * @throws ParseBlockException
@@ -147,18 +171,115 @@ public final class ValueParsers {
 	}
 
 	/**
-	 * Splits the text <code>ISIN (WKN)</code>.
+	 * Splits the text <code>ISIN (WKN)</code> or <code>ISIN &lt;isin&gt; / WKN &lt;wkn&gt;</code>.
 	 *
 	 * @throws ParseBlockException
 	 *         If the text is not a syntactically valid ISIN (two letters, nine letters or digits, a
-	 *         check digit) followed by a WKN (six letters or digits) in parentheses.
+	 *         digit) with a WKN (six letters or digits) in one of the two forms. The check digit is
+	 *         not verified, see {@link #isinValid(String)}.
 	 */
 	public static IsinWkn isinWkn(String text) {
-		Matcher matcher = ISIN_WKN.matcher(required(text, "ISIN (WKN)"));
+		String value = required(text, "ISIN (WKN)");
+		Matcher matcher = ISIN_WKN.matcher(value);
 		if (!matcher.matches()) {
-			throw new ParseBlockException("ISIN (WKN) expected: '" + text + "'");
+			matcher = ISIN_WKN_LABELLED.matcher(value);
+			if (!matcher.matches()) {
+				throw new ParseBlockException("ISIN (WKN) expected: '" + text + "'");
+			}
 		}
 		return new IsinWkn(matcher.group(1), matcher.group(2));
+	}
+
+	/**
+	 * Whether the given text is an ISIN with a correct check digit (ISO 6166: the letters are
+	 * replaced by the numbers 10 to 35, the resulting digits fulfill the Luhn formula).
+	 *
+	 * @return <code>false</code> also for <code>null</code> and for a text that has not the form of
+	 *         an ISIN.
+	 */
+	public static boolean isinValid(String text) {
+		if (text == null || !ISIN.matcher(text).matches()) {
+			return false;
+		}
+		String digits = digits(text);
+		int sum = 0;
+		boolean twice = false;
+		for (int n = digits.length() - 1; n >= 0; n--) {
+			int digit = digits.charAt(n) - '0';
+			if (twice) {
+				digit *= 2;
+				if (digit > 9) {
+					digit -= 9;
+				}
+			}
+			sum += digit;
+			twice = !twice;
+		}
+		return sum % 10 == 0;
+	}
+
+	/**
+	 * Whether the given text is an IBAN (without white space) with correct check digits (ISO 13616:
+	 * the first four characters moved to the end, letters replaced by the numbers 10 to 35, the
+	 * number modulo 97 is 1).
+	 *
+	 * @return <code>false</code> also for <code>null</code> and for a text that has not the form of
+	 *         an IBAN.
+	 */
+	public static boolean ibanValid(String text) {
+		if (text == null || !IBAN.matcher(text).matches()) {
+			return false;
+		}
+		return mod97(digits(text.substring(4) + text.substring(0, 4))) == 1;
+	}
+
+	/**
+	 * The IBAN of a German account computed from the bank code and the account number by the
+	 * standard rule: <code>DE</code>, two check digits, the bank code (8 digits) and the account
+	 * number filled with leading zeros to 10 digits.
+	 *
+	 * <p>
+	 * Some banks deviate from the standard rule for some of their accounts; a parser script uses this
+	 * block only for a bank that follows it.
+	 * </p>
+	 *
+	 * @throws ParseBlockException
+	 *         If the bank code has not 8 digits or the account number not 1 to 10 digits.
+	 */
+	public static String germanIban(String bankCode, String accountNumber) {
+		String bank = required(bankCode, "Bank code").replaceAll("\\s", "");
+		String account = required(accountNumber, "Account number").replaceAll("\\s", "");
+		if (!bank.matches("\\d{8}")) {
+			throw new ParseBlockException("Bank code (8 digits) expected: '" + bankCode + "'");
+		}
+		if (!account.matches("\\d{1,10}")) {
+			throw new ParseBlockException("Account number (up to 10 digits) expected: '" + accountNumber + "'");
+		}
+		String bban = bank + "0".repeat(10 - account.length()) + account;
+		int check = 98 - mod97(digits(bban + "DE00"));
+		return "DE" + (check < 10 ? "0" : "") + check + bban;
+	}
+
+	/** Replaces the letters A to Z by the numbers 10 to 35. */
+	private static String digits(String text) {
+		StringBuilder result = new StringBuilder();
+		for (int n = 0; n < text.length(); n++) {
+			char ch = text.charAt(n);
+			if (ch >= '0' && ch <= '9') {
+				result.append(ch);
+			} else {
+				result.append(ch - 'A' + 10);
+			}
+		}
+		return result.toString();
+	}
+
+	private static int mod97(String digits) {
+		int result = 0;
+		for (int n = 0; n < digits.length(); n++) {
+			result = (result * 10 + (digits.charAt(n) - '0')) % 97;
+		}
+		return result;
 	}
 
 	/**
@@ -166,7 +287,7 @@ public final class ValueParsers {
 	 *
 	 * @throws ParseBlockException
 	 *         If the text has not the form of an IBAN (country code, two check digits, 11 to 30
-	 *         letters or digits). The check digits are not verified.
+	 *         letters or digits). The check digits are not verified, see {@link #ibanValid(String)}.
 	 */
 	public static String iban(String text) {
 		String value = required(text, "IBAN").replaceAll("\\s", "");

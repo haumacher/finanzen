@@ -172,22 +172,53 @@ public final class PageText {
 	 * </p>
 	 */
 	public String textInRegion(Rectangle2D area) {
+		StringBuilder sb = new StringBuilder();
+		for (List<TextRun> line : linesInRegion(area)) {
+			if (sb.length() > 0) {
+				sb.append('\n');
+			}
+			boolean first = true;
+			for (TextRun run : line) {
+				if (!first) {
+					sb.append(' ');
+				}
+				sb.append(run.text());
+				first = false;
+			}
+		}
+		return sb.toString();
+	}
+
+	/**
+	 * The runs of a rectangular region grouped to lines.
+	 *
+	 * <p>
+	 * A run belongs to the region if its center is inside. The runs are sorted by (y, x); a run is on
+	 * the line of the run before it, if their vertical positions differ by less than half the glyph
+	 * height.
+	 * </p>
+	 *
+	 * @return The lines from top to bottom, each with its runs from left to right.
+	 */
+	public List<List<TextRun>> linesInRegion(Rectangle2D area) {
 		List<TextRun> inRegion = _runs.stream()
 			.filter(r -> area.contains(r.x() + r.w() / 2, r.y() + r.h() / 2))
 			.sorted(Comparator.<TextRun> comparingDouble(TextRun::y).thenComparingDouble(TextRun::x))
 			.toList();
 
-		StringBuilder sb = new StringBuilder();
+		List<List<TextRun>> lines = new ArrayList<>();
+		List<TextRun> line = null;
 		TextRun prev = null;
 		for (TextRun r : inRegion) {
-			if (prev != null) {
-				boolean sameLine = Math.abs(r.y() - prev.y()) < Math.max(prev.h(), r.h()) / 2;
-				sb.append(sameLine ? ' ' : '\n');
+			boolean sameLine = prev != null && Math.abs(r.y() - prev.y()) < Math.max(prev.h(), r.h()) / 2;
+			if (!sameLine) {
+				line = new ArrayList<>();
+				lines.add(line);
 			}
-			sb.append(r.text());
+			line.add(r);
 			prev = r;
 		}
-		return sb.toString();
+		return lines;
 	}
 
 	private static class RunCollector extends PDFTextStripper {

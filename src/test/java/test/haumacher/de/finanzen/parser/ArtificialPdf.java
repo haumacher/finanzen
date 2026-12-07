@@ -18,7 +18,8 @@ import org.apache.pdfbox.pdmodel.font.PDType1Font;
 import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
 
 /**
- * Builder for an artificial one-page PDF from a readable layout description: texts at positions.
+ * Builder for an artificial PDF from a readable layout description: texts at positions, on one or
+ * more pages.
  *
  * <p>
  * The coordinates are those of the parser blocks: points from the top left corner of the page, y
@@ -35,7 +36,7 @@ public class ArtificialPdf {
 
 	private static final float FONT_SIZE = 9f;
 
-	private record Placed(float x, float y, String text) {
+	private record Placed(int page, float x, float y, String text, float size) {
 		// Pure data.
 	}
 
@@ -43,11 +44,31 @@ public class ArtificialPdf {
 
 	private final List<Placed> _texts = new ArrayList<>();
 
+	private int _page = 0;
+
+	private float _size = FONT_SIZE;
+
+	/**
+	 * Starts a new page: the following texts are placed on it.
+	 */
+	public ArtificialPdf newPage() {
+		_page++;
+		return this;
+	}
+
+	/**
+	 * Sets the font size of the following texts, e.g. for a title or a footnote.
+	 */
+	public ArtificialPdf size(float size) {
+		_size = size;
+		return this;
+	}
+
 	/**
 	 * Places a text as one run starting at the given position.
 	 */
 	public ArtificialPdf text(float x, float y, String text) {
-		_texts.add(new Placed(x, y, text));
+		_texts.add(new Placed(_page, x, y, text, _size));
 		return this;
 	}
 
@@ -73,7 +94,7 @@ public class ArtificialPdf {
 
 	private float width(String text) {
 		try {
-			return _font.getStringWidth(text) / 1000f * FONT_SIZE;
+			return _font.getStringWidth(text) / 1000f * _size;
 		} catch (IOException ex) {
 			throw new UncheckedIOException(ex);
 		}
@@ -84,15 +105,20 @@ public class ArtificialPdf {
 	 */
 	public byte[] toPdf() {
 		try (PDDocument doc = new PDDocument()) {
-			PDPage page = new PDPage(new PDRectangle(WIDTH, HEIGHT));
-			doc.addPage(page);
-			try (PDPageContentStream out = new PDPageContentStream(doc, page)) {
-				for (Placed placed : _texts) {
-					out.beginText();
-					out.setFont(_font, FONT_SIZE);
-					out.newLineAtOffset(placed.x(), HEIGHT - placed.y());
-					out.showText(placed.text());
-					out.endText();
+			for (int index = 0; index <= _page; index++) {
+				PDPage page = new PDPage(new PDRectangle(WIDTH, HEIGHT));
+				doc.addPage(page);
+				try (PDPageContentStream out = new PDPageContentStream(doc, page)) {
+					for (Placed placed : _texts) {
+						if (placed.page() != index) {
+							continue;
+						}
+						out.beginText();
+						out.setFont(_font, placed.size());
+						out.newLineAtOffset(placed.x(), HEIGHT - placed.y());
+						out.showText(placed.text());
+						out.endText();
+					}
 				}
 			}
 			ByteArrayOutputStream buffer = new ByteArrayOutputStream();

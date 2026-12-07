@@ -90,7 +90,7 @@ public final class ParseResultReader {
 
 	private static ProposedTransaction transaction(String path, Object value) throws MalformedResultException {
 		Map<?, ?> map = map(path, value);
-		checkKeys(path, map, "executedAt", "valueDate", "kind", "description", "postings");
+		checkKeys(path, map, "executedAt", "valueDate", "kind", "description", "postings", "sourceLineHash");
 
 		List<ProposedPosting> postings = new ArrayList<>();
 		int index = 0;
@@ -105,7 +105,9 @@ public final class ParseResultReader {
 			date(path + ".valueDate", map.get("valueDate")),
 			string(path + ".kind", map.get("kind")),
 			string(path + ".description", map.get("description")),
-			List.copyOf(postings));
+			List.copyOf(postings),
+			map.get("sourceLineHash") == null ? null
+				: nonEmpty(path + ".sourceLineHash", map.get("sourceLineHash")));
 	}
 
 	private static ProposedPosting posting(String path, Object value) throws MalformedResultException {

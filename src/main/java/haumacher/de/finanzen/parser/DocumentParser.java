@@ -41,6 +41,7 @@ import haumacher.de.finanzen.parser.result.ParseResultReader;
  *
  * <p>
  * A parser is one TL-Script expression per document type: a function of the {@link DocumentText}
+ * (a PDF with pages or a text file such as a CSV export)
  * that returns a dictionary of the structure {@link ParseResultReader} validates. The parser only
  * extracts; it books nothing. The {@link ParseResult} is consumed by the booking step.
  * </p>
@@ -51,7 +52,7 @@ import haumacher.de.finanzen.parser.result.ParseResultReader;
  * {@link ParserFunctions} or one of the {@link #ALLOWED_BUILTINS pure built-in functions}, and it
  * must not contain an assignment to an attribute, a search for objects or an attribute access. On
  * top, every called function must be declared side-effect free to the TL-Script engine. The only
- * input of a script is the text of the document.
+ * input of a script is the content of the document.
  * </p>
  *
  * <p>
@@ -153,6 +154,39 @@ public class DocumentParser {
 		DocumentText text;
 		try {
 			text = DocumentText.load(pdf);
+		} catch (IOException ex) {
+			throw new DocumentParseException(Reason.UNREADABLE_DOCUMENT, documentType,
+				"The document is no readable PDF: " + ex.getMessage(), ex);
+		}
+		return parse(documentType, script, text);
+	}
+
+	/**
+	 * Parses a document of any supported format with the parser script for the given document type.
+	 *
+	 * <p>
+	 * The content is read as PDF, if it has the PDF header or the file name ends with
+	 * <code>.pdf</code>; otherwise it is handed to the script as text file (e.g. a CSV export), which
+	 * the script decodes in the charset of the bank.
+	 * </p>
+	 *
+	 * @param documentType
+	 *        The document type, e.g. <code>ING:Umsatzanzeige</code>.
+	 * @param content
+	 *        The content of the file.
+	 * @param fileName
+	 *        The name of the file, <code>null</code> if unknown.
+	 * @return What the script extracted, see {@link #parse(String, byte[])}.
+	 * @throws DocumentParseException
+	 *         If there is no result: see {@link Reason} for the cases. A document of another format
+	 *         than the script reads fails with {@link Reason#EVALUATION_FAILED}.
+	 */
+	public ParseResult parse(String documentType, byte[] content, String fileName) throws DocumentParseException {
+		// Fail for an unknown type before looking at the content.
+		String script = script(documentType);
+		DocumentText text;
+		try {
+			text = DocumentText.read(content, fileName);
 		} catch (IOException ex) {
 			throw new DocumentParseException(Reason.UNREADABLE_DOCUMENT, documentType,
 				"The document is no readable PDF: " + ex.getMessage(), ex);

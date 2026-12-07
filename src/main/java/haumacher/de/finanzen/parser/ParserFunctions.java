@@ -6,6 +6,8 @@ package haumacher.de.finanzen.parser;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -52,6 +54,11 @@ public class ParserFunctions extends TLScriptFunctions {
 	public static final String PREFIX = "fin";
 
 	/**
+	 * The entry {@link #keyRows(List, List, String)} adds to a row.
+	 */
+	public static final String ROW_KEY = "rowKey";
+
+	/**
 	 * The number of pages of a document.
 	 *
 	 * @param doc
@@ -60,6 +67,17 @@ public class ParserFunctions extends TLScriptFunctions {
 	@SideEffectFree
 	public static int pageCount(@Mandatory DocumentText doc) {
 		return doc.pages().size();
+	}
+
+	/**
+	 * All pages of a document, to read a table that continues on the following pages.
+	 *
+	 * @param doc
+	 *        The document.
+	 */
+	@SideEffectFree
+	public static List<PageText> pages(@Mandatory DocumentText doc) {
+		return doc.pages();
 	}
 
 	/**
@@ -148,6 +166,22 @@ public class ParserFunctions extends TLScriptFunctions {
 			throw new ParseBlockException("Anchor not found: text starting with '" + prefix + "'" + below(after));
 		}
 		return result;
+	}
+
+	/**
+	 * The first text run of a page whose text starts with the given prefix, <code>null</code> if
+	 * there is none.
+	 *
+	 * @param page
+	 *        The page.
+	 * @param prefix
+	 *        The start of the text of the run.
+	 * @param after
+	 *        If given, only runs below this anchor are considered.
+	 */
+	@SideEffectFree
+	public static TextRun findAnchorPrefix(@Mandatory PageText page, @Mandatory String prefix, TextRun after) {
+		return find(page, after, text -> text.startsWith(prefix));
 	}
 
 	private static TextRun find(PageText page, TextRun after, java.util.function.Predicate<String> pred) {
@@ -251,6 +285,144 @@ public class ParserFunctions extends TLScriptFunctions {
 	}
 
 	/**
+	 * The rows of a table printed in a region. The columns are given by their left edges; a text run
+	 * belongs to the column its center lies in.
+	 *
+	 * @param region
+	 *        The region with the rows of the table, without its header row.
+	 * @param columns
+	 *        Dictionary with the left edge of each column by a name for it, e.g.
+	 *        <code>{"date": $dateHeader.finLeft() - 2, "amount": $amountHeader.finLeft() - 40}</code>.
+	 *        A column ends where the next one starts, the last one at the right edge of the region.
+	 * @param key
+	 *        The name of the column whose cells start a row, for a table whose rows span several
+	 *        lines: the lines without a cell in this column continue the row above. If not given,
+	 *        each line is a row.
+	 * @return The rows as dictionaries from the name of the column to the text of the cell (the runs
+	 *         of a line joined by a space, the lines of a cell by a newline). An empty cell has no
+	 *         entry.
+	 */
+	@SideEffectFree
+	public static List<Map<String, String>> table(@Mandatory PageRegion region, @Mandatory Map<?, ?> columns,
+			String key) {
+		Map<String, Number> edges = new LinkedHashMap<>();
+		for (Map.Entry<?, ?> entry : columns.entrySet()) {
+			if (!(entry.getKey() instanceof String) || !(entry.getValue() instanceof Number)) {
+				throw new ParseBlockException("Table columns are given as dictionary from a name to a left edge, found "
+					+ entry.getKey() + ": " + entry.getValue());
+			}
+			edges.put((String) entry.getKey(), (Number) entry.getValue());
+		}
+		return TableRows.rows(region, edges, key);
+	}
+
+	/**
+	 * Reads a text file of separated values (CSV).
+	 *
+	 * @param doc
+	 *        The document, a text file.
+	 * @param charset
+	 *        The charset the bank writes the file in, e.g. <code>ISO-8859-15</code> or
+	 *        <code>UTF-8</code>. A file that is no text in this charset fails.
+	 * @param separator
+	 *        The character between the cells of a line, e.g. <code>;</code>.
+	 * @param quote
+	 *        The character that may enclose a cell; the double quote if not given. A quoted cell may
+	 *        contain the separator, line breaks and the quote (written twice).
+	 * @return The file as value for {@link #csvFields(CsvText, List)} and
+	 *         {@link #csvTable(CsvText, List)}.
+	 */
+	@SideEffectFree
+	public static CsvText csv(@Mandatory DocumentText doc, @Mandatory String charset, @Mandatory String separator,
+			String quote) {
+		return CsvText.parse(doc.text(charset), character(separator, "separator"),
+			quote == null ? '"' : character(quote, "quote"));
+	}
+
+	private static char character(String text, String what) {
+		if (text.length() != 1) {
+			throw new ParseBlockException("One character expected as " + what + ": '" + text + "'");
+		}
+		return text.charAt(0);
+	}
+
+	/**
+	 * The key/value lines of a CSV file: the first cell of a line is the key, the other cells are its
+	 * values. A line of one cell <code>key: value</code> is split at the colon.
+	 *
+	 * @param csv
+	 *        The file, see {@link #csv(DocumentText, String, String, String)}.
+	 * @param before
+	 *        Names of columns of the table of the file: if given, only the lines before the header
+	 *        row of this table are read.
+	 * @return Dictionary from the key to the list of its values, for {@link #field(Map, String)}.
+	 */
+	@SideEffectFree
+	public static Map<String, List<String>> csvFields(@Mandatory CsvText csv, List<String> before) {
+		// An argument that is not given arrives as empty list.
+		return csv.fields(before == null || before.isEmpty() ? null : before);
+	}
+
+	/**
+	 * The table of a CSV file: the first line that has all given columns is the header row, each
+	 * non-empty line below it is a row. Fails if there is no such header row or a row has another
+	 * number of cells.
+	 *
+	 * @param csv
+	 *        The file, see {@link #csv(DocumentText, String, String, String)}.
+	 * @param columns
+	 *        Names of columns the header row must have; the table may have more.
+	 * @return The rows as dictionaries from the name of the column to the text of the cell without
+	 *         leading and trailing white space. A repeated column name gets the suffix
+	 *         <code>#2</code>, <code>#3</code>, ...
+	 */
+	@SideEffectFree
+	public static List<Map<String, String>> csvTable(@Mandatory CsvText csv, @Mandatory List<String> columns) {
+		return csv.table(columns);
+	}
+
+	/**
+	 * Adds a stable identity to each row of a statement: the entry <code>rowKey</code>, a hash of the
+	 * scope, of the values of the defining columns (without the padding by white space) and of the
+	 * number of equal rows before it. The key of a row is the same in every export that contains
+	 * it, see {@link RowKeys}.
+	 *
+	 * @param rows
+	 *        The rows, e.g. of {@link #csvTable(CsvText, List)}.
+	 * @param columns
+	 *        The names of the columns that define a row.
+	 * @param scope
+	 *        What the rows belong to, e.g. the IBAN of the account, so that equal rows of different
+	 *        accounts get different keys.
+	 * @return The rows, each with the additional entry <code>rowKey</code>.
+	 */
+	@SideEffectFree
+	public static List<Map<String, Object>> keyRows(@Mandatory List<?> rows, @Mandatory List<String> columns,
+			String scope) {
+		List<Map<?, ?>> maps = new ArrayList<>();
+		for (Object row : rows) {
+			if (!(row instanceof Map<?, ?> map)) {
+				throw new ParseBlockException("Rows are dictionaries, found " + row);
+			}
+			if (map.containsKey(ROW_KEY)) {
+				throw new ParseBlockException("The rows already have an entry '" + ROW_KEY + "'");
+			}
+			maps.add(map);
+		}
+		List<String> keys = RowKeys.keys(scope, maps, columns);
+		List<Map<String, Object>> result = new ArrayList<>();
+		for (int n = 0; n < maps.size(); n++) {
+			Map<String, Object> row = new LinkedHashMap<>();
+			for (Map.Entry<?, ?> entry : maps.get(n).entrySet()) {
+				row.put(String.valueOf(entry.getKey()), entry.getValue());
+			}
+			row.put(ROW_KEY, keys.get(n));
+			result.add(row);
+		}
+		return result;
+	}
+
+	/**
 	 * The non-empty lines of a text, without leading and trailing white space.
 	 *
 	 * @param text
@@ -335,6 +507,20 @@ public class ParserFunctions extends TLScriptFunctions {
 	}
 
 	/**
+	 * Parses an amount followed by its unit or currency, such as <code>20 Stück</code> or
+	 * <code>297,55 EUR</code>, to a dictionary with the entries <code>amount</code> (number) and
+	 * <code>unit</code> (text).
+	 *
+	 * @param text
+	 *        The text.
+	 */
+	@SideEffectFree
+	public static Map<String, Object> amount(String text) {
+		Quantity quantity = ValueParsers.amountUnit(text);
+		return dict("amount", number(quantity.amount()), "unit", quantity.unit());
+	}
+
+	/**
 	 * Parses the first German date (<code>dd.MM.yyyy</code>) in a text.
 	 *
 	 * @param text
@@ -343,6 +529,20 @@ public class ParserFunctions extends TLScriptFunctions {
 	@SideEffectFree
 	public static LocalDate date(String text) {
 		return ValueParsers.date(text);
+	}
+
+	/**
+	 * The number of days from one date to another: positive if the second date is the later one, 0
+	 * for the same day. To check that a date lies in a period.
+	 *
+	 * @param from
+	 *        The first date.
+	 * @param to
+	 *        The second date.
+	 */
+	@SideEffectFree
+	public static long days(@Mandatory LocalDate from, @Mandatory LocalDate to) {
+		return ChronoUnit.DAYS.between(from, to);
 	}
 
 	/**
@@ -380,6 +580,42 @@ public class ParserFunctions extends TLScriptFunctions {
 	@SideEffectFree
 	public static String iban(String text) {
 		return ValueParsers.iban(text);
+	}
+
+	/**
+	 * Whether a text is an ISIN with a correct check digit.
+	 *
+	 * @param text
+	 *        The ISIN.
+	 */
+	@SideEffectFree
+	public static boolean isinValid(String text) {
+		return ValueParsers.isinValid(text);
+	}
+
+	/**
+	 * Whether a text is an IBAN (without spaces) with correct check digits.
+	 *
+	 * @param text
+	 *        The IBAN.
+	 */
+	@SideEffectFree
+	public static boolean ibanValid(String text) {
+		return ValueParsers.ibanValid(text);
+	}
+
+	/**
+	 * The IBAN of a German account computed by the standard rule from the bank code and the account
+	 * number, for a document that names an account by its number only.
+	 *
+	 * @param bankCode
+	 *        The bank code (Bankleitzahl, 8 digits).
+	 * @param accountNumber
+	 *        The account number (up to 10 digits).
+	 */
+	@SideEffectFree
+	public static String germanIban(@Mandatory String bankCode, @Mandatory String accountNumber) {
+		return ValueParsers.germanIban(bankCode, accountNumber);
 	}
 
 	/**
