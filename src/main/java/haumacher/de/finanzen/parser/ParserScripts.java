@@ -6,6 +6,9 @@ package haumacher.de.finanzen.parser;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -63,6 +66,32 @@ public final class ParserScripts implements DocumentParser.ScriptSource {
 			return null;
 		}
 		return FOLDER + matcher.group(1) + "/" + matcher.group(2) + SUFFIX;
+	}
+
+	/**
+	 * The document types that have a parser script shipped with the application, in alphabetical
+	 * order.
+	 */
+	public static List<String> documentTypes() {
+		Set<String> result = new TreeSet<>();
+		FileManager files = FileManager.getInstance();
+		for (String folder : files.getResourcePaths(FOLDER)) {
+			if (!folder.endsWith("/")) {
+				continue;
+			}
+			String institution = folder.substring(FOLDER.length(), folder.length() - 1);
+			for (String file : files.getResourcePaths(folder)) {
+				if (!file.endsWith(SUFFIX)) {
+					continue;
+				}
+				String documentType =
+					institution + ":" + file.substring(folder.length(), file.length() - SUFFIX.length());
+				if (file.equals(resourceName(documentType))) {
+					result.add(documentType);
+				}
+			}
+		}
+		return List.copyOf(result);
 	}
 
 	@Override

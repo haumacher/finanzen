@@ -2,8 +2,12 @@
 
 <!--
 	The documents: the imported files beside the selected document, the transactions parsed from it
-	and the snapshots taken from it. A document is created by an upload of the import pipeline, which
-	computes its hash and upload time, so this view offers no creation.
+	and the snapshots taken from it. A document is created by an upload, which computes its hash and
+	upload time and imports it at once (haumacher.de.finanzen.importer.DocumentImporter): the content
+	is parsed with the parser script of its document type and booked, or the document shows the
+	reason why not. The same content is never taken twice. "Import / re-parse" runs the import of the
+	selected document again, e.g. after the missing account was created or the document type was set
+	by hand.
 -->
 <view>
 	<channels>
@@ -28,6 +32,56 @@
 					<de>Dokumente</de>
 				</title>
 				<commands>
+					<upload-command name="upload"
+						accept=".pdf,.csv,application/pdf,text/csv"
+						image="css:bi bi-upload"
+						multiple="true"
+						placement="TOOLBAR"
+					>
+						<label>
+							<en>Upload</en>
+							<de>Hochladen</de>
+						</label>
+						<access>
+							<create type="finanzen:Document"/>
+						</access>
+						<!-- The import functions commit by themselves, so they run outside of a transaction. -->
+						<execute-script function="finImportExisting($file)">
+							<with-result as="existing">
+								<if test="$existing != null">
+									<then>
+										<write-channel name="selectedDocument"
+											value="existing"
+										/>
+										<notify
+											expr="#('Not imported again: the content of {0} was already uploaded as document {1}.'@en, 'Nicht erneut importiert: Der Inhalt von {0} wurde bereits als Dokument {1} hochgeladen.'@de).fill($file.label(), $existing.get(`finanzen:Document#fileName`))"
+											kind="warning"
+										/>
+									</then>
+									<else>
+										<execute-script function="finImportUpload($file)">
+											<with-result as="document">
+												<write-channel name="selectedDocument"
+													value="document"
+												/>
+												<if test="$document.get(`finanzen:Document#parseStatus`) == `finanzen:ParseStatus#Parsed`">
+													<then>
+														<notify expr="#('{0} was imported and booked.'@en, '{0} wurde importiert und gebucht.'@de).fill($document.get(`finanzen:Document#fileName`))"/>
+													</then>
+													<else>
+														<notify
+															expr="#('{0} was not booked completely ({1}):\n{2}'@en, '{0} wurde nicht vollständig gebucht ({1}):\n{2}'@de).fill($document.get(`finanzen:Document#fileName`), $document.get(`finanzen:Document#parseStatus`).label(), $document.get(`finanzen:Document#parseError`))"
+															kind="warning"
+														/>
+													</else>
+												</if>
+											</with-result>
+										</execute-script>
+									</else>
+								</if>
+							</with-result>
+						</execute-script>
+					</upload-command>
 					<generic-command name="delete-document"
 						clique="more"
 						image="css:bi bi-trash"
@@ -92,6 +146,46 @@
 								<en>Document</en>
 								<de>Dokument</de>
 							</title>
+							<commands>
+								<generic-command name="import-document"
+									image="css:bi bi-arrow-repeat"
+									inputs="selectedDocument"
+									placement="TOOLBAR"
+								>
+									<label>
+										<en>Import / re-parse</en>
+										<de>Importieren / neu parsen</de>
+									</label>
+									<executability>
+										<null-input-disabled/>
+										<disabled-if expr="if($selectedDocument.get(`finanzen:Document#category`) == `finanzen:DocumentCategory#Receipt`, #('A receipt is only attached, it is not parsed.'@en, 'Ein Beleg wird nur angehängt, nicht geparst.'@de), null)"/>
+										<disabled-if expr="if($selectedDocument.get(`finanzen:Document#originalFile`) == null, #('The document has no file.'@en, 'Das Dokument hat keine Datei.'@de), null)"/>
+									</executability>
+									<access>
+										<operation name="Write"
+											object="$selectedDocument"
+											type="finanzen:Document"
+										/>
+										<create type="finanzen:Transaction"/>
+									</access>
+									<!-- The import function commits by itself, so it runs outside of a transaction. -->
+									<execute-script function="finImportRun($selectedDocument)">
+										<with-result as="document">
+											<if test="$document.get(`finanzen:Document#parseStatus`) == `finanzen:ParseStatus#Parsed`">
+												<then>
+													<notify expr="#('{0} was imported and booked.'@en, '{0} wurde importiert und gebucht.'@de).fill($document.get(`finanzen:Document#fileName`))"/>
+												</then>
+												<else>
+													<notify
+														expr="#('{0} was not booked completely ({1}):\n{2}'@en, '{0} wurde nicht vollständig gebucht ({1}):\n{2}'@de).fill($document.get(`finanzen:Document#fileName`), $document.get(`finanzen:Document#parseStatus`).label(), $document.get(`finanzen:Document#parseError`))"
+														kind="warning"
+													/>
+												</else>
+											</if>
+										</with-result>
+									</execute-script>
+								</generic-command>
+							</commands>
 							<form id="form"
 								input="selectedDocument"
 								with-inset="true"
@@ -104,13 +198,36 @@
 									attribute="originalFile"
 									readonly="true"
 								/>
-								<field attribute="category"/>
-								<field attribute="notes"/>
 								<group>
 									<label>
 										<en>Import</en>
 										<de>Import</de>
 									</label>
+									<!-- Editable, so that a document needing no parsing can be marked as ignored and leaves the inbox. -->
+									<field attribute="parseStatus"/>
+									<!-- Why the document is not booked, or what to check. -->
+									<field
+										attribute="parseError"
+										readonly="true"
+									/>
+									<!-- Detected by the import; set by hand if no or several parsers fit, emptied to detect again. -->
+									<field attribute="documentType"/>
+									<field
+										attribute="parserVersion"
+										readonly="true"
+									/>
+									<field
+										attribute="extractedJson"
+										readonly="true"
+									/>
+								</group>
+								<group>
+									<label>
+										<en>File</en>
+										<de>Datei</de>
+									</label>
+									<field attribute="category"/>
+									<field attribute="notes"/>
 									<field
 										attribute="uploadedAt"
 										readonly="true"
@@ -121,24 +238,6 @@
 									/>
 									<field
 										attribute="contentHash"
-										readonly="true"
-									/>
-									<field
-										attribute="documentType"
-										readonly="true"
-									/>
-									<field
-										attribute="parserVersion"
-										readonly="true"
-									/>
-									<!-- Editable, so that a document needing no parsing can be marked as ignored and leaves the inbox. -->
-									<field attribute="parseStatus"/>
-									<field
-										attribute="parseError"
-										readonly="true"
-									/>
-									<field
-										attribute="extractedJson"
 										readonly="true"
 									/>
 								</group>

@@ -26,6 +26,7 @@
 				<classifier name="AccountNumber"/>
 				<classifier name="IBAN"/>
 				<classifier name="DepotNumber"/>
+				<classifier name="Category"/>
 			</enum>
 
 			<enum name="InstrumentKind">
@@ -149,7 +150,12 @@
 					<property name="documentType" type="tl.core:String"/>
 					<property name="parserVersion" type="tl.core:String"/>
 					<reference name="parseStatus" type="finanzen:ParseStatus" mandatory="true"/>
-					<property name="parseError" type="tl.core:String"/>
+					<!-- One reason per line: shown with its line breaks, in a table by its first line. -->
+					<property name="parseError" type="tl.core:String">
+						<annotations>
+							<multi-line/>
+						</annotations>
+					</property>
 					<property name="extractedJson" type="tl.core:Text"/>
 					<property name="notes" type="tl.core:String"/>
 				</attributes>
@@ -159,9 +165,16 @@
 			<!-- Transaction + Posting (double-entry bookkeeping)     -->
 			<!-- ==================================================== -->
 
+			<!--
+				The balance status is computed by BalanceStatusRule in the commit of every transaction
+				that creates a Transaction, changes its postings or the value of one of its postings.
+			-->
 			<class name="Transaction">
 				<annotations>
 					<main-properties properties="executedAt,description,kind,balanceStatus"/>
+					<lifecycle-handlers>
+						<handler class="haumacher.de.finanzen.ledger.BalanceStatusRule"/>
+					</lifecycle-handlers>
 				</annotations>
 				<attributes>
 					<property name="executedAt" type="tl.core:Date" mandatory="true"/>
@@ -170,7 +183,13 @@
 					<reference name="kind" type="finanzen:TransactionKind"/>
 					<reference name="balanceStatus" type="finanzen:BalanceStatus" mandatory="true"/>
 					<reference name="postings" type="Posting"
-						composite="true" kind="forwards" multiple="true" ordered="true"/>
+						composite="true" kind="forwards" multiple="true" ordered="true">
+						<annotations>
+							<change-handlers>
+								<handler class="haumacher.de.finanzen.ledger.BalanceStatusRule"/>
+							</change-handlers>
+						</annotations>
+					</reference>
 					<reference name="sourceDocument" type="Document"/>
 					<property name="sourceLineHash" type="tl.core:String"/>
 					<property name="notes" type="tl.core:Text"/>
@@ -186,7 +205,13 @@
 				<attributes>
 					<reference name="account" type="Account" mandatory="true"/>
 					<property name="amount" type="tl.core:Double" mandatory="true"/>
-					<property name="value" type="tl.core:Double" mandatory="true"/>
+					<property name="value" type="tl.core:Double" mandatory="true">
+						<annotations>
+							<change-handlers>
+								<handler class="haumacher.de.finanzen.ledger.BalanceStatusRule"/>
+							</change-handlers>
+						</annotations>
+					</property>
 					<property name="memo" type="tl.core:String"/>
 				</attributes>
 			</class>

@@ -2,9 +2,10 @@
 
 <!--
 	The journal: all transactions, newest first, beside the selected transaction with its postings.
-	The sum of the values of the postings is computed here from the stored postings; saving the
-	form sets the balance status from that sum, so that an unbalanced transaction is never shown as
-	balanced and appears in the inbox.
+	The sum of the values of the postings is computed here from the stored postings for display. The
+	balance status is not set by this view: the model computes it in every commit that changes the
+	postings (haumacher.de.finanzen.ledger.BalanceStatusRule), so that an unbalanced transaction is
+	never shown as balanced and appears in the inbox.
 -->
 <view>
 	<channels>
@@ -46,7 +47,7 @@
 						<access>
 							<create type="finanzen:Transaction"/>
 						</access>
-						<!-- A transaction without postings is not balanced; saving its postings decides anew. -->
+						<!-- The draft needs a value for the mandatory status; the model computes it when the transaction is created. -->
 						<execute-script function="new(`finanzen:Transaction`, transient: true)..set(`finanzen:Transaction#executedAt`, today())..set(`finanzen:Transaction#balanceStatus`, `finanzen:BalanceStatus#Unbalanced`)">
 							<with-result>
 								<open-dialog
@@ -119,21 +120,7 @@
 								<en>Changed transaction.</en>
 								<de>Buchung geändert.</de>
 							</commitMessage>
-							<store-form-state>
-								<with-result as="saved">
-									<execute-script function="{
-										postings = $saved.get(`finanzen:Transaction#postings`);
-										sum = $postings.map(p -> $p.get(`finanzen:Posting#value`)).sum();
-										balanced = !$postings.isEmpty() &amp;&amp; $sum &lt; 0.005 &amp;&amp; $sum &gt; -0.005;
-										status = $saved.get(`finanzen:Transaction#balanceStatus`);
-										if (!$balanced,
-											$saved.set(`finanzen:Transaction#balanceStatus`, `finanzen:BalanceStatus#Unbalanced`),
-											if ($status == `finanzen:BalanceStatus#Unbalanced`,
-												$saved.set(`finanzen:Transaction#balanceStatus`, `finanzen:BalanceStatus#Balanced`),
-												null));
-									}"/>
-								</with-result>
-							</store-form-state>
+							<store-form-state/>
 						</with-transaction>
 						<leave-edit-mode/>
 					</save-action>

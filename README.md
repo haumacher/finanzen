@@ -183,6 +183,87 @@ Schlägt einer der Checks fehl, geht das Dokument bzw. die Buchung in eine
 Inbox-Queue, nicht stillschweigend in den Buchungs-Stream. Das gilt
 gleichermaßen für regel- und LLM-basierte Extraktion.
 
+## Import-Pipeline
+
+Upload → `Document` → Parser-Skript des `documentType` → generischer
+Buchungsschritt → `Transaction`s/`Snapshot`s — oder der Eingang (Inbox) mit
+sichtbarem Grund. Implementiert in `haumacher.de.finanzen.importer`
+(`DocumentImporter`, `BookingStep`), deterministisch und lokal, ohne LLM und
+ohne Online-Dienst.
+
+- **Upload** (Seite „Dokumente“): legt das `Document` an (`contentHash` =
+  SHA-256 des Inhalts, `uploadedAt`, `mimeType`, Kategorie `Source`, Status
+  `Pending`) und importiert es sofort. Derselbe Inhalt wird kein zweites Mal
+  angenommen: der Upload meldet das vorhandene Dokument und wählt es aus.
+  „Importieren / neu parsen“ am Dokument wiederholt den Import.
+- **Erkennung des Dokumenttyps**: ist `documentType` leer, werden alle
+  Parser-Skripte (`WEB-INF/parsers/<Institut>/<Typ>.tlscript`) in
+  alphabetischer Reihenfolge der Typen probiert. Ein Skript *passt*, wenn es
+  ein Ergebnis liefert — unabhängig vom Ausgang seiner Checks. Genau eines
+  muss passen; bei keinem oder mehreren wird das Dokument `Failed` mit Grund
+  („No parser fits …“ mit der Ablehnung jedes Skripts bzw. „Ambiguous
+  document type …“), und der Nutzer setzt den Typ im Formular von Hand. Ein
+  gesetzter Typ wird nicht neu erkannt; zum Neu-Erkennen das Feld leeren.
+- **Buchungsschritt** — eine Transaktion pro Dokument, alles oder nichts, in
+  drei Phasen:
+  1. *Checks*: ein fehlgeschlagener benannter Check des Skripts oder eine
+     vorgeschlagene Buchung mit ≥ 2 Postings, deren `value`-Summe nicht exakt
+     0 ist → `Inconsistent`, nichts wird gebucht. Eine vorgeschlagene Buchung
+     mit genau einem Posting ist absichtlich einseitig (CSV-Zeile): sie wird
+     gebucht, ist `Unbalanced` und steht im Eingang, bis die Gegenseite
+     kategorisiert ist.
+  2. *Konten auflösen*: IBAN → Konto mit `AccountIdentifier` der Art `IBAN`
+     (Vergleich ohne Leerzeichen, Großschreibung); Depotnummer → Art
+     `DepotNumber`; Depot + ISIN → Unterkonto des Depotkontos, das an das
+     `Instrument` mit dieser ISIN gebunden ist; Kategorie → Konto mit
+     Identifier der Art `Category`. **Ein unbekanntes Bankkonto oder Depot
+     hält das Band an**: `Failed`, der Grund nennt Art und Wert des
+     anzulegenden Identifiers; ebenso ein mehrdeutiger Identifier.
+     **Automatisch angelegt** werden Wertpapiere (ISIN, WKN, Name aus dem
+     Dokument), Positionskonten (Unterkonto des Depots, Typ `Asset`, an das
+     Wertpapier gebunden, benannt nach dem Wertpapier) und Kategoriekonten
+     (oberste Ebene, Typ `Expense`, für `income`/`interest`/`dividend`/
+     `distribution` `Income`; Name aus `finanzen.import.category.<Schlüssel>`
+     der App-Texte, umbenennbar, weil das Konto über den Identifier
+     wiedergefunden wird).
+  3. *Buchen*: `Transaction` + `Posting`s und `Snapshot` +
+     `SnapshotPosition`s mit `sourceDocument`; danach der Snapshot-Abgleich.
+- **Snapshot-Abgleich**: ein Snapshot ist Referenzdatum und wird gespeichert,
+  sobald die Checks des Skripts bestehen. Verglichen wird mit den Postings
+  bis einschließlich Stichtag:
+  - Snapshot eines **Depots** mit Positionen = das ganze Depot: je Position
+    Σ `amount` des Positionskontos gegen die Stückzahl (Toleranz 0,00001
+    Stück); ein Positionskonto mit Bestand, das der Snapshot nicht nennt, ist
+    ebenfalls eine Abweichung.
+  - Snapshot einer **Depotposition** (Depot + ISIN): nur diese Position.
+  - Snapshot eines **Bankkontos** (IBAN) mit `totalValue`: Σ `value` der
+    Postings des Kontos gegen den Saldo (Toleranz ein halber Cent).
+
+  Eine Abweichung löscht nichts: das Dokument wird `Inconsistent`, und
+  `parseError` nennt je Position gebuchte und Snapshot-Menge.
+- **Idempotenz / erneuter Import**: ein erneuter Import ersetzt das frühere
+  Ergebnis des Dokuments — die Buchungen und Snapshots mit diesem
+  `sourceDocument` werden gelöscht und neu angelegt (Einschränkung:
+  Änderungen, die ein Nutzer an ihnen vorgenommen hat, gehen dabei
+  verloren). Buchungen mit Zeilenschlüssel (`sourceLineHash`, CSV) bleiben
+  dagegen stehen und werden über Schlüssel + Konto wiedererkannt, auch aus
+  einem überlappenden Export eines anderen Dokuments. Schlägt ein erneuter
+  Import fehl, bleibt das frühere Ergebnis gebucht; der Grund sagt das.
+- **Ergebnis am Dokument**: `parseStatus` `Parsed` (kein `parseError`),
+  `Inconsistent` oder `Failed`; `parseError` enthält die Gründe als
+  technische englische Texte, einer pro Zeile; `documentType`,
+  `parserVersion` und `extractedJson` (die extrahierten Felder als
+  JSON-Objekt; Datum als `yyyy-MM-dd`) werden gesetzt, sobald ein Skript ein
+  Ergebnis geliefert hat.
+- **`balanceStatus`** berechnet das Modell
+  (`haumacher.de.finanzen.ledger.BalanceStatusRule`, als Lifecycle- und
+  Change-Handler in `finanzen.model.xml` annotiert) im Commit jeder
+  Transaktion, die eine Buchung anlegt, ihre Postings oder den Wert eines
+  Postings ändert: keine Postings oder |Σ `value`| ≥ 0,005 → `Unbalanced`,
+  sonst `Balanced`. `Inconsistent` ist eine bewusst gesetzte Markierung; sie
+  bleibt, solange die Postings nicht aufgehen, und wird zu `Balanced`, sobald
+  sie es tun.
+
 ## Datenmodell
 
 Definiert als TopLogic dynamisches Modell in
@@ -193,7 +274,8 @@ Definiert als TopLogic dynamisches Modell in
 Account                       hierarchisch (parent → Account)
   accountType  enum            Asset | Liability | Income | Expense | Equity
   instrument   Instrument?     gesetzt bei Wertpapier-Positions-Konten
-  identifiers  AccountIdentifier[] (AccountNumber | IBAN | DepotNumber, mit Gültigkeitszeitraum)
+  identifiers  AccountIdentifier[] (AccountNumber | IBAN | DepotNumber | Category, mit Gültigkeitszeitraum;
+                               Category = Schlüssel einer Kategorie der Parser-Skripte, z. B. "fee")
   holders      tl.accounts:Person[]
   openedAt, closedAt
 
@@ -206,16 +288,16 @@ Document                      Quelldokument oder Beleg
   documentType string          z. B. "ING:Wertpapierabrechnung"
   parserVersion string
   parseStatus  enum            Pending | Parsed | Inconsistent | Failed | Ignored | NotApplicable
-  parseError   string?
+  parseError   string?         mehrzeilig: die Gründe des Imports, einer pro Zeile
   contentHash  string          für Doc-Level-Dedup
   originalFile binary
   extractedJson text           Audit-Trail der Parser-Extraktion
   notes        string?
 
-Transaction                   eine Buchung mit ≥2 Postings
+Transaction                   eine Buchung mit ≥2 Postings (einseitig, solange Unbalanced)
   executedAt, valueDate, description
   kind          enum           Buy | Sell | Dividend | Credit | Transfer | … (Hinweis, nicht semantisch)
-  balanceStatus enum           Balanced | Unbalanced | Inconsistent
+  balanceStatus enum           Balanced | Unbalanced | Inconsistent — vom Modell berechnet (BalanceStatusRule)
   postings      Posting[]      composite, Σ value muss 0 sein
   sourceDocument Document?
   sourceLineHash string?       CSV-Dedup-Key
@@ -229,8 +311,9 @@ Posting                       Eintrag auf einem Konto
   memo      String?
 
 Snapshot                      Stichtagsbestand zur Validierung
-  account, snapshotDate, totalValue, sourceDocument
-  positions  SnapshotPosition[]   nur bei Depot-Snapshots befüllt
+  account, snapshotDate, totalValue
+  sourceDocument Document      Pflicht: Snapshots entstehen nur durch den Import eines Dokuments
+  positions  SnapshotPosition[]   nur bei Depot- und Positions-Snapshots befüllt
 
 SnapshotPosition
   instrument, quantity, price?, value?
@@ -293,10 +376,11 @@ Drei Designentscheidungen, die das Verhalten prägen:
 | Parser ING-Wertpapierabrechnung (Java) | funktioniert für 2 Layout-Varianten (Kauf) |
 | Parser ING-Bestandsdetails (Python) | funktioniert für 1 Beispiel |
 | Plausibilitätsprüfung Parser | Basis-Checks in beiden Parsern |
-| Bilanz-Plausibilität / Snapshot-Abgleich | noch nicht angefangen |
-| Parser als TL-Script über Baustein-Funktionen | ING-Wertpapierabrechnung (Kauf) als Skript `WEB-INF/parsers/ING/Wertpapierabrechnung.tlscript`, beide Layout-Varianten; Ergebnisstruktur und Parse-API vorhanden; Buchungsschritt und Inbox offen (#4) |
-| Buchungs-Store + Aggregation | Datenmodell steht, Pipeline noch offen |
-| UI (React-Views) | Eingang, Konten (Baum + Kontoblatt), Buchungen (mit Postings und Summe), Dokumente, Wertpapiere, Bestandsabgleich; mobil nutzbar (`adaptive-detail`). Kein Upload, Snapshots noch nicht anlegbar (siehe #4, #8) |
+| Bilanz-Plausibilität / Snapshot-Abgleich | im Buchungsschritt: Σ `value` = 0 je vorgeschlagener Buchung, Abgleich von Depot-, Positions- und Kontosaldo-Snapshots gegen die Postings bis zum Stichtag; `balanceStatus` berechnet das Modell |
+| Parser als TL-Script über Baustein-Funktionen | ING-Wertpapierabrechnung (Kauf) als Skript `WEB-INF/parsers/ING/Wertpapierabrechnung.tlscript`, beide Layout-Varianten; Ergebnisstruktur und Parse-API vorhanden |
+| Import-Pipeline (#4) | Upload mit Inhalts-Hash und Duplikat-Schutz, Erkennung des Dokumenttyps, generischer Buchungsschritt (`haumacher.de.finanzen.importer`), Gründe im Eingang, erneuter Import; siehe „Import-Pipeline“ |
+| Buchungs-Store + Aggregation | Parser-Ergebnis → Buchungen/Snapshots steht; Aggregation (Salden als Modell-Attribut) offen |
+| UI (React-Views) | Eingang, Konten (Baum + Kontoblatt), Buchungen (mit Postings und Summe), Dokumente, Wertpapiere, Bestandsabgleich; mobil nutzbar (`adaptive-detail`). Upload und „Importieren / neu parsen“ auf der Dokumente-Seite; Snapshots entstehen nur aus Dokumenten (kein Anlegen von Hand) |
 
 ### Repo-Struktur
 
@@ -340,7 +424,7 @@ finanzen/
 - [ ] `FieldExtractor`-Baustein: Label-Value-Mapping als wiederverwendbarer Baustein
 - [ ] `Validator`-Baustein: Plausibilitätsausdruck als Daten (statt Code)
 - [x] Bausteine als TL-Script-Funktionen; Parser als TL-Script-Ausdruck pro Dokumenttyp (#3)
-- [ ] generischer Buchungsschritt in Java (#4)
+- [x] generischer Buchungsschritt in Java (#4)
 
 ### Phase 2 — Mehr Dokumenttypen
 - [ ] ING-Wertpapierabrechnung Verkauf (Steuer-Adjustments)
@@ -352,14 +436,14 @@ finanzen/
 
 ### Phase 3 — Buchungs-Store + Aggregation
 - [x] Datenmodell (Account-Hierarchie, Transaction+Posting, Snapshot, Document)
-- [ ] Parser-Output → Transactions+Postings (Java-Pipeline)
+- [x] Parser-Output → Transactions+Postings (Java-Pipeline)
 - [ ] Aggregator: Konto-/Depotsaldo zum Stichtag aus Postings berechnen
-- [ ] Snapshot-Validierung: `Σ Postings ≟ Snapshot`-Pipeline
-- [ ] Inbox für unparsed/inkonsistente Dokumente
+- [x] Snapshot-Validierung: `Σ Postings ≟ Snapshot`-Pipeline
+- [x] Inbox für unparsed/inkonsistente Dokumente
 - [ ] Kategorisierungs-Workflow für CSV-Importe (Unbalanced → Balanced)
 
 ### Phase 4 — UI + Tooling
-- [ ] Document-Upload + Erkennungs-Pipeline
+- [x] Document-Upload + Erkennungs-Pipeline
 - [ ] Depot- und Konto-Ansichten
 - [ ] Parser-Editor (Skript in der App bearbeiten und gegen ein Dokument ausprobieren) — bewusst später; bis dahin Skript-Updates nur per Redeploy
 - [ ] LLM-Assist: aus unbekanntem Dokument einen Skript-Entwurf generieren,
