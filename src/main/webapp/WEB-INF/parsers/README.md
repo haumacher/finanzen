@@ -30,12 +30,23 @@ interaction context (a session thread has one).
 
 | Document type | Document | Result |
 |---|---|---|
-| `ING:Wertpapierabrechnung` | Settlement of a securities order (PDF), buy | one balanced transaction |
+| `ING:Wertpapierabrechnung` | Settlement of a securities order (PDF, one or more pages): buy or sell, shares or bonds, also in a foreign currency | one balanced transaction |
 | `ING:Bestandsdetails` | Detail view of one security of a depot (PDF) | one snapshot of the position of that security |
-| `ING:Jahresdepotauszug` | Annual depot statement (PDF, several pages) | one snapshot of the depot with all positions |
-| `ING:Umsatzanzeige` | Export of a current account (CSV), in two layouts | one one-sided transaction per line, the balance as snapshot |
+| `ING:Jahresdepotauszug` | Annual depot statement (PDF, several pages; any number of positions, also none) | one snapshot of the depot with all positions |
+| `ING:Umsatzanzeige` | Export of a current account (CSV), in two layouts, in any of the usual charsets and separators | one one-sided transaction per line, the balance as snapshot |
+| `ING:Kontoauszug` | Periodic statement of an account (PDF, one or more pages: "Kontoauszug", "Quartals-Kontoauszug", ...) | one one-sided transaction per booking, the old and the new balance as snapshots |
 
 The comment at the head of each script describes the layout it reads and the decisions it takes.
+
+**A script reads the family of a layout, not one sample: liberal in reading, strict in checking.**
+Labels are found tolerant of their printing (`finLabels`), columns are taken from the header row
+of each page, optional parts may be missing, and what a document prints in several ways (signs,
+dates, charsets) is read in all of them. What a script cannot read as intended must show in a
+named check - above all the check that compares a sum of the document with its parts (`opening
+balance + bookings = closing balance`, `gross value + adjustments = end amount`, `sum of position
+values = total value`) - so that a misread document is Inconsistent instead of booked wrongly. A
+document does not fit (`Reason.EVALUATION_FAILED`) only if it is no document of this kind at all,
+or lacks what no result can do without (the account, a date); the message names it.
 
 `ING:Umsatzanzeige` reads two layouts of the same export with one script:
 
@@ -45,11 +56,29 @@ The comment at the head of each script describes the layout it reads and the dec
   `Wertstellungsdatum`, ..., `Referenz`, `Saldo`, `Währung`, `Betrag`, `Währung`), which states the
   IBAN and a running balance per line. A file with neither header row does not fit
   (`Reason.EVALUATION_FAILED`, naming the columns of both).
-- **Separator and charset**: `finCsvLayout` tries two readings in this order and takes the first in
-  which a line is the header row of a layout: semicolons in ISO-8859-15 (what the bank writes) and
-  tabs in UTF-8 (a file saved by a spreadsheet). Cells may be quoted in both. Nothing is guessed
-  from the content, and damaged text is not repaired: a file whose umlauts were destroyed has no
-  header row and does not fit.
+- **Separator and charset** are found out from the file (`finCsvDetect`): UTF-8 if the file is
+  valid UTF-8 (with or without byte order mark), ISO-8859-15 (what the bank writes) otherwise; the
+  separator is the first of semicolon, tab and comma with which a line is the header row of a
+  layout. Cells may be quoted. Damaged text is not repaired: a file whose umlauts were destroyed
+  has no header row and does not fit.
+- **Order of the lines**: from the booking dates of the first and the last line; if they are of
+  one day, from the running balance (the order in which each balance follows from the one before);
+  only then from `Sortierung`, and without it the newest line is taken to be the first. The check
+  `sorting` fails only if the lines are not sorted by date at all; an unknown `Sortierung` does not
+  block the file. The order gives `sourceLine` and the direction of the check `running balance`.
+- **Balance snapshot**: the stated balance is the balance of the day of the export, if the
+  exported period reaches that day; otherwise, in the layout with a running balance, of the day of
+  the newest line, if its running balance is the stated balance (nothing was booked since).
+  Otherwise it is a field only (the layout without running balance, exported for an earlier
+  period): the file does not say which day it belongs to.
+- **Kinds**: the booking text is looked up in the table `kinds` of the script with `finFindEntry`,
+  tolerant of case and punctuation; a text that goes on behind a known one (`Gutschrift aus
+  Dauerauftrag`) has its kind. `ING:Kontoauszug` has the same table: keep them equal. Texts the
+  bank uses for several kinds of payments (`Gehalt/Rente`, `Zins / Dividende WP`, `Umbuchung`)
+  name no kind.
+- **Not read**: the bank code of the layout without IBAN is a constant of the script (a script
+  sees only the document, not the institution of the account); a line in another currency fails
+  `amounts in EUR`, because the file states no exchange rate to value it.
 - **Row keys**: the seven columns both layouts have, as the text of the cell and in this order:
   booking date, value date, counterparty, booking text, purpose, amount, currency of the amount;
   scoped by the IBAN. The script gives these columns the same names in both layouts before it calls
@@ -58,7 +87,7 @@ The comment at the head of each script describes the layout it reads and the dec
   that knew this layout only. `Referenz` and the running balance are not part of the key. The keys
   are equal only as long as the bank writes these cells with the same text in both layouts.
 - **Checks** of the layout with the IBAN, besides `amounts in EUR` and `bookings within the period`:
-  `IBAN check digits`; `sorting` (`Datum absteigend` or `Datum aufsteigend`, anything else fails);
+  `IBAN check digits`; `sorting` (see above);
   `running balance` (the balance of each line is the one of the next older line plus its amount,
   lines of a day in the order of the file; the message names the date and both values of each line
   that does not follow); `balance of the newest line` (the balance in the head of the file).
@@ -157,6 +186,93 @@ document does, also where it needs no text for its own key.
   is booked.
 - **Checks**: `transaction codes unique`, `gross, fee and net`, `running balance` (per currency),
   `lines in order of time`, `foreign currency lines converted`.
+
+`ING:Kontoauszug` reads the periodic statement of an account as PDF. Its reading rules:
+
+- **Header** (above the table of the first page that has one): `Alter Saldo` and `Neuer Saldo`
+  are mandatory, each with its amount on the line of the label, optionally with a date (`vom
+  <date>`); `Datum`, `Auszugsnummer` and `Seite <n> von <m>` are read if printed; so is a period
+  (`<date> bis <date>`, `<date> - <date>`). Header blocks repeated on later pages are not read. The
+  words the script accepts for each label are the lists at its head.
+- **Account**: a line `<kind of account> Nummer <number>` (the kind is free text). An IBAN printed
+  anywhere on the first page that ends with the account number is the account; without account
+  number, the first IBAN with correct check digits above the table. Otherwise the IBAN is computed
+  from the bank code (`Bankleitzahl`, `BLZ`) and the account number. With neither, the document
+  does not fit, naming the missing identity.
+- **Table**: every page with a header row (a date column `Valuta` and/or `Buchung`, a text column,
+  an amount column, on one line) contributes its lines; the columns come from the header row of
+  each page; pages without one (legal notes) are ignored. The table ends at the line `Neuer Saldo`
+  on whichever page it is, on the other pages at the small print of the footer. A booking starts
+  with a line that has a date in the leftmost date column; lines without one continue it, also at
+  the top of the next page. A line starting in the date column with another text (a note, a
+  footer) and the lines below it are no part of the table.
+- **Carry-overs**: a line without date starting with a carry-over word (`Übertrag`, `Saldo
+  Übertrag`, `Zwischensumme`, ...) is no part of a booking, if it has an amount or stands above the
+  first or below the last booking of its page. An amount there must be the sum of the bookings so
+  far, or the balance (check `carry-over = running sum`).
+- **Dates**: `dd.MM.yyyy`, `dd.MM.yy`, `dd.MM.`; a missing year is the one that puts the day into
+  the year up to the end of the period (or the date of the statement). `executedAt` is the booking
+  date if that column is printed, else the value date; the posting gets `bookingDate` and
+  `valueDate` only for the columns that are printed.
+- **Amounts** (`finBankAmount`): a minus before or behind the number or `S` for a debit; nothing, a
+  plus or `H` for a credit; thousands separators. Only the first line of a booking has an amount.
+  A booking without readable amount fails `amounts readable` and counts as 0.
+- **First line of a booking**: if the document prints texts as runs with spaces, the first run is
+  the booking text and the rest the counterparty; if everything is printed word by word, the
+  longest known booking text the line starts with is the booking text, and a line starting with
+  none is the booking text as a whole. The lines below are the purpose, verbatim; `Mandat:`,
+  `Referenz:` and `Gläubiger-ID:` at the start of a line of it fill `mandateReference`,
+  `reference` and `creditorId`.
+- **Snapshots**: the new balance at the date printed with it, else at the end of the period, else
+  at the date of the statement. The old balance at the date printed with it, else at the day
+  before the period, else at the day before the earliest booking - a derived date: if the statement
+  before has a booking dated on or after that day, the reconciliation reports a difference. A
+  statement without bookings and without period proposes the new balance only.
+- **Checks**: `amounts in EUR`, `IBAN check digits`, `all pages present` (the page numbers `<n> von
+  <m>` of the file), `amounts readable`, `bookings within the period` (without period: none after
+  the date of the statement), `opening balance + bookings = closing balance`, `closing balance of
+  the table = closing balance of the header`, `carry-over = running sum`, `closing amount = closing
+  bookings` (the optional section `Abschlussbetrag`).
+- **Row keys**: `finKeyRows` over the seven entries of `ING:Umsatzanzeige`: booking and value date
+  as day numbers (empty for a column that is not printed), no counterparty, the first line as
+  printed, the purpose with its lines, the amount as printed, `Euro`. The key does not depend on the
+  page break or on how the first line is split, and a date without year is the same line only in
+  the same year. It is **not** the key of the booking in a CSV export: the two sources write dates,
+  amounts and texts differently.
+- **What is not read, and how it shows**: a table with separate debit and credit columns, a
+  statement without header block (balances only as lines of the table) and a value below its label
+  instead of beside it do not fit (the message names the label or the header row that is missing).
+  A counterparty that wraps is the first line of the purpose. A line of the purpose of the last
+  booking of a page that starts with a carry-over word is taken for a carry-over (listed in the
+  field `carryOvers`). A statement cut off without page numbers is found by the balance check only.
+
+`ING:Wertpapierabrechnung`:
+
+- The main block (`Wertpapierabrechnung` ... `Valuta`) is read by its labels, over all pages it
+  spans; the notes below it and the footer are optional. The labels of the depot header may lack
+  their colon.
+- **Every line with an amount** between `Kurswert` and the end amount is a posting, whatever its
+  label: the label decides the category (the table `categories` of the script: taxes -> `tax`,
+  accrued interest -> `interest`, anything else, known or not, -> `fee`) and is the memo. Sums
+  (`Zwischensumme`) are no postings. The check `gross value + adjustments = end amount` decides
+  whether all lines were understood; a proposal that fails it does not balance.
+- **Buy and sell** (`order type is known`): a sell has a negative amount and value on the security
+  and its end amount credited. In a buy every line counts as printed; in a sell costs and taxes
+  reduce and accrued interest increases the amount, printed unsigned or with their sign - the
+  reading that explains the end amount is taken.
+- **Bonds**: `Nominale` in a currency, `Kurs` in `%`.
+- **Foreign currency**: with `Kurswert` not in EUR, the exchange rate (`Devisenkurs`,
+  `Umrechnungskurs`, `Wechselkurs`; foreign units per EUR) and, if printed, a further line
+  `Kurswert ...` in EUR are read, else the gross value in EUR is the foreign one divided by the
+  rate. The posting of the security gets `originalAmount`, `originalCurrency`, `exchangeRate`. The
+  end amount must be in EUR (`amounts in EUR` fails otherwise, or without rate).
+
+`ING:Jahresdepotauszug` and `ING:Bestandsdetails` find their labels tolerant of case, spacing and
+a colon. The statement reads a position that is split by a page break as one, ends the table of a
+page at the closing line, a carry-over or the small print of the footer, and may have one position
+or none (a snapshot without positions). The detail view may lack the rows `Altbestand`,
+`Einstandskurs / Einstandswert`, `Gewinn / Verlust`, the table of the turnovers and its footnote.
+A position valued in another currency fails `amounts in EUR`: these documents state no rate.
 
 ## What a script is
 
@@ -276,11 +392,14 @@ place, e.g. `transactions[0].postings[1].value: number expected, found text`.
   text of the document unchanged; a text of white space only, or an entry that is absent or `null`,
   is no value. A script fills what its document states, nothing else: `ING:Umsatzanzeige` fills
   `bookingDate`, `valueDate`, `counterparty`, `purpose`, `bookingText` and, in the layout that has
-  them, `reference` and `statedBalance`; `ING:Wertpapierabrechnung` fills `reference` (the order
-  number), `price`, `tradingVenue` and `executionTime` on the posting of the security and
-  `valueDate` on the posting of the settlement account. `counterpartyAccount`, `counterpartyBic`,
-  `counterpartyEmail`, `relatedReference`, `invoiceNumber`, the SEPA and the foreign-currency
-  entries are filled by no script yet.
+  them, `reference` and `statedBalance`; `ING:Kontoauszug` fills `valueDate` and `bookingDate` (each only if its column is printed),
+  `counterparty`, `purpose`, `bookingText` and, from labelled lines of the purpose, `reference`,
+  `mandateReference` and `creditorId`; `ING:Wertpapierabrechnung` fills `reference` (the order
+  number), `price` (if in EUR), `tradingVenue` and `executionTime` on the posting of the security,
+  for a trade in a foreign currency also `originalAmount`, `originalCurrency` and `exchangeRate`,
+  and `valueDate` on the posting of the settlement account. `counterpartyAccount`,
+  `counterpartyBic`, `counterpartyEmail`, `relatedReference`, `invoiceNumber` and
+  `endToEndReference` are filled by no script yet.
 - **`description`** is a title of the transaction, stored when the booking step creates the
   transaction and never written again. Nothing of a document may be in the description only.
 - **`sourceLineHash`** (optional, `ProposedPosting.sourceLineHash()`, for
@@ -335,9 +454,13 @@ return nothing instead, for the optional parts of a layout.
 | `finRegion(page, left, top, right, bottom)` | Rectangular region; an edge not given is the page edge. |
 | `finColumn(region, left, right)` | The region narrowed to a column. |
 | `finText(region)` | Text of the region: runs of a line joined by a space, lines by a newline. |
-| `finTable(region, columns, key)` | The rows of a table printed in the region (without its header row). `columns` is a dictionary name → left edge, e.g. computed from the anchors of the header row; a column ends where the next one starts, and a run belongs to the column its center lies in. Each line is a row; with `key`, a row starts with each line that has a cell in that column and the lines below continue it. A row is a dictionary name → text (runs joined by a space, lines by a newline); an empty cell has no entry. |
+| `finTable(region, columns, key, separator, leftAligned)` | The rows of a table printed in the region (without its header row). `columns` is a dictionary name → left edge, e.g. computed from the anchors of the header row; a column ends where the next one starts, and a run belongs to the column its center lies in. Each line is a row; with `key`, a row starts with each line that has a cell in that column and the lines below continue it. A row is a dictionary name → text (runs joined by a space, lines by a newline); an empty cell has no entry. With `separator` (e.g. `"\t"`, a text no PDF contains), the runs of a line are joined by it instead of a space, so that parts printed as separate runs (a booking text and the counterparty behind it) can be told apart with `split`. `leftAligned` names the columns printed left-aligned with texts that may reach into the next column: a run that starts in such a column belongs to it, wherever its center lies. |
+| `finMergeRows(rows, key)` | Merges rows that are parts of one row: a row with a value in the column `key` starts a row, the rows without one continue it (texts joined by a newline, of other values the first). For a table read line by line (`finTable` without key) from several pages, after the script removed the lines that belong to no row. Rows before the first keyed row become one row without key. |
+| `finLabels(region, labels)`, `finLabel(region, labels)`, `finFindLabel(region, labels)` | All occurrences / the first occurrence (failing, or nothing if there is none) of a label or of one of several alternatives in a region (`$page.finRegion()` is the whole page), found tolerant of the printing: case, white space and a colon behind the label do not matter; the label may be printed word by word, or be the start of a run that goes on with the value. The result is a run covering the label. |
+| `finFindSmallRun(region, height)` | The first run of the region printed smaller than the glyph height: the start of the small print below a table without closing line. |
 | `finCsv(doc, charset, separator, quote)` | Reads a text file of separated values in the charset the bank writes (`"ISO-8859-15"`, `"UTF-8"`, ...). Cells may be quoted (default `"`) and then contain the separator, line breaks and the doubled quote. The value for `finCsvFields` and `finCsvTable`. |
 | `finCsvLayout(doc, readings, layouts, quote)` | Reads a text file that is written in one of several ways and has one of several layouts. `readings` is a list of `{"charset", "separator"}`, tried in this order (a reading in whose charset the file is no text is skipped); `layouts` is a dictionary name → columns of the header row. The result is `{"csv", "layout", "charset", "separator"}` for the first reading in which a line has all columns of a layout: `csv` is the value for `finCsvFields` and `finCsvTable`, `layout` the name of the layout. Fails naming the layouts and the readings if there is none. |
+| `finCsvDetect(doc, layouts, separators, fallbackCharset, quote)` | Like `finCsvLayout`, finding out by itself how the file is written: UTF-8 if the file is valid UTF-8 (with or without byte order mark), else the fallback charset (`ISO-8859-15`); the separator is the first of `separators` (`;`, tab, `,`) with which a line has the columns of a layout. The same result dictionary. |
 | `finCsvFields(csv, before)` | The key/value lines of the file as dictionary key → list of values: the first cell is the key, a line of one cell `key: value` is split at the colon. With `before` (column names of the table), only the lines before the header row of the table. |
 | `finCsvTable(csv, columns)` | The table of the file: the first line with all given columns is the header row, each line below with a non-blank cell is a row, a dictionary column → trimmed cell. Fails if there is no such header row or a row has another number of cells. A repeated column name gets the suffix `#2`. |
 | `finKeyRows(rows, columns, scope)` | The rows, each with the additional entry `rowKey`: a stable identity for `sourceLineHash`, see below. |
@@ -347,17 +470,23 @@ return nothing instead, for the optional parts of a layout.
 | `finFields(text, labels, multiline)` | Dictionary label → value of the lines starting with a label (longest label wins); the fields named in `multiline` continue on lines without label. |
 | `finField(fields, label)` | Value of a mandatory field; an optional one is read with `$fields["label"]`. |
 | `finDecimal(text)` | German decimal number: `1.267,10`, `- 7,87`. |
+| `finBankAmount(text)`, `finFindBankAmount(text)` | An amount as bank statements print it → `{"amount", "currency"}`: a minus before or behind the number or `S`/`Soll` for a debit, nothing, a plus or `H`/`Haben` for a credit, an optional currency or unit: `12,34-`, `1.234,56 S`, `H 12,34`, `1.000,00 Euro`. The `Find` form returns nothing for another text. |
 | `finMoney(text)` | `EUR 1.267,10` → `{"amount", "currency"}`. |
 | `finQuantity(text)` | `Stück 1,80072` → `{"amount", "unit"}`. |
 | `finAmount(text)` | An amount followed by its unit or currency, the order of tables and web views: `20 Stück`, `297,55 EUR`, `+1.267,10 EUR` → `{"amount", "unit"}`. |
 | `finDate(text)` | First date `dd.MM.yyyy` in the text. |
+| `finDates(text, reference)`, `finFindDate(text, reference)` | All dates of a text / the text as a date (nothing if it is none), in the forms `dd.MM.yyyy`, `dd.MM.yy`, `dd.MM.`. A short or missing year is completed from the reference date: the year, or the day, closest to it. |
 | `finFindDateTime(text)` | First date with the time of day following it; nothing if there is no time. |
 | `finDays(from, to)` | Number of days from one date to the other (negative if `to` is the earlier one), to check that a date lies in a period. |
+| `finAddDays(date, days)` | The date that number of days later (earlier with a negative number), e.g. the day before the first booking of a statement. |
 | `finIsinWkn(text)` | `ISIN (WKN)` or `ISIN <isin> / WKN <wkn>` → `{"isin", "wkn"}`. Checks the form only. |
 | `finIsinValid(text)` | Whether the text is an ISIN with a correct check digit; for a named check. |
 | `finIban(text)` | IBAN without the spaces of its printed groups. Checks the form only. |
+| `finIbans(text)` | All texts of the form of an IBAN in a text, without spaces. Checks the form only. |
 | `finIbanValid(text)` | Whether the text is an IBAN (without spaces) with correct check digits; for a named check. |
 | `finGermanIban(bankCode, accountNumber)` | The IBAN of a German account by the standard rule, for a document that names an account by its number only. Only for a bank that follows the standard rule. |
+| `finFindEntry(mapping, text)` | The value of the entry of a dictionary whose key the text is or starts with (followed by another word), compared without case and punctuation; the longest key wins. For tables of texts of a bank, e.g. booking text → kind. |
+| `finRequire(value, description)` | The value; fails with `Not found: <description>` if it is nothing, an empty text or an empty list. |
 | `finCheck(name, passed, message)` | A named check. |
 | `finCheckNear(name, leftLabel, left, rightLabel, right, tolerance)` | A named check that two numbers are equal up to a tolerance; the message names both values. |
 

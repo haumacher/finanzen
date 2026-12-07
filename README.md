@@ -608,6 +608,7 @@ Drei Designentscheidungen, die das Verhalten prägen:
 | I18N | Labels und Tooltips für jeden Type/Attribut/Classifier in `messages_en` und `messages_de` |
 | Parser-Bausteine Java | in der App (`haumacher.de.finanzen.parser`): `PageText`, `Region`, Regionen/Spalten, Feld-Extraktor, Wert-Parser; als TL-Script-Funktionen mit Präfix `fin` |
 | Parser ING-Wertpapierabrechnung (Java) | funktioniert für 2 Layout-Varianten (Kauf) |
+| PDF-Kontoauszug und PayPal | `ING:Kontoauszug` (mehrseitig, Überträge, alter/neuer Saldo als zwei Referenzbestände), `PayPal:Aktivitaeten` (Transaktionscode als Zeilenschlüssel, Gebühr als eigenes Posting); dieselbe Buchung aus PDF-Auszug und CSV-Export wird als eine erkannt |
 | Weitere Parser-Skripte | `ING:Bestandsdetails` (Snapshot einer Depotposition), `ING:Jahresdepotauszug` (Snapshot des ganzen Depots, mehrseitig), `ING:Umsatzanzeige` (Giro-CSV, einseitige Buchungen mit Zeilenschlüssel), `PayPal:Aktivitaeten` (Export der PayPal-Aktivitäten als CSV: Konto des Dokuments, Transaktionscode als Zeilenschlüssel, Entgelt als eigenes Posting, Saldo je Zeile, Fremdwährung über die Umrechnungszeilen); Vertrag in `WEB-INF/parsers/README.md` |
 | Plausibilitätsprüfung Parser | Basis-Checks in beiden Parsern |
 | Bilanz-Plausibilität / Snapshot-Abgleich | im Buchungsschritt: Σ `value` = 0 je vorgeschlagener Buchung, Abgleich von Depot-, Positions- und Kontosaldo-Snapshots gegen die Postings bis zum Stichtag; `balanceStatus` berechnet das Modell |

@@ -18,7 +18,8 @@ import haumacher.de.finanzen.parser.ParseBlockException;
 import haumacher.de.finanzen.parser.TableRows;
 
 /**
- * Test of the table block {@link TableRows} and of {@link PageText#linesInRegion} on three layouts:
+ * Test of the table block {@link TableRows} and of {@link PageText#linesInRegion} on four layouts
+ * (the fourth, the bank statement {@link ArtificialBankStatement}, for the separator of runs):
  * the table of the depot statement {@link ArtificialDepotStatement} (rows of several lines, on two
  * pages), the two tables of the holdings view {@link ArtificialHoldings} (label/value rows with
  * values of several lines; rows of one line with number and unit as separate runs), and the main
@@ -158,6 +159,58 @@ public class TestTableRows extends TestCase {
 		assertEquals(Map.of("label", "Kurs", "value", "EUR " + settlement.price()), rows.get(5));
 		// A label of two runs.
 		assertEquals("Ausführungstag / -zeit", rows.get(7).get("label"));
+	}
+
+	/**
+	 * The runs of a line of a cell kept apart by a separator, on three layouts: quantity and unit of
+	 * the depot statement, the two numbers of a value of the holdings view, and booking text and
+	 * counterparty of the bank statement, whose purpose below is printed word by word.
+	 */
+	public void testRunSeparator() throws IOException {
+		PageText depot = DocumentText.load(ArtificialDepotStatement.ONE_PAGE.toPdf()).page(0);
+		PageRegion depotRegion = region(depot, "Depotbestand", "Anzahl Posten:");
+		List<Map<String, String>> rows = TableRows.rows(depotRegion, statementColumns(depot), "quantity", "\t");
+		assertEquals(3, rows.size());
+		assertEquals(Map.of("quantity", "40\tStück", "info",
+			"ARTIFICIAL TECH FUND\nInhaber-Anteile\nISIN (WKN):\tXX000TEST010 (TEST01)", "price", "150,25 EUR", "value",
+			"6.010,00 EUR"), rows.get(0));
+		// The separator may be any text; a space is the default.
+		assertEquals("40 | Stück", TableRows.rows(depotRegion, statementColumns(depot), "quantity", " | ").get(0)
+			.get("quantity"));
+		assertEquals(TableRows.rows(depotRegion, statementColumns(depot), "quantity"),
+			TableRows.rows(depotRegion, statementColumns(depot), "quantity", " "));
+
+		ArtificialHoldings holdings = ArtificialHoldings.SINGLE;
+		PageText page = DocumentText.load(holdings.toPdf()).page(0);
+		TextRun details = page.anchor("Details");
+		PageRegion region = PageRegion.of(page, null, Double.valueOf(details.bottom() + 5), null,
+			Double.valueOf(page.anchor("Umsätze").y() - 5));
+		rows = TableRows.rows(region, columns("label", Float.valueOf(details.x() - 2), "value",
+			Float.valueOf(page.findFirst(text -> text.startsWith("ISIN ")).orElseThrow().x() - 2)), "label", "\t");
+		assertEquals(holdings.gain() + "\t" + holdings.gainPercent(), rows.get(5).get("value"));
+
+		PageText statement = DocumentText.load(ArtificialBankStatement.FIRST.toPdf()).page(0);
+		TextRun header = statement.anchor("Valuta");
+		PageRegion table = PageRegion.of(statement, null, Double.valueOf(header.bottom() + 2), null,
+			Double.valueOf(statement.findFirstAfter(header.y(), "Neuer Saldo"::equals).orElseThrow().y() - 3));
+		rows = TableRows.rows(table, columns("date", Float.valueOf(header.x() - 2), "text",
+			Float.valueOf(statement.anchor("Vorgang").x() - 2), "amount",
+			Float.valueOf(statement.anchor("Euro").x() - 50)), "date", "\t");
+		assertEquals(4, rows.size());
+		assertEquals(Map.of("date", "14.01.2031", "text",
+			"Zins//Dividende WP\nZins/Dividende\tISIN\tXX000TEST010\tARTIF\tTECH", "amount", "12,50"), rows.get(0));
+		assertEquals("Umbuchung\tErika Mustermann\nSparrate\tFebruar\taus\tdem\tHaushaltskonto\n"
+			+ "zweite\tZeile\tdes\tVerwendungszwecks", rows.get(1).get("text"));
+		assertEquals(Map.of("date", "31.03.2031", "text", "Abschluss", "amount", "3,21"), rows.get(3));
+
+		for (String invalid : new String[] { null, "", "\n", " \r" }) {
+			try {
+				TableRows.rows(table, columns("date", Integer.valueOf(0)), null, invalid);
+				fail("No separator.");
+			} catch (ParseBlockException ex) {
+				assertEquals("The separator of the runs of a line is a text without line break", ex.getMessage());
+			}
+		}
 	}
 
 	public void testLines() throws IOException {

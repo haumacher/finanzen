@@ -115,13 +115,28 @@ public class TestBuySettlementProbe extends BasicTestCase {
 		assertEquals(0, new BigDecimal("-1408").compareTo(tx.postings().get(3).value()));
 	}
 
-	/** A sell is not a buy: the check fails as data, and nothing pretends to be balanced as a buy. */
-	public void testSellIsReportedByCheck() throws DocumentParseException {
+	/**
+	 * A sell is a known order type and is booked: the security leaves the depot, the end amount is
+	 * credited. Another order type is reported by its check.
+	 */
+	public void testSellIsKnownAndChecked() throws DocumentParseException {
 		ParseResult result = DocumentParser.getInstance().parse(BUY,
 			shifted(0f, 0f, "Verkauf", "Endbetrag zu Ihren Gunsten", true).toPdf());
 
-		assertFalse(result.allChecksPassed());
-		assertFalse(result.check("order type is a buy").passed());
+		assertTrue(result.check("order type is known").passed());
+		assertEquals("Sell", result.transactions().get(0).kind());
+		assertEquals(0, new BigDecimal("-7").compareTo(result.transactions().get(0).postings().get(0).amount()));
+		assertEquals(0, new BigDecimal("-1400").compareTo(result.transactions().get(0).postings().get(0).value()));
+		// The deductions are printed with their sign: the end amount is the gross value plus them.
+		assertTrue(result.failedChecks().toString(), result.allChecksPassed());
+		assertTrue(result.transactions().get(0).balanced());
+		int last = result.transactions().get(0).postings().size() - 1;
+		assertTrue(result.transactions().get(0).postings().get(last).value().signum() > 0);
+
+		result = DocumentParser.getInstance().parse(BUY,
+			shifted(0f, 0f, "Tausch", "Endbetrag zu Ihren Lasten", true).toPdf());
+		assertFalse(result.check("order type is known").passed());
+		assertEquals("order type 'Tausch'", result.check("order type is known").message());
 	}
 
 	/** A document of another kind does not fit the script: a failure with its own reason. */

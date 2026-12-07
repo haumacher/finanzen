@@ -18,21 +18,35 @@
  * turnover, number and unit as separate runs, down to a footnote starting with "*".
  *
  * Result structure and functions: see ../README.md.
+ *
+ * The script reads the family of this view: the labels are found tolerant of case, spacing and a
+ * colon; the positions come from the labels, so the view may be shifted; the rows "Altbestand",
+ * "Einstandskurs / Einstandswert" and "Gewinn / Verlust", the table of the turnovers and the
+ * footnote below it are optional (their fields are empty and their checks pass as not stated). The
+ * view shows one security; a document with several positions is another document type.
  */
 doc -> {
 	page = $doc.finPage(0);
 
-	// Anchors.
-	title = $page.finAnchor("Bestandsdetails");
-	total = $page.finAnchor("Gesamtwert", $title);
-	details = $page.finAnchor("Details", $total);
+	// A label found tolerant of its printing (case, spacing, a colon); if it is missing, the failure
+	// names the exact text.
+	labelOn = text -> after -> {
+		found = $page.finRegion(top: $after == null ? null : $after.finBottom()).finFindLabel([$text]);
+		$found != null ? $found : $page.finAnchor($text, $after)
+	};
+	plain = text -> regex("\\s*:\\s*$").regexReplace(regex("\\s+").regexReplace($text, " "), "").toLowerCase();
+
+	// Anchors. The table of the turnovers and the footnote below it are optional.
+	title = $labelOn("Bestandsdetails", null);
+	total = $labelOn("Gesamtwert", $title);
+	details = $labelOn("Details", $total);
 	isinLine = $page.finAnchorPrefix("ISIN ", $details);
-	turnovers = $page.finAnchor("Umsätze", $details);
-	dateHeader = $page.finAnchor("Datum", $turnovers);
-	typeHeader = $page.finAnchor("Umsatzart", $turnovers);
-	quantityHeader = $page.finAnchor("Stück / Nominale", $turnovers);
-	priceHeader = $page.finAnchor("Kurs", $turnovers);
-	footnote = $page.finAnchorPrefix("*", $dateHeader);
+	turnovers = $page.finRegion(top: $details.finBottom()).finFindLabel(["Umsätze"]);
+	dateHeader = $turnovers == null ? null : $labelOn("Datum", $turnovers);
+	typeHeader = $turnovers == null ? null : $labelOn("Umsatzart", $turnovers);
+	quantityHeader = $turnovers == null ? null : $labelOn("Stück / Nominale", $turnovers);
+	priceHeader = $turnovers == null ? null : $labelOn("Kurs", $turnovers);
+	footnote = $turnovers == null ? null : $page.finFindAnchorPrefix("*", $dateHeader);
 
 	// Holder and time of the view between the title and the depot line.
 	head = $page
@@ -51,10 +65,10 @@ doc -> {
 
 	// The details: a row per label, the lines without label continue the value above.
 	detailRows = $page
-		.finRegion(top: $details.finBottom() + 5, bottom: $turnovers.finTop() - 5)
+		.finRegion(top: $details.finBottom() + 5, bottom: $turnovers == null ? null : $turnovers.finTop() - 5)
 		.finTable({"label": $details.finLeft() - 2, "value": $isinLine.finLeft() - 2}, "label");
 	detail = label -> $detailRows
-		.filter(row -> $row["label"] == $label)
+		.filter(row -> $row["label"] != null && $plain($row["label"]) == $plain($label))
 		.map(row -> $row["value"])
 		.finLines()
 		.join("\n");
@@ -63,21 +77,27 @@ doc -> {
 	securityLines = $detail("Wertpapier").finLines();
 	securityName = $securityLines.firstElement();
 	security = $securityLines.filter(line -> $line.stringStartsWith("ISIN ")).firstElement().finIsinWkn();
-	quantity = $firstLine("Bestand").finAmount();
-	oldQuantity = $firstLine("Altbestand").finAmount();
-	costPair = $firstLine("Einstandskurs / Einstandswert").split(" / ");
-	costPrice = $costPair[0].finAmount();
-	costValue = $costPair[1].finAmount();
-	pricePair = $firstLine("Kurs / Kurswert").split(" / ");
+	quantity = finRequire($firstLine("Bestand"), "the quantity of the position (label 'Bestand')").finAmount();
+	pricePair = finRequire($firstLine("Kurs / Kurswert"), "price and value of the position (label 'Kurs / Kurswert')")
+		.split(" / ");
 	price = $pricePair[0].finAmount();
 	value = $pricePair[1].finAmount();
+	// What a view may leave out: the old quantity, the cost and the gain.
+	none = {"amount": null, "unit": "EUR"};
+	oldQuantity = $firstLine("Altbestand") == null ? $none : $firstLine("Altbestand").finAmount();
+	costText = $firstLine("Einstandskurs / Einstandswert");
+	costPair = $costText == null ? [] : $costText.split(" / ");
+	costPrice = $costText == null ? $none : $costPair[0].finAmount();
+	costValue = $costText == null ? $none : $costPair[1].finAmount();
 	gainText = $firstLine("Gewinn / Verlust");
-	gain = regex("\\s*\\(.*$").regexReplace($gainText, "").finAmount();
-	gainPercent = regex("^.*\\(|\\s*%\\s*\\)\\s*$").regexReplace($gainText, "").finDecimal();
+	gain = $gainText == null ? $none : regex("\\s*\\(.*$").regexReplace($gainText, "").finAmount();
+	gainPercent = $gainText == null || !$gainText.stringContains("(")
+		? null
+		: regex("^.*\\(|\\s*%\\s*\\)\\s*$").regexReplace($gainText, "").finDecimal();
 
 	// The turnovers of the position.
-	turnoverRows = $page
-		.finRegion(top: $dateHeader.finBottom() + 3, bottom: $footnote.finTop() - 3)
+	turnoverRows = $turnovers == null ? [] : $page
+		.finRegion(top: $dateHeader.finBottom() + 3, bottom: $footnote == null ? null : $footnote.finTop() - 3)
 		.finTable({
 			"date": $dateHeader.finLeft() - 5,
 			"type": $typeHeader.finLeft() - 5,
@@ -85,6 +105,8 @@ doc -> {
 			"price": $quantityHeader.finRight() + 5,
 			"total": $priceHeader.finRight() + 5
 		})
+		// A line of the table starts with a date; anything else below it is no turnover.
+		.filter(row -> $row["date"] != null && $row["date"].finFindDate() != null)
 		.map(row -> {
 			rowQuantity = $row.finField("quantity").finAmount();
 			rowPrice = $row.finField("price").finAmount();
@@ -164,18 +186,22 @@ doc -> {
 				0.01
 			),
 			// The cost price is printed rounded to three decimals.
-			finCheckNear(
-				"quantity * cost price = cost value",
-				"quantity * cost price", round($quantity["amount"] * $costPrice["amount"], 2),
-				"cost value", $costValue["amount"],
-				round(0.01 + $quantity["amount"] * 0.0005, 2)
-			),
-			finCheckNear(
-				"value - cost value = gain",
-				"value - cost value", round($value["amount"] - $costValue["amount"], 2),
-				"gain", $gain["amount"],
-				0.01
-			),
+			$costText == null
+				? finCheck("quantity * cost price = cost value", true, "no cost stated")
+				: finCheckNear(
+					"quantity * cost price = cost value",
+					"quantity * cost price", round($quantity["amount"] * $costPrice["amount"], 2),
+					"cost value", $costValue["amount"],
+					round(0.01 + $quantity["amount"] * 0.0005, 2)
+				),
+			$costText == null || $gainText == null
+				? finCheck("value - cost value = gain", true, "no cost or no gain stated")
+				: finCheckNear(
+					"value - cost value = gain",
+					"value - cost value", round($value["amount"] - $costValue["amount"], 2),
+					"gain", $gain["amount"],
+					0.01
+				),
 			finCheck(
 				"position value within depot total",
 				$value["amount"] <= $depotTotal["amount"],

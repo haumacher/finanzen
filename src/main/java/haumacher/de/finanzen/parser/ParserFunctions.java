@@ -20,6 +20,7 @@ import com.top_logic.model.search.expr.config.operations.SideEffectFree;
 import com.top_logic.model.search.expr.config.operations.TLScriptFunctions;
 
 import haumacher.de.finanzen.parser.PageText.TextRun;
+import haumacher.de.finanzen.parser.ValueParsers.BankAmount;
 import haumacher.de.finanzen.parser.ValueParsers.IsinWkn;
 import haumacher.de.finanzen.parser.ValueParsers.Money;
 import haumacher.de.finanzen.parser.ValueParsers.Quantity;
@@ -70,7 +71,8 @@ public class ParserFunctions extends TLScriptFunctions {
 	 *        The document.
 	 */
 	@SideEffectFree
-	public static int pageCount(@Mandatory DocumentText doc) {
+	public static double pageCount(@Mandatory DocumentText doc) {
+		// A number of TL-Script is a double.
 		return doc.pages().size();
 	}
 
@@ -303,13 +305,23 @@ public class ParserFunctions extends TLScriptFunctions {
 	 *        The name of the column whose cells start a row, for a table whose rows span several
 	 *        lines: the lines without a cell in this column continue the row above. If not given,
 	 *        each line is a row.
+	 * @param separator
+	 *        The text between the runs of a line of a cell; a space if not given. With a text that
+	 *        does not occur in the document (a tab), the runs of a line stay apart: for a cell whose
+	 *        line consists of parts printed as separate runs, such as a label in another font
+	 *        followed by a value.
+	 * @param leftAligned
+	 *        The names of the columns that are printed left-aligned with texts that may reach into
+	 *        the next column: a run that starts in such a column belongs to it, wherever its center
+	 *        lies. Without it, a long text starting in a narrow column would be a cell of the column
+	 *        next to it.
 	 * @return The rows as dictionaries from the name of the column to the text of the cell (the runs
-	 *         of a line joined by a space, the lines of a cell by a newline). An empty cell has no
-	 *         entry.
+	 *         of a line joined by the separator, the lines of a cell by a newline). An empty cell has
+	 *         no entry.
 	 */
 	@SideEffectFree
 	public static List<Map<String, String>> table(@Mandatory PageRegion region, @Mandatory Map<?, ?> columns,
-			String key) {
+			String key, String separator, List<String> leftAligned) {
 		Map<String, Number> edges = new LinkedHashMap<>();
 		for (Map.Entry<?, ?> entry : columns.entrySet()) {
 			if (!(entry.getKey() instanceof String) || !(entry.getValue() instanceof Number)) {
@@ -318,7 +330,140 @@ public class ParserFunctions extends TLScriptFunctions {
 			}
 			edges.put((String) entry.getKey(), (Number) entry.getValue());
 		}
-		return TableRows.rows(region, edges, key);
+		return TableRows.rows(region, edges, key, separator == null || separator.isEmpty() ? " " : separator,
+			leftAligned == null ? List.of() : leftAligned);
+	}
+
+	/**
+	 * Merges rows that are parts of one row: a row with a value in the key column starts a row, the
+	 * rows without one below it continue it. For a table read line by line
+	 * ({@link #table(PageRegion, Map, String, String)} without key) from several pages, after the
+	 * script removed the lines that are no part of a row (carry-overs at a page break).
+	 *
+	 * @param rows
+	 *        The rows in their order, dictionaries from the name of a column to its value.
+	 * @param key
+	 *        The name of the column whose values start a row.
+	 * @return The merged rows: the texts of a column joined by a newline; of a value that is no text
+	 *         (e.g. a page number added by the script) the first one. The rows before the first row
+	 *         with a value in the key column are merged to one row without such a value.
+	 */
+	@SideEffectFree
+	public static List<Map<String, Object>> mergeRows(@Mandatory List<?> rows, @Mandatory String key) {
+		List<Map<?, ?>> maps = new ArrayList<>();
+		for (Object row : rows) {
+			if (!(row instanceof Map<?, ?> map)) {
+				throw new ParseBlockException("Rows are dictionaries, found " + row);
+			}
+			maps.add(map);
+		}
+		return TableRows.merge(maps, key);
+	}
+
+	/**
+	 * All occurrences of labels in a region, found tolerant of the way they are printed: upper and
+	 * lower case, the amount of white space and a colon behind the label do not matter; a label may
+	 * be printed word by word in several runs of a line, or be the start of a run that goes on with
+	 * the value.
+	 *
+	 * @param region
+	 *        The region, e.g. a whole page: <code>$page.finRegion()</code>.
+	 * @param labels
+	 *        The text of the label, or a list of texts that are alternatives for the same thing.
+	 * @return The occurrences from top to bottom and left to right, each as a run covering the label,
+	 *         for {@link #left(TextRun)}, {@link #top(TextRun)}, ...
+	 */
+	@SideEffectFree
+	public static List<TextRun> labels(@Mandatory PageRegion region, @Mandatory Object labels) {
+		return Labels.all(region, labelTexts(labels));
+	}
+
+	/**
+	 * The first occurrence of one of the given labels in a region, see
+	 * {@link #labels(PageRegion, Object)}. Fails if there is none.
+	 *
+	 * @param region
+	 *        The region.
+	 * @param labels
+	 *        The text of the label, or a list of alternatives.
+	 */
+	@SideEffectFree
+	public static TextRun label(@Mandatory PageRegion region, @Mandatory Object labels) {
+		TextRun result = findLabel(region, labels);
+		if (result == null) {
+			throw new ParseBlockException("Label not found: '" + String.join("' / '", labelTexts(labels)) + "'");
+		}
+		return result;
+	}
+
+	/**
+	 * The first occurrence of one of the given labels in a region, see
+	 * {@link #labels(PageRegion, Object)}; <code>null</code> if there is none.
+	 *
+	 * @param region
+	 *        The region.
+	 * @param labels
+	 *        The text of the label, or a list of alternatives.
+	 */
+	@SideEffectFree
+	public static TextRun findLabel(@Mandatory PageRegion region, @Mandatory Object labels) {
+		List<TextRun> found = Labels.all(region, labelTexts(labels));
+		return found.isEmpty() ? null : found.get(0);
+	}
+
+	/**
+	 * The first run of a region printed smaller than the given glyph height, <code>null</code> if
+	 * there is none: the start of the small print (a footer) below a table that has no line marking
+	 * its end.
+	 *
+	 * @param region
+	 *        The region, e.g. the part of a page below the header row of a table.
+	 * @param height
+	 *        The glyph height below which a run is small print, e.g. 0.8 times the height of a
+	 *        header of the table: <code>($header.finBottom() - $header.finTop()) * 0.8</code>.
+	 */
+	@SideEffectFree
+	public static TextRun findSmallRun(@Mandatory PageRegion region, double height) {
+		for (List<TextRun> line : region.page().linesInRegion(region.area())) {
+			for (TextRun run : line) {
+				if (!run.text().isBlank() && run.h() < height) {
+					return run;
+				}
+			}
+		}
+		return null;
+	}
+
+	private static List<String> labelTexts(Object labels) {
+		List<String> result = new ArrayList<>();
+		if (labels instanceof Collection<?> collection) {
+			for (Object label : collection) {
+				result.add(String.valueOf(label));
+			}
+		} else {
+			result.add(String.valueOf(labels));
+		}
+		return result;
+	}
+
+	/**
+	 * A value that must be present. Fails naming what is missing, if the value is nothing, an empty
+	 * text or an empty list: for a document that lacks something the result cannot do without, when
+	 * no single anchor or field stands for it.
+	 *
+	 * @param value
+	 *        The value.
+	 * @param description
+	 *        What the value is, for the message of the failure.
+	 * @return The value.
+	 */
+	@SideEffectFree
+	public static Object require(Object value, @Mandatory String description) {
+		if (value == null || (value instanceof String text && text.isBlank())
+			|| (value instanceof Collection<?> collection && collection.isEmpty())) {
+			throw new ParseBlockException("Not found: " + description);
+		}
+		return value;
 	}
 
 	/**
@@ -419,6 +564,106 @@ public class ParserFunctions extends TLScriptFunctions {
 		}
 		message.append("; read as ").append(String.join(", ", tried));
 		throw new ParseBlockException(message.toString());
+	}
+
+	/**
+	 * Reads a text file of separated values (CSV) of one of several layouts, finding out by itself
+	 * how the file is written: the charset from the content (UTF-8 if the file is valid UTF-8, with
+	 * or without byte order mark; the fallback charset otherwise) and the separator from the header
+	 * row (the first of the given separators with which a line has all columns of a layout).
+	 *
+	 * @param doc
+	 *        The document, a text file.
+	 * @param layouts
+	 *        The layouts the file may have: dictionary from the name of a layout to the names of
+	 *        columns of the header row of its table, see
+	 *        {@link #csvLayout(DocumentText, List, Map, String)}.
+	 * @param separators
+	 *        The characters that may separate the cells, in the order they are tried; semicolon, tab
+	 *        and comma if not given.
+	 * @param fallbackCharset
+	 *        The charset of a file that is no valid UTF-8; <code>ISO-8859-15</code> if not given.
+	 * @param quote
+	 *        The character that may enclose a cell; the double quote if not given.
+	 * @return Dictionary with the entries of {@link #csvLayout(DocumentText, List, Map, String)}:
+	 *         <code>csv</code>, <code>layout</code>, <code>charset</code>, <code>separator</code>.
+	 *         Fails naming the layouts, if the file has none of them with any separator.
+	 */
+	@SideEffectFree
+	public static Map<String, Object> csvDetect(@Mandatory DocumentText doc, @Mandatory Map<?, ?> layouts,
+			List<String> separators, String fallbackCharset, String quote) {
+		if (layouts.isEmpty()) {
+			throw new ParseBlockException("No layouts given to read the file");
+		}
+		char quoteChar = quote == null || quote.isEmpty() ? '"' : character(quote, "quote");
+		List<String> candidates = separators == null || separators.isEmpty() ? List.of(";", "\t", ",") : separators;
+		String charset = "UTF-8";
+		String text = doc.findText(charset);
+		if (text == null) {
+			charset = fallbackCharset == null || fallbackCharset.isEmpty() ? "ISO-8859-15" : fallbackCharset;
+			text = doc.text(charset);
+		}
+		List<String> tried = new ArrayList<>();
+		for (String separator : candidates) {
+			char separatorChar = character(separator, "separator");
+			tried.add(separatorChar == '\t' ? "tab" : "'" + separator + "'");
+			CsvText csv = CsvText.parse(text, separatorChar, quoteChar);
+			for (Map.Entry<?, ?> layout : layouts.entrySet()) {
+				if (csv.hasTable(columnNames(layout.getValue()))) {
+					return dict("csv", csv, "layout", String.valueOf(layout.getKey()), "charset", charset,
+						"separator", separator);
+				}
+			}
+		}
+		StringBuilder message =
+			new StringBuilder("Table header not found: no line has the columns of one of the layouts");
+		String delimiter = " ";
+		for (Map.Entry<?, ?> layout : layouts.entrySet()) {
+			message.append(delimiter).append('\'').append(layout.getKey()).append("' ")
+				.append(columnNames(layout.getValue()));
+			delimiter = ", ";
+		}
+		message.append("; read as ").append(charset).append(" separated by ").append(String.join(", ", tried));
+		throw new ParseBlockException(message.toString());
+	}
+
+	/**
+	 * The value of the entry of a dictionary that a text names, compared tolerant of the way the
+	 * text is written: upper and lower case do not matter, and every run of characters that are
+	 * neither letters nor digits counts as one space. An entry matches if its key is the text or the
+	 * text starts with the key and goes on with another word; of several such entries the one with
+	 * the longest key. For a table that maps the texts of a bank to something, e.g. booking texts to
+	 * kinds of transactions: <code>Lastschrift</code>, <code>Gutschrift aus Dauerauftrag</code>.
+	 *
+	 * @param mapping
+	 *        The dictionary from a text to a value.
+	 * @param text
+	 *        The text of the document.
+	 * @return The value, <code>null</code> if no key matches or the text is empty.
+	 */
+	@SideEffectFree
+	public static Object findEntry(@Mandatory Map<?, ?> mapping, String text) {
+		String wanted = text == null ? "" : words(text);
+		if (wanted.isEmpty()) {
+			return null;
+		}
+		Object result = null;
+		int length = -1;
+		for (Map.Entry<?, ?> entry : mapping.entrySet()) {
+			String key = words(String.valueOf(entry.getKey()));
+			if (key.isEmpty() || key.length() <= length) {
+				continue;
+			}
+			if (wanted.equals(key) || wanted.startsWith(key + " ")) {
+				result = entry.getValue();
+				length = key.length();
+			}
+		}
+		return result;
+	}
+
+	private static String words(String text) {
+		return text.toLowerCase(java.util.Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]+", " ").strip();
 	}
 
 	private static List<String> columnNames(Object columns) {
@@ -659,6 +904,85 @@ public class ParserFunctions extends TLScriptFunctions {
 	}
 
 	/**
+	 * Parses an amount as bank statements print it to a dictionary with the entries
+	 * <code>amount</code> (number, negative for a debit) and <code>currency</code> (the currency or
+	 * unit printed with it, nothing if there is none). A debit is marked by a minus before or behind
+	 * the number or by <code>S</code> / <code>Soll</code>; a credit is unmarked or marked by a plus or
+	 * <code>H</code> / <code>Haben</code>: <code>12,34</code>, <code>-12,34</code>,
+	 * <code>12,34-</code>, <code>1.234,56 S</code>, <code>H 12,34</code>, <code>1.000,00 Euro</code>.
+	 * Fails for any other text.
+	 *
+	 * @param text
+	 *        The text.
+	 */
+	@SideEffectFree
+	public static Map<String, Object> bankAmount(String text) {
+		return bankAmountDict(ValueParsers.bankAmount(text));
+	}
+
+	/**
+	 * Parses an amount as {@link #bankAmount(String)} does, but returns <code>null</code> for a text
+	 * that is no such amount: for a cell that a named check reports instead of a failure.
+	 *
+	 * @param text
+	 *        The text.
+	 */
+	@SideEffectFree
+	public static Map<String, Object> findBankAmount(String text) {
+		BankAmount amount = ValueParsers.findBankAmount(text);
+		return amount == null ? null : bankAmountDict(amount);
+	}
+
+	private static Map<String, Object> bankAmountDict(BankAmount amount) {
+		return dict("amount", number(amount.amount()), "currency", amount.currency());
+	}
+
+	/**
+	 * All dates in a text, in the forms <code>dd.MM.yyyy</code>, <code>dd.MM.yy</code> and
+	 * <code>dd.MM.</code>. A year of two digits or a missing year is completed from the reference
+	 * date: the year with these digits closest to its year, or the day closest to it (a statement
+	 * of January reads its bookings of December in the year before).
+	 *
+	 * @param text
+	 *        The text.
+	 * @param reference
+	 *        A date near the dates of the text, e.g. the date of the statement. Without it, a year
+	 *        of two digits is 2000 to 2069 or 1970 to 1999, and a date without year is skipped.
+	 * @return The dates in the order of the text; an empty list if there is none.
+	 */
+	@SideEffectFree
+	public static List<LocalDate> dates(String text, LocalDate reference) {
+		return ValueParsers.dates(text, reference);
+	}
+
+	/**
+	 * Reads a text that is a date and nothing else, in the forms of
+	 * {@link #dates(String, LocalDate)}; <code>null</code> for any other text. To tell the lines of a
+	 * table that start with a date from other lines.
+	 *
+	 * @param text
+	 *        The text.
+	 * @param reference
+	 *        A date near the date, see {@link #dates(String, LocalDate)}.
+	 */
+	@SideEffectFree
+	public static LocalDate findDate(String text, LocalDate reference) {
+		return ValueParsers.findDate(text, reference);
+	}
+
+	/**
+	 * All texts of the form of an IBAN in a text, without the spaces of their printed groups, in the
+	 * order of the text. Checks the form only.
+	 *
+	 * @param text
+	 *        The text.
+	 */
+	@SideEffectFree
+	public static List<String> ibans(String text) {
+		return ValueParsers.ibans(text);
+	}
+
+	/**
 	 * Parses the first German date (<code>dd.MM.yyyy</code>) in a text.
 	 *
 	 * @param text
@@ -679,8 +1003,23 @@ public class ParserFunctions extends TLScriptFunctions {
 	 *        The second date.
 	 */
 	@SideEffectFree
-	public static long days(@Mandatory LocalDate from, @Mandatory LocalDate to) {
+	public static double days(@Mandatory LocalDate from, @Mandatory LocalDate to) {
+		// A number of TL-Script is a double; any other type logs an error at each use in the application.
 		return ChronoUnit.DAYS.between(from, to);
+	}
+
+	/**
+	 * The date a number of days after (or, with a negative number, before) a date: e.g. the day
+	 * before the first booking of a statement, at which its opening balance holds.
+	 *
+	 * @param date
+	 *        The date.
+	 * @param days
+	 *        The number of days to add; negative to go back.
+	 */
+	@SideEffectFree
+	public static LocalDate addDays(@Mandatory LocalDate date, long days) {
+		return date.plusDays(days);
 	}
 
 	/**

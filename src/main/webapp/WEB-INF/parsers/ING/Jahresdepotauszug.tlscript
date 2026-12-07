@@ -13,58 +13,86 @@
  * value, all in the column "Wertpapier-Informationen". Price and value may be missing. The table
  * continues on the following pages below a repeated depot header and header row; a page that is
  * continued ends with "Übertrag Kurswert", the last one with "Anzahl Posten: <n>" and
- * "Gesamtkurswert" with the total value. No position is split by a page break.
+ * "Gesamtkurswert" with the total value.
+ *
+ * The script reads the family of this layout: labels are found tolerant of case, spacing and a
+ * colon; the columns are taken from the header row of each page; a position that is split by a
+ * page break is one position (the lines without quantity at the top of the next page continue it);
+ * the table of a page ends with the closing line, a carry-over or the small print of the footer;
+ * a statement may have one position or none (a snapshot without positions and the stated total).
+ * A statement that states no number of positions is counted by the positions read.
  *
  * Result structure and functions: see ../README.md.
  */
 doc -> {
+	// A label found tolerant of its printing; if it is missing, the failure names the exact text.
+	labelOn = page -> text -> after -> {
+		found = $page.finRegion(top: $after == null ? null : $after.finBottom()).finFindLabel([$text]);
+		$found != null ? $found : $page.finAnchor($text, $after)
+	};
+	fieldOf = fields -> labels -> $labels.map(label -> $fields[$label]).filter(value -> $value != null).firstElement();
 	first = $doc.finPage(0);
 
 	// The depot header, the title and the statement date on the first page.
-	title = $first.finAnchor("Jahresdepotauszug");
-	holder = $first.finAnchor("Depotinhaber:");
-	firstTable = $first.finAnchor("Depotbestand", $title);
+	title = $labelOn($first, "Jahresdepotauszug", null);
+	holder = $labelOn($first, "Depotinhaber:", null);
+	firstTable = $labelOn($first, "Depotbestand", $title);
 	header = $first
 		.finRegion(left: $holder.finLeft() - 5, top: $holder.finTop() - 5, bottom: $title.finTop() - 10)
 		.finText()
-		.finFields(["Depotinhaber:", "Direkt-Depot Nr.:", "Datum:", "Seite:"], ["Depotinhaber:"]);
-	depot = $header.finField("Direkt-Depot Nr.:");
+		.finFields(["Depotinhaber:", "Depotinhaber", "Direkt-Depot Nr.:", "Direkt-Depot Nr.", "Datum:", "Datum",
+			"Seite:", "Seite"], ["Depotinhaber:", "Depotinhaber"]);
+	depot = finRequire($fieldOf($header, ["Direkt-Depot Nr.:", "Direkt-Depot Nr."]),
+		"the number of the depot (label 'Direkt-Depot Nr.')");
 	// The only date of the paragraph between the title and the table.
 	statementDate = $first
 		.finRegion(top: $title.finBottom() + 5, bottom: $firstTable.finTop() - 5)
 		.finText()
 		.finDate();
 
-	// The rows of the table on all pages: a row starts with a line that has a quantity.
+	// The lines of the table on all pages. A position starts with a line that has a quantity; the
+	// lines without one continue it, also the first lines of the next page.
 	rows = $doc.finPages().flatMap(page -> {
-		tableHeader = $page.finFindAnchor("Depotbestand");
-		$tableHeader == null ? [] : {
-			infoHeader = $page.finAnchor("Wertpapier-Informationen");
-			priceHeader = $page.finAnchor("Kurs/Dev.kurs");
-			// The table ends with the closing line, or with the carry-over on a page that is continued.
-			closingLine = $page.finFindAnchorPrefix("Anzahl Posten:", $tableHeader);
-			tableEnd = $closingLine != null ? $closingLine : $page.finAnchor("Übertrag Kurswert", $tableHeader);
+		tableHeader = $page.finRegion().finFindLabel(["Depotbestand"]);
+		infoHeader = $tableHeader == null
+			? null
+			: $page.finRegion(top: $tableHeader.finTop() - 3, bottom: $tableHeader.finBottom() + 3)
+				.finFindLabel(["Wertpapier-Informationen"]);
+		// Running text that mentions the word is no header row.
+		$infoHeader == null ? [] : {
+			priceHeader = $labelOn($page, "Kurs/Dev.kurs", null);
+			// The table ends with the closing line, or with the carry-over on a page that is continued,
+			// or with the small print of the footer.
+			below = $page.finRegion(top: $tableHeader.finBottom() + 2);
+			tableEnd = $below.finFindLabel(["Anzahl Posten", "Übertrag Kurswert", "Übertrag", "Gesamtkurswert"]);
+			smallPrint = $below.finFindSmallRun(($tableHeader.finBottom() - $tableHeader.finTop()) * 0.8);
+			bottom = $tableEnd != null
+				? $tableEnd.finTop() - 3
+				: ($smallPrint == null ? $page.finPageHeight() : $smallPrint.finTop() - 1);
 			$page
-				.finRegion(top: $tableHeader.finBottom() + 2, bottom: $tableEnd.finTop() - 3)
+				.finRegion(top: $tableHeader.finBottom() + 2, bottom: max($bottom, $tableHeader.finBottom() + 3))
 				.finTable({
 					"quantity": $tableHeader.finLeft() - 2,
 					"info": $infoHeader.finLeft() - 2,
 					"price": $priceHeader.finLeft() - 25,
 					"value": $priceHeader.finRight() + 5
-				}, "quantity")
+				})
 		}
-	});
+	}).finMergeRows("quantity").filter(row -> $row["quantity"] != null);
 
 	positions = $rows.map(row -> {
 		info = $row.finField("info");
-		security = $info.finFields(["ISIN (WKN):"]).finField("ISIN (WKN):").finIsinWkn();
+		isinFields = $info.finFields(["ISIN (WKN):", "ISIN (WKN)"]);
+		security = regex("^:?\\s*").regexReplace(
+			finRequire($fieldOf($isinFields, ["ISIN (WKN):", "ISIN (WKN)"]), "the ISIN of the position '" + $info + "'"), "")
+			.finIsinWkn();
 		quantity = $row.finField("quantity").finAmount();
 		price = $row["price"] == null ? null : $row["price"].finAmount();
 		value = $row["value"] == null ? null : $row["value"].finAmount();
 		{
 			"isin": $security["isin"],
 			"wkn": $security["wkn"],
-			"name": $info.finLines().filter(line -> !$line.stringStartsWith("ISIN (WKN):")).join(" "),
+			"name": $info.finLines().filter(line -> !$line.stringStartsWith("ISIN (WKN)")).join(" "),
 			"quantity": $quantity["amount"],
 			"quantityUnit": $quantity["unit"],
 			"price": $price == null ? null : $price["amount"],
@@ -75,22 +103,22 @@ doc -> {
 	});
 
 	// The closing line of the table, on the page the table ends on.
-	closingPages = $doc.finPages().filter(page -> $page.finFindAnchor("Gesamtkurswert") != null);
+	closingPages = $doc.finPages().filter(page -> $page.finRegion().finFindLabel(["Gesamtkurswert"]) != null);
 	closing = $closingPages.isEmpty() ? $doc.finPage($doc.finPageCount() - 1) : $closingPages.firstElement();
-	totalLabel = $closing.finAnchor("Gesamtkurswert");
-	countLabel = $closing.finAnchorPrefix("Anzahl Posten:");
+	totalLabel = $labelOn($closing, "Gesamtkurswert", null);
+	countLabel = $closing.finRegion().finFindLabel(["Anzahl Posten"]);
 	total = $closing
 		.finRegion(left: $totalLabel.finRight() + 2, top: $totalLabel.finTop() - 3, bottom: $totalLabel.finBottom() + 3)
 		.finText()
 		.finAmount();
-	statedCount = $closing
-		.finRegion(
-			left: $countLabel.finLeft() - 2, right: $totalLabel.finLeft() - 2,
-			top: $countLabel.finTop() - 3, bottom: $countLabel.finBottom() + 3)
-		.finText()
-		.finFields(["Anzahl Posten:"])
-		.finField("Anzahl Posten:")
-		.finDecimal();
+	// The stated number of positions; a statement that states none is counted by its positions.
+	statedCountText = $countLabel == null ? "" : regex("^\\D*").regexReplace(
+		$closing
+			.finRegion(
+				left: $countLabel.finLeft() - 2, right: $totalLabel.finLeft() - 2,
+				top: $countLabel.finTop() - 3, bottom: $countLabel.finBottom() + 3)
+			.finText(), "");
+	statedCount = $statedCountText == "" ? $positions.size() : $statedCountText.finDecimal();
 
 	valued = $positions.filter(position -> $position["value"] != null);
 	// Differences of more than a cent between quantity * price and the value, where both are stated.
@@ -110,10 +138,10 @@ doc -> {
 
 	{
 		"fields": {
-			"documentDate": $header.finField("Datum:").finDate(),
+			"documentDate": finRequire($fieldOf($header, ["Datum:", "Datum"]), "the date of the document (label 'Datum')").finDate(),
 			"statementDate": $statementDate,
 			"depotId": $depot,
-			"depotHolders": $header.finField("Depotinhaber:").finLines(),
+			"depotHolders": finRequire($fieldOf($header, ["Depotinhaber:", "Depotinhaber"]), "the holders of the depot").finLines(),
 			"positionCount": $statedCount,
 			"totalValue": $total["amount"],
 			"positions": $positions
@@ -162,7 +190,7 @@ doc -> {
 			),
 			finCheckNear(
 				"sum of position values = total value",
-				"sum of position values", round($valued.map(position -> $position["value"]).sum(), 2),
+				"sum of position values", $valued.isEmpty() ? 0 : round($valued.map(position -> $position["value"]).sum(), 2),
 				"total value", $total["amount"],
 				0.01
 			)
