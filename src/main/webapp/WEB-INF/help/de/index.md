@@ -136,7 +136,8 @@ Der Grund steht im Eingang und am Dokument.
 | Fehlgeschlagen, unbekanntes Bankkonto oder Depot | Das Dokument nennt ein Konto, das die Anwendung nicht kennt. | Am Dokument *Konto aus Dokument anlegen* wählen: Der Dialog listet die fehlenden Kennungen mit einem Vorschlag für Name, Art und Institut des Kontos (aus dem Dokument, soweit es sie nennt). Korrigieren Sie den Vorschlag, oder wählen Sie unter *Stattdessen bestehendes Konto* ein vorhandenes Konto, das die Kennung erhält. *Anlegen und importieren* legt die Konten an und importiert das Dokument erneut; *Abbrechen* legt nichts an. |
 | Fehlgeschlagen, das Dokument nennt sein Konto nicht | Die Datei enthält keine Kennung ihres Kontos (PayPal-Export) und wurde unter *Dokumente* hochgeladen. | Am Dokument *Konto zuweisen* wählen, oder die Datei in der Sicht ihres Kontos noch einmal hochladen. |
 | Fehlgeschlagen, das Dokument gehört zu einem anderen Konto | Die Kennung im Dokument gehört einem anderen Konto als dem, in das es hochgeladen wurde, oder das Konto hat schon eine andere Kennung dieser Art. | Mit *Konto zuweisen* das richtige Konto wählen. Hat ein Konto wirklich zwei IBANs, die zweite unter *Konten* → *Stammdaten* eintragen. |
-| Fehlgeschlagen, kein Parser passt | Diese Art von Dokument wird noch nicht unterstützt. | Es wird nichts gebucht; das Dokument bleibt im Eingang. |
+| Vorschlag | Zu dem Dokument passt kein Parser; der Assistent hat es als Beleg gelesen und schlägt eine Buchung vor. | Den Vorschlag am Dokument prüfen und annehmen oder ablehnen, siehe [Belege](#belege-rechnungen-und-quittungen). Bis dahin ist nichts gebucht. |
+| Fehlgeschlagen, kein Parser passt | Diese Art von Dokument wird nicht unterstützt, und der Assistent hat es nicht gelesen: Es ist kein KI-Anbieter eingerichtet oder erreichbar, das Modell kann die Datei nicht lesen, oder die Datei ist kein Beleg. Der Grund des Assistenten steht in der letzten Zeile. | Es wird nichts gebucht; das Dokument bleibt im Eingang. Nach Behebung der Ursache *Importieren / neu parsen* wählen. |
 | Inkonsistent | Die Zahlen des Dokuments gehen nicht auf, oder eine Angabe Ihrer Bank weicht vom Gebuchten ab. | Den Grund lesen: Er nennt die Prüfung und beide Werte. Ein Depotauszug weicht ab, solange die Anfangsbestände nicht gebucht sind; *Als Anfangsbestand übernehmen* am Dokument bucht sie (siehe [Einstieg](#einstieg)). Bei einem Bankkonto vergleicht „Balance of ...“ die Summe Ihrer Postings mit dem Saldo, den die Bank nennt; „opening difference ... before ...“ heißt, dass dem Konto die Buchungen (oder der Anfangsbestand) für die Zeit vor dem Auszug fehlen; „Stated balance ... on ...“ nennt den Tag, ab dem Bücher und Bank voneinander abweichen. |
 
 Wertpapiere und ihre Positionskonten unter einem Depot sowie Konten für Gebühren werden
@@ -257,6 +258,64 @@ einen Depotübertrag (die Stücke gehen zum Einstand ab oder zu, ohne Gewinn), *
 geänderte Stückzahl ohne Wert. Dividendengutschriften und Ertragsabrechnungen laden Sie wie andere
 Dokumente in das Depot hoch; dieser Dokumenttyp wurde ohne echtes Muster gebaut - passt Ihr
 Dokument nicht, steht der Grund im Eingang.
+
+## Belege: Rechnungen und Quittungen
+
+Kontoauszüge, Abrechnungen und Exporte Ihrer Bank liest die Anwendung mit festen Regeln, ohne KI
+und ohne dass sie Ihren Rechner verlassen. Für eine einzelne Rechnung - der Werkstatt, des
+Handwerkers, des Online-Händlers - gibt es kein festes Format. Ein solches Dokument liest der
+**Assistent**: ein Sprachmodell, das aus dem Beleg Datum, Betrag, Aussteller, Belegnummer und die
+Kennungen Ihrer Konten herausliest. Der Assistent bucht nichts. Was er gelesen hat, wird zu einem
+**Vorschlag**, den Sie annehmen oder ablehnen.
+
+> **Der Inhalt des Belegs wird an den eingerichteten KI-Anbieter gesendet**, zusammen mit den Namen
+> Ihrer Einkommens- und Aufwandskonten und Ihren eigenen Kennungen (z. B. Kennzeichen). IBANs,
+> Konto- und Depotnummern und Ihre Buchungen werden nicht gesendet. Ein Dokument, zu dem ein Parser
+> passt, wird nie gesendet. Ist kein Anbieter eingerichtet, wird nichts gesendet: Das Dokument
+> bleibt mit diesem Hinweis im Eingang.
+
+So kommt ein Beleg in die Bücher:
+
+1. **Hochladen.** *Beleg hochladen* (unter *Dokumente*, oder in der Sicht eines Kontos im Reiter
+   *Dokumente*) übergibt die Datei direkt dem Assistenten. Auch eine Datei, die Sie mit dem normalen
+   *Hochladen* bringen und zu der kein Parser passt, liest der Assistent; ein schon vorhandenes
+   Dokument übergeben Sie ihm mit *Als Beleg lesen*.
+2. **Vorschlag prüfen.** Das Dokument hat den Status *Vorschlag* und steht im Eingang. Die Gruppe
+   *Belegvorschlag* zeigt Belegdatum, Belegbetrag, Aussteller, Gegenstand und Belegnummer, das Feld
+   *Konto* das Konto, auf das gebucht wird, *Vorgeschlagene Zahlung* die Zahlung, die vervollständigt
+   wird. Der *Import-Hinweis* sagt, wie Konto und Zahlung gefunden wurden. Alles lässt sich vor dem
+   Annehmen korrigieren.
+3. **Annehmen oder ablehnen.** *Vorschlag annehmen* bucht; *Vorschlag ablehnen* bucht nichts, das
+   Dokument erhält den Status *Vorschlag abgelehnt*. *Importieren / neu parsen* lässt den Assistenten
+   erneut lesen, solange der Vorschlag nicht angenommen ist.
+
+**Die Zahlung wird vervollständigt, nicht neu gebucht.** Meist ist ein Beleg schon bezahlt: Die
+Abbuchung steht als offene Zeile aus dem Kontoauszug im Eingang. Die Anwendung sucht sie unter den
+offenen Buchungen - derselbe Betrag, höchstens 7 Tage vor und 60 Tage nach dem Belegdatum; nennt
+der Text der Zahlung den Aussteller oder die Belegnummer, zählt das zuerst, sonst der kleinste
+Abstand zum Belegdatum. Beim Annehmen erhält diese Buchung die Gegenbuchung auf dem Konto des
+Belegs und den Beleg als Anhang; sie ist dann ausgeglichen und verlässt den Eingang. *Zuordnung
+zurücknehmen* im Journal trennt beide wieder.
+
+- **Mehrere Zahlungen passen gleich gut:** Es wird keine vorgeschlagen. Der Reiter *Belegvorschlag*
+  listet sie; wählen Sie eine und *Annehmen: die gewählte Zahlung vervollständigen*.
+- **Keine Zahlung passt** (noch nicht bezahlt, oder der Auszug fehlt noch): Annehmen bucht eine neue,
+  einseitige Buchung auf dem Konto des Belegs, mit dem Beleg als Anhang. Sie bleibt als offener Fall
+  im Eingang. Kommt die Zahlung später mit dem Auszug, weisen Sie ihr dieses Konto als Gegenkonto zu:
+  Die Zahlung und die Buchung des Belegs werden zusammengeführt (derselbe Betrag, die Zahlung
+  höchstens 7 Tage vor und 60 Tage nach dem Belegdatum).
+- *Vorschlag als neue Buchung annehmen* bucht in jedem Fall eine neue Buchung.
+
+**Das Konto findet der Beleg über eine eigene Kennung.** Tragen Sie am Konto (*Konten* →
+*Stammdaten*, Tabelle *Kennungen*) eine Kennung der Art *Eigene Kennung* ein, mit ihrem Namen in
+*Name der Art* - zum Beispiel am Konto „Auto“ das Kennzeichen, am Konto „Strom“ die Zähler- oder
+Vertragsnummer. Nennt ein Beleg den Wert (Leerzeichen, Bindestriche und Groß-/Kleinschreibung
+zählen nicht), wird dieses Konto vorgeschlagen. Nennt er keine Kennung, bleibt das Konto, in das Sie
+den Beleg hochgeladen haben; sonst schlägt der Assistent ein Konto dem Namen nach vor, und der
+Hinweis sagt das. Führt nichts zu einem Konto, hat der Vorschlag keines: Wählen Sie es im Feld
+*Konto* oder mit *Konto zuweisen*, vorher lässt sich der Vorschlag nicht annehmen.
+
+Ein Beleg in fremder Währung erhält keinen Belegbetrag: Tragen Sie den gezahlten Betrag in EUR ein.
 
 ## Konten
 

@@ -96,6 +96,13 @@
 			<type>test-jar</type>
 			<scope>test</scope>
 		</dependency>
+		<!-- ScriptedProvider: a test runs the model call of the receipt reader without a model and without a key. -->
+		<dependency>
+			<groupId>com.top-logic</groupId>
+			<artifactId>tl-ai-core</artifactId>
+			<type>test-jar</type>
+			<scope>test</scope>
+		</dependency>
 	</dependencies>
 
 	<profiles>

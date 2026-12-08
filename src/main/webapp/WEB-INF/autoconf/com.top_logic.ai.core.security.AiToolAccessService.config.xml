@@ -7,6 +7,11 @@
 	user before each change; an MCP client is bounded by the tool groups of its token or sign-in.
 	"script" is granted because the MCP tool change_data needs it; the model access rights still
 	decide what a script reads and changes.
+
+	Reading a receipt (haumacher.de.finanzen.receipt.AiReceiptReader) needs nothing here: it is one
+	exchange with the default model without any tool (the engine's aiChat), run as the account that
+	uploaded the receipt. The default model needs no model grant, and without tools neither the
+	grants nor the background allowlist apply.
 -->
 <application config:interface="com.top_logic.basic.config.ApplicationConfig$Config"
 	xmlns:config="http://www.top-logic.com/ns/config/6.0"

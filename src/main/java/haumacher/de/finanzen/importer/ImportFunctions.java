@@ -11,7 +11,10 @@ import com.top_logic.basic.config.annotation.Mandatory;
 import com.top_logic.basic.io.binary.BinaryData;
 import com.top_logic.model.TLObject;
 import com.top_logic.model.search.expr.config.operations.ScriptPrefix;
+import com.top_logic.model.search.expr.config.operations.SideEffectFree;
 import com.top_logic.model.search.expr.config.operations.TLScriptFunctions;
+
+import haumacher.de.finanzen.receipt.Receipts;
 
 /**
  * The import pipeline as TL-Script functions for the commands of the views: every public static
@@ -139,6 +142,96 @@ public class ImportFunctions extends TLScriptFunctions {
 	 */
 	public static TLObject openingBalances(@Mandatory TLObject document) {
 		new DocumentImporter().openingBalances(document);
+		return document;
+	}
+
+	/**
+	 * Creates the document for an uploaded receipt (an invoice, a voucher) and lets the assistant
+	 * read it at once: no parser script is tried. The result is a proposal at the document, nothing
+	 * is booked. A file whose content was uploaded before creates nothing.
+	 *
+	 * @param file
+	 *        An uploaded file.
+	 * @param account
+	 *        The <code>finanzen:Account</code> the receipt was uploaded into; nothing to let the
+	 *        identifiers the receipt names decide.
+	 * @return The document, new or existing.
+	 */
+	public static TLObject uploadReceipt(@Mandatory BinaryData file, TLObject account) {
+		return new DocumentImporter().upload(file.getName(), file.getContentType(), bytes(file), account, true);
+	}
+
+	/**
+	 * Marks a document as a receipt and lets the assistant read it: no parser script is tried. The
+	 * result is a proposal at the document, nothing is booked. A receipt whose proposal was accepted
+	 * is left as it is.
+	 *
+	 * @param document
+	 *        A <code>finanzen:Document</code>.
+	 * @return The document.
+	 */
+	public static TLObject readReceipt(@Mandatory TLObject document) {
+		new DocumentImporter().markReceipt(document);
+		return document;
+	}
+
+	/**
+	 * Accepts the proposal of the assistant for a receipt and books it: the payment the proposal
+	 * names gets the posting on the account of the document and the receipt as attachment; without
+	 * a payment a new one-sided transaction on that account is booked. Fails with the reason, if the
+	 * proposal cannot be accepted; nothing is booked then.
+	 *
+	 * @param document
+	 *        A <code>finanzen:Document</code> with a proposal.
+	 * @param payment
+	 *        The open <code>finanzen:Transaction</code> to complete instead of the proposed one;
+	 *        nothing for the proposed one.
+	 * @return The document.
+	 */
+	public static TLObject accept(@Mandatory TLObject document, TLObject payment) {
+		Receipts.accept(document, payment, false);
+		return document;
+	}
+
+	/**
+	 * Accepts the proposal of the assistant for a receipt as a new booking, whatever payments fit: a
+	 * new one-sided transaction on the account of the document with the receipt attached.
+	 *
+	 * @param document
+	 *        A <code>finanzen:Document</code> with a proposal.
+	 * @return The document.
+	 */
+	public static TLObject acceptNew(@Mandatory TLObject document) {
+		Receipts.accept(document, null, true);
+		return document;
+	}
+
+	/**
+	 * Why the proposal of the assistant for a document cannot be accepted.
+	 *
+	 * @param document
+	 *        A <code>finanzen:Document</code>.
+	 * @param payment
+	 *        The open <code>finanzen:Transaction</code> to complete instead of the proposed one;
+	 *        nothing for the proposed one.
+	 * @param asNew
+	 *        Whether the proposal is to be accepted as a new booking.
+	 * @return The reason in the language of the user, nothing if the proposal can be accepted.
+	 */
+	@SideEffectFree
+	public static String acceptRefusal(TLObject document, TLObject payment, boolean asNew) {
+		return Receipts.refusal(document, payment, asNew);
+	}
+
+	/**
+	 * Rejects the proposal of the assistant for a receipt: nothing is booked.
+	 *
+	 * @param document
+	 *        A <code>finanzen:Document</code> with a proposal.
+	 * @return The document.
+	 */
+	public static TLObject reject(@Mandatory TLObject document) {
+		Receipts.reject(document);
 		return document;
 	}
 

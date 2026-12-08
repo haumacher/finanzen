@@ -133,7 +133,8 @@ The reason is shown in the inbox and on the document.
 | Failed, unknown bank account or depot | The document names an account the application does not know. | Choose *Create account from document* on the document: the dialog lists the missing identifiers with a proposal for name, type and institution of the account (from the document, where it states them). Correct the proposal, or choose an account under *Existing account instead* that gets the identifier. *Create and import* creates the accounts and imports the document again; *Cancel* creates nothing. |
 | Failed, the document does not name its account | The file contains no identifier of its account (PayPal export) and was uploaded in *Documents*. | Choose *Assign account* on the document, or upload the file again in the view of its account. |
 | Failed, the document belongs to another account | The identifier in the document belongs to another account than the one it was uploaded into, or the account already has another identifier of that kind. | Choose the right account with *Assign account*. If an account really has two IBANs, add the second one in *Accounts* → *Master data*. |
-| Failed, no parser fits | The kind of document is not supported yet. | Nothing is booked; the document stays in the inbox. |
+| Proposal | No parser fits the document; the assistant read it as a receipt and proposes a booking. | Check the proposal at the document and accept or reject it, see [Receipts](#receipts-invoices-and-vouchers). Nothing is booked until then. |
+| Failed, no parser fits | The kind of document is not supported, and the assistant did not read it: no AI provider is set up or reachable, the model cannot read the file, or the file is no receipt. The reason of the assistant is in the last line. | Nothing is booked; the document stays in the inbox. Once the cause is fixed, choose *Import / re-parse*. |
 | Inconsistent | The numbers of the document do not add up, or a statement of your bank differs from what is booked. | Read the reason: it names the check and both values. A depot statement differs until the opening balances are booked. *Take over as opening balance* on the document books them (see [Getting started](#getting-started)). For a bank account, "Balance of ..." compares the sum of your postings with the balance the bank states; "opening difference ... before ..." means that the account has no bookings (or opening balance) for the time before the statement; "Stated balance ... on ..." names the day from which the books and the bank differ. |
 
 Securities and their position accounts below a depot, and accounts for fees, are created
@@ -249,6 +250,62 @@ transfer (the shares leave or arrive at their cost, without a gain), *Split* for
 of shares without value. Dividend and income settlements are uploaded into the depot like other
 documents; this document type was built without a real sample - if your document does not fit,
 the inbox states the reason.
+
+## Receipts: invoices and vouchers
+
+The statements, settlements and exports of your bank are read by fixed rules, without AI and
+without leaving your machine. A single invoice - of the workshop, the craftsman, the online shop -
+has no fixed format. Such a document is read by the **assistant**: a language model that reads the
+date, the total, the issuer, the receipt number and the identifiers of your accounts from it. The
+assistant books nothing. What it read becomes a **proposal** you accept or reject.
+
+> **The content of the receipt is sent to the AI provider that is set up**, together with the names
+> of your income and expense accounts and your own identifiers (e.g. a licence plate). IBANs,
+> account and depot numbers and your bookings are not sent. A document a parser fits is never sent.
+> Without a provider nothing is sent: the document stays in the inbox with that hint.
+
+How a receipt gets into the books:
+
+1. **Upload.** *Upload receipt* (under *Documents*, or in the view of an account in the tab
+   *Documents*) hands the file to the assistant directly. A file you bring with the normal *Upload*
+   that no parser fits is read by the assistant as well; a document that exists already is handed
+   over with *Read as receipt*.
+2. **Check the proposal.** The document has the status *Proposal* and is in the inbox. The group
+   *Receipt proposal* shows receipt date, receipt total, issuer, subject and receipt number, the
+   field *Account* the account that is booked on, *Proposed payment* the payment that is completed.
+   The *Import note* says how account and payment were found. Everything can be corrected before
+   accepting.
+3. **Accept or reject.** *Accept proposal* books; *Reject proposal* books nothing, the document gets
+   the status *Proposal rejected*. *Import / re-parse* lets the assistant read again as long as the
+   proposal is not accepted.
+
+**The payment is completed, not booked anew.** A receipt is usually paid already: the debit is an
+open line from the account statement in the inbox. The application looks for it among the open
+transactions - the same amount, at most 7 days before and 60 days after the receipt date; if the
+text of the payment names the issuer or the receipt number, that counts first, otherwise the
+smallest distance to the receipt date. On accepting, this transaction gets the counter posting on
+the account of the receipt and the receipt as attachment; it is balanced then and leaves the inbox.
+*Undo assignment* in the journal separates the two again.
+
+- **Several payments fit equally well:** none is proposed. The tab *Receipt proposal* lists them;
+  select one and choose *Accept: complete the selected payment*.
+- **No payment fits** (not paid yet, or the statement is still missing): accepting books a new,
+  one-sided transaction on the account of the receipt, with the receipt attached. It stays an open
+  case in the inbox. When the payment arrives later with the statement, assign this account to it as
+  counter account: the payment and the transaction of the receipt are merged (the same amount, the
+  payment at most 7 days before and 60 days after the receipt date).
+- *Accept proposal as new booking* books a new transaction in any case.
+
+**The receipt finds its account by an identifier of your own.** Enter at the account (*Accounts* →
+*Master data*, table *Identifiers*) an identifier of the kind *Own identifier*, with its name in
+*Name of the kind* - for example the licence plate at the account "Car", the meter or contract
+number at the account "Electricity". If a receipt names the value (spaces, hyphens and case do not
+count), this account is proposed. If it names no identifier, the account you uploaded the receipt
+into stays; otherwise the assistant suggests an account by its name, and the note says so. If
+nothing leads to an account, the proposal has none: choose it in the field *Account* or with *Assign
+account*; before that the proposal cannot be accepted.
+
+A receipt in a foreign currency gets no receipt total: enter the amount paid in EUR.
 
 ## Accounts
 

@@ -155,23 +155,31 @@ Jedes Skript hat künstliche Fixtures als Regressionstests;
 Parsen nachvollziehbar ist. Die Skripte werden mit der App ausgeliefert und
 vom Build gegen ihre Fixtures getestet.
 
-### LLMs nur am Rand, nie im Hot Path
+### Bankdokumente deterministisch, Belege über den Assistenten
 
-Zur Laufzeit werden **keine LLMs** für technisch erzeugte (nicht-OCR)
-Dokumente eingesetzt. Stattdessen:
+Zwei Wege, ein Buchungsweg (entschieden 2026-12-07, #20; ersetzt „keine LLMs
+zur Laufzeit“):
 
-- **Standardfall**: das Dokument wird vom passenden Parser-Skript zerlegt,
-  Plausibilität geprüft, Transaction(s) und/oder Snapshot erzeugt.
-- **Fehlerfall** (kein Parser passt oder Plausibilität bricht): ein LLM
-  bekommt das Dokument plus den Bausteinkatalog und schlägt vor:
-    - ein **neues Parser-Skript** für einen unbekannten Dokumenttyp, oder
-    - eine **Anpassung** eines bestehenden Skripts (Label-Variante, neue
-      Spalte, verschobene Region).
-- Der Nutzer reviewt und akzeptiert das Skript — es geht in die
-  versionierte Parser-Sammlung über.
+- **Bankdokumente** (wiederkehrend, strukturiert: Auszüge, Abrechnungen,
+  Exporte) bleiben **deterministisch**: das passende Parser-Skript zerlegt
+  das Dokument, die Plausibilität wird geprüft, Transaction(s) und/oder
+  Snapshot entstehen. Ein Dokument, zu dem ein Skript passt, erreicht nie ein
+  Sprachmodell und nie einen Online-Dienst.
+- **Einmalige Belege**, zu denen kein Skript passt (die Rechnung der
+  Werkstatt), liest der **Assistent in der Anwendung**: ein Modellaufruf mit
+  dem Dokument als Anhang, der nur extrahiert. Was daraus in den Büchern
+  wird - welches Konto, welche Zahlung -, entscheidet deterministischer Code.
+- **Das Ergebnis des Assistenten ist immer ein Vorschlag, den der Nutzer
+  bestätigt.** Der Assistent schreibt nichts in die Bücher; gebucht wird
+  nach dem Annehmen durch denselben generischen Buchungsschritt wie das
+  Ergebnis eines Skripts. Ein Freiform-Beleg hat keine Saldenprüfung als
+  Sicherheitsnetz, deshalb gibt es kein stilles Buchen.
 
-Damit ist der laufende Betrieb deterministisch, kostenlos, schnell. LLMs
-unterstützen die Wartung, ersetzen sie nicht.
+Der laufende Betrieb mit Bankdokumenten bleibt damit deterministisch,
+kostenlos und schnell. Für die **Wartung** der Skripte gilt weiter: bricht
+ein Skript an einem neuen Layout, kann ein LLM ein neues Skript oder eine
+Anpassung vorschlagen, die der Nutzer reviewt und die in die versionierte
+Parser-Sammlung übergeht (geplant, siehe Roadmap).
 
 ### Parser-Marketplace
 
@@ -205,8 +213,10 @@ gleichermaßen für regel- und LLM-basierte Extraktion.
 Upload → `Document` → Parser-Skript des `documentType` → generischer
 Buchungsschritt → `Transaction`s/`Snapshot`s — oder der Eingang (Inbox) mit
 sichtbarem Grund. Implementiert in `haumacher.de.finanzen.importer`
-(`DocumentImporter`, `BookingStep`), deterministisch und lokal, ohne LLM und
-ohne Online-Dienst.
+(`DocumentImporter`, `BookingStep`). Für Bankdokumente ist die Pipeline
+deterministisch und lokal, ohne LLM und ohne Online-Dienst; nur ein Dokument,
+zu dem kein Skript passt, geht als Beleg an den Assistenten (Abschnitt
+„Belege über den Assistenten“ unten).
 
 - **Upload**: legt das `Document` an (`contentHash` = SHA-256 des Inhalts,
   `uploadedAt`, `mimeType`, Kategorie `Source`, Status `Pending`) und
@@ -259,10 +269,14 @@ ohne Online-Dienst.
   Parser-Skripte (`WEB-INF/parsers/<Institut>/<Typ>.tlscript`) in
   alphabetischer Reihenfolge der Typen probiert. Ein Skript *passt*, wenn es
   ein Ergebnis liefert — unabhängig vom Ausgang seiner Checks. Genau eines
-  muss passen; bei keinem oder mehreren wird das Dokument `Failed` mit Grund
-  („No parser fits …“ mit der Ablehnung jedes Skripts bzw. „Ambiguous
-  document type …“), und der Nutzer setzt den Typ im Formular von Hand. Ein
-  gesetzter Typ wird nicht neu erkannt; zum Neu-Erkennen das Feld leeren.
+  muss passen. Passt **keines**, geht das Dokument als Beleg an den
+  Assistenten (siehe „Belege über den Assistenten“); liest auch der es nicht,
+  ist es `Failed` mit „No parser fits …“, der Ablehnung jedes Skripts und dem
+  Grund des Assistenten. Passen **mehrere**, ist es `Failed` mit „Ambiguous
+  document type …“, und der Nutzer setzt den Typ im Formular von Hand. Ein
+  gesetzter Typ wird nicht neu erkannt (und geht nie an den Assistenten); zum
+  Neu-Erkennen das Feld leeren. Der Typ `Receipt:Assistant` eines vom
+  Assistenten gelesenen Dokuments gilt dabei als leer.
 - **Buchungsschritt** — eine Transaktion pro Dokument, alles oder nichts, in
   drei Phasen:
   1. *Checks*: ein fehlgeschlagener benannter Check des Skripts oder eine
@@ -500,6 +514,94 @@ ohne Online-Dienst.
   - Wer einen **späteren** Auszug übernimmt, bucht die Differenz und verdeckt
     damit, was dazwischen fehlt.
 
+### Belege über den Assistenten (#20)
+
+Implementiert in `haumacher.de.finanzen.receipt` (`Receipts`,
+`ReceiptMatching`, `ReceiptFacts`, `ReceiptReader`/`AiReceiptReader`).
+
+- **Wann der Assistent liest**: (a) der Import erkennt den Typ und **kein
+  Parser-Skript passt** - statt „Failed, no parser fits“; (b) der Nutzer
+  lädt die Datei mit „Beleg hochladen“ hoch oder markiert ein Dokument mit
+  „Als Beleg lesen“ (Kategorie `Receipt`): dann wird kein Skript probiert.
+  **Nie**: ein Dokument, zu dem ein Skript passt; eines, dessen
+  `documentType` von Hand gesetzt ist; eines, zu dem mehrere Skripte passen
+  (`Failed`, mehrdeutig).
+- **Der Lauf**: ein Austausch mit dem Standardmodell über die Engine-Funktion
+  `aiChat` (`AIScriptFunctions.chat`), die Datei als Dokumentanhang, das
+  Antwortformat ein JSON-Schema (`ReceiptFacts.schema()`), **keine Tools**:
+  das Modell kann nichts nachschlagen und nichts ändern. Es läuft als der
+  angemeldete Nutzer, wird als dessen Lauf aufgezeichnet und zählt gegen
+  dessen Limits. Gesendet werden der Inhalt des Belegs sowie Name, Art und
+  eigene Kennungen der Einkommens-/Aufwandskonten und der Konten mit eigener
+  Kennung - keine IBANs, Konto- oder Depotnummern, keine Buchungen. Die
+  Anwendung setzt ein Modell voraus, das Dokumente liest; einen Umweg über
+  Textextraktion gibt es nicht.
+- **Stop-the-Line**: antwortet das Modell nicht (kein Anbieter, kein
+  Schlüssel, das Modell lehnt die Datei ab, Limit erreicht, unbrauchbare
+  Antwort, „kein Beleg“), ist das Dokument `Failed` mit den Gründen der
+  Skripte und in der letzten Zeile dem Grund des Assistenten („The assistant
+  did not read the document, nothing is proposed: …“). Es bleibt im Eingang.
+- **Der Assistent liefert Fakten** (`ReceiptFacts`: Datum, Gesamtbetrag,
+  Währung, Aussteller, Gegenstand, Belegnummer, genannte Kennungen,
+  vorgeschlagenes Konto), **der Code entscheidet**:
+  - **Konto** = das Konto, dessen eigene Kennung (`IdentifierKind.Custom`
+    mit `AccountIdentifier.kindName`, z. B. „Kennzeichen“; am Belegdatum
+    gültig) der Beleg nennt; verglichen in der Normalform von `BookingTexts`
+    (`S-XY 1234` = `SXY1234`). Nennt er keine: das Konto, zu dem das
+    Dokument schon gehört (Upload in der Kontosicht); sonst das vom
+    Assistenten dem Namen nach vorgeschlagene, wenn genau ein Konto so heißt
+    (der Hinweis sagt das). Kennungen mehrerer Konten oder nichts davon:
+    **kein Konto**, der Nutzer wählt. Nie eine Wertpapierposition.
+  - **Zahlung** (`ReceiptMatching.payment`, pure): unter den offenen Fällen
+    (`Transactions.unbalanced()`, kein Scan aller Buchungen) die einseitige
+    Buchung mit offenem Betrag = −Gesamtbetrag, deren Tag höchstens 7 Tage
+    vor und 60 Tage nach dem Belegdatum liegt. Zuerst zählen die, deren Text
+    Aussteller oder Belegnummer nennt; darunter die zeitlich nächste. Sind
+    mehrere gleich nah: **keine** wird vorgeschlagen, sie stehen als
+    Kandidaten am Dokument.
+- **Der Vorschlag steht am Dokument**, nichts ist gebucht: `parseStatus`
+  `Proposed`, die Fakten in `extractedJson` und in `receiptDate`,
+  `receiptTotal`, `receiptCounterparty`, `receiptPurpose`, `receiptNumber`
+  (vom Nutzer korrigierbar), das Konto in `account`, die Zahlung in
+  `proposedPayment` bzw. `paymentCandidates`; `parseError` nennt den
+  Vorschlag in einer Zeile (Spalte im Eingang), `importNote`, wie Konto und
+  Zahlung gefunden wurden. Herkunft: `documentType` = `Receipt:Assistant`,
+  `parserVersion` = `assistant:` + Modell.
+- **Annehmen** (`finImportAccept`, `finImportAcceptNew`): der Vorschlag wird
+  als Ergebnis in der festen Struktur der Skripte (eine Transaction, ein
+  Posting des Betrags auf `{"document": true}`, Zeilenschlüssel
+  `receipt:` + Content-Hash) vom `BookingStep` gebucht - ohne automatische
+  Regeln, die Auszugszeilen beschreiben. Nennt der Vorschlag eine Zahlung,
+  wandert dieses Posting in deren Buchung (`Assignments.merge`,
+  `assignedBy = Receipt`) und der Beleg in `attachedDocuments`: die Zahlung
+  ist ausgeglichen. **Ohne Zahlung** bleibt die Buchung einseitig auf dem
+  Konto des Belegs, mit dem Beleg als Anhang, als offener Fall im Eingang;
+  kommt die Zahlung später, führt „Gegenkonto zuweisen“ mit diesem Konto
+  beide zusammen (`Assignments.partner` kennt das Posting eines Belegs und
+  nimmt dafür das Zahlungsfenster statt der drei Tage einer Umbuchung).
+  **Der Beleg folgt seinem Posting**: ein Anhang ist entweder vom Nutzer
+  angehängt oder der Beleg eines Postings (Dokument einer Quelle mit
+  Zeilenschlüssel `receipt:…`, `Assignments.receiptsOf`). Der zweite gehört
+  zur Buchung, die dieses Posting hält, durch jede Operation, die es bewegt
+  (`Assignments.follow`): Zusammenführen nimmt ihn mit, „Zuordnung
+  zurücknehmen“ nimmt ihn in die wieder eigene Buchung des Postings mit und
+  entfernt ihn aus der Zahlung, erneutes Zuweisen bringt ihn zurück. Was
+  der Nutzer selbst angehängt hat, bleibt beim Zurücknehmen, wo es ist; wird
+  beim Zusammenführen die geleerte Buchung gelöscht, gehen ihre Anhänge und
+  Notizen an die verbleibende.
+  Abgelehnt wird mit dem Grund (nichts gebucht, Vorschlag bleibt): kein
+  Konto, kein Datum, kein Betrag in EUR, mehrere Kandidaten ohne Wahl, die
+  Zahlung ist nicht mehr offen oder hat einen anderen Betrag.
+- **Ablehnen** (`finImportReject`): nichts wird gebucht, Status `Rejected`.
+- **Idempotenz**: ein angenommener Beleg (`Parsed`, Typ `Receipt:Assistant`)
+  wird vom Import nicht erneut gelesen und nicht erneut gebucht; ein zweites
+  Annehmen wird abgelehnt. „Importieren / neu parsen“ an einem offenen oder
+  abgelehnten Vorschlag probiert erst wieder die Skripte und lässt sonst den
+  Assistenten neu lesen. „Konto zuweisen“ an einem gelesenen Beleg setzt nur
+  das Konto.
+- Ein Beleg in fremder Währung erhält keinen `receiptTotal`: der Nutzer
+  trägt den EUR-Betrag ein.
+
 ### Gewinne der Depotpositionen (#23)
 
 **Gebucht werden Tatsachen, Gewinne werden berechnet.** Ein Kauf bucht +Stück
@@ -672,8 +774,10 @@ Account                       hierarchisch (parent → Account)
   effectiveInstitution, mainIdentifier
                                berechnet: geerbtes Institut; heute gültige Kennung (IBAN vor Konto-Nr.
                                vor Depot-Nr., nie ein Kategorie-Schlüssel)
-  identifiers  AccountIdentifier[] (AccountNumber | IBAN | DepotNumber | Category, mit Gültigkeitszeitraum;
-                               Category = Schlüssel einer Kategorie der Parser-Skripte, z. B. "fee")
+  identifiers  AccountIdentifier[] (AccountNumber | IBAN | DepotNumber | Category | Custom, mit
+                               Gültigkeitszeitraum; Category = Schlüssel einer Kategorie der Parser-Skripte,
+                               z. B. "fee"; Custom = eigene Kennung mit Namen in kindName, z. B.
+                               "Kennzeichen": ein Beleg, der sie nennt, gehört zu diesem Konto)
   holders      tl.accounts:Person[]   Inhaber (Benutzer); mehrere = gemeinsames Konto
   effectiveHolders             berechnet: die eigenen Inhaber, sonst die des nächsten Kontos darüber, das
                                welche hat
@@ -687,20 +791,25 @@ Instrument                    ISIN-keyed
 
 Document                      Quelldokument oder Beleg
   fileName, uploadedAt, mimeType
-  category     enum            Source | Receipt
-  documentType string          z. B. "ING:Wertpapierabrechnung"
-  parserVersion string
-  parseStatus  enum            Pending | Parsed | Inconsistent | Failed | Ignored | NotApplicable
+  category     enum            Source | Receipt (Receipt: kein Skript wird probiert, der Assistent liest)
+  documentType string          z. B. "ING:Wertpapierabrechnung"; "Receipt:Assistant" = vom Assistenten gelesen
+  parserVersion string         Skript-Version, oder "assistant:" + Modell
+  parseStatus  enum            Pending | Parsed | Inconsistent | Failed | Ignored | NotApplicable |
+                               Proposed (Vorschlag des Assistenten, nichts gebucht) | Rejected (abgelehnt)
   parseError   string?         mehrzeilig: die Gründe des Imports, einer pro Zeile
   contentHash  string          für Doc-Level-Dedup
   originalFile binary
-  extractedJson text           Audit-Trail der Parser-Extraktion
+  extractedJson text           Audit-Trail der Parser-Extraktion bzw. der vom Assistenten gelesenen Fakten
   notes        string?
   account      Account?        Konto, zu dem das Dokument gehört (Upload in der Kontosicht, Zuweisung,
                                oder vom Import gesetzt, wenn das Dokument sein Konto nennt)
   importNote   string?         was der Import außer dem Buchen getan hat (z. B. Kennung übernommen)
   missingIdentifiers MissingIdentifier[]   composite: Kennungen ohne Konto des letzten Imports
   possibleDuplicates PossibleDuplicate[]   composite: nicht gebuchte Zeilen, die schon gebucht sein können
+  receiptDate, receiptTotal, receiptCounterparty, receiptPurpose, receiptNumber
+                               der Vorschlag zu einem Beleg: was beim Annehmen gebucht wird (korrigierbar)
+  proposedPayment Transaction? die offene Zahlung, die der Vorschlag vervollständigt
+  paymentCandidates Transaction[]  Zahlungen, die gleich gut passen (dann wird keine vorgeschlagen)
 
 MissingIdentifier             Kennung ohne Konto, mit dem Vorschlag für das anzulegende Konto
   kind, value                 wie der Import sie sucht (IBAN | DepotNumber, normalisiert)
@@ -731,7 +840,8 @@ Posting                       Eintrag auf einem Konto
   amount    Double            in der Commodity des Kontos (EUR oder Stück)
   value     Double            Bewertung in EUR (für Balance-Check)
   memo      String?           freier Text des Nutzers
-  assignedBy enum?            Manual | History | Rule | Automatic: gesetzt an einem Posting, das eine
+  assignedBy enum?            Manual | History | Rule | Automatic | Receipt (das Posting eines Belegs,
+                              das eine Zahlung vervollständigt hat): gesetzt an einem Posting, das eine
                               Zuordnung in die Buchung gebracht hat (nur diese nimmt „Zuordnung
                               zurücknehmen“ zurück)
   instrument → Instrument?    das Wertpapier, für das ein Posting auf einem anderen Konto als seiner
@@ -932,8 +1042,11 @@ finanzen/
   jederzeit aus den Buchungen neu berechnet.
 - **Doppelte Buchführung statt single-sided Events.** Jede Bewegung hat
   zwei Seiten — wo das Geld herkommt, wo es hingeht.
-- **Deterministisch im Hot Path.** Kein LLM, kein Online-Service zwischen
-  Upload und Buchungs-Store.
+- **Bankdokumente deterministisch, Belege als Vorschlag.** Zwischen Upload
+  und Buchungs-Store eines Bankdokuments steht kein LLM und kein
+  Online-Service. Ein einmaliger Beleg, zu dem kein Skript passt, geht an den
+  Assistenten in der Anwendung; dessen Ergebnis ist immer ein Vorschlag, den
+  der Nutzer bestätigt.
 - **Stop-the-Line bei Plausibilitätsfehlern.** Lieber unparsed in einer Inbox
   als stillschweigend falsche Zahlen.
 - **Bausteine vor Monolithen.** Jeder Parser ist eine Komposition aus

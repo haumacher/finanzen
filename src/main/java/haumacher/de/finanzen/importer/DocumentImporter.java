@@ -26,6 +26,7 @@ import haumacher.de.finanzen.parser.DocumentParseException.Reason;
 import haumacher.de.finanzen.parser.DocumentParser;
 import haumacher.de.finanzen.parser.ParserScripts;
 import haumacher.de.finanzen.parser.result.ParseResult;
+import haumacher.de.finanzen.receipt.Receipts;
 
 /**
  * The import pipeline: upload &rarr; <code>finanzen:Document</code> &rarr; parse with the script of
@@ -33,17 +34,29 @@ import haumacher.de.finanzen.parser.result.ParseResult;
  * reason in <code>Document#parseError</code>.
  *
  * <p>
- * The pipeline is deterministic and local: no language model and no online service take part.
- * Nothing is booked silently and nothing is declined silently: every import ends with a
- * <code>parseStatus</code> and, unless it is <code>Parsed</code>, with the reason.
+ * Bank documents are imported deterministically and locally: a document a parser script fits never
+ * reaches a language model or an online service. Nothing is booked silently and nothing is declined
+ * silently: every import ends with a <code>parseStatus</code> and, unless it is <code>Parsed</code>,
+ * with the reason.
+ * </p>
+ *
+ * <p>
+ * <b>Receipts</b>: a document no parser script fits, and a document the user marked as a receipt
+ * (category <code>Receipt</code>, on which no script is tried), is read by the assistant
+ * ({@link Receipts}). The result is a proposal stored at the document (<code>Proposed</code>), never
+ * a booking: the user accepts or rejects it. If the assistant does not read the document, it is
+ * <code>Failed</code> with the reasons of the scripts and of the assistant. A document whose type
+ * was set by hand, and one several scripts fit, never goes to the assistant. An accepted receipt is
+ * not imported again.
  * </p>
  *
  * <p>
  * <b>Document type detection</b>: a document without <code>documentType</code> is parsed with every
  * parser script of the application in alphabetical order of the document types. A script
  * <em>fits</em> if it produces a result, whatever its checks say (a document failing a check still
- * has the layout of its type). Exactly one script must fit: with none, the document is
- * <code>Failed</code> with the reason each script gave; with several, it is <code>Failed</code> as
+ * has the layout of its type). Exactly one script must fit: with none, the document goes to the
+ * assistant as a receipt (see below; the reason each script gave is kept for the case the assistant
+ * does not read it either); with several, it is <code>Failed</code> as
  * ambiguous and the user sets the type in the form of the document. A document with a
  * <code>documentType</code> (detected earlier or set by hand) is parsed with that script only; to
  * detect again, empty the field.
@@ -60,11 +73,24 @@ public class DocumentImporter {
 
 	private final Supplier<List<String>> _documentTypes;
 
+	private final Receipts _receipts;
+
 	/**
-	 * Creates the importer of the application: the parser scripts shipped with it.
+	 * Creates the importer of the application: the parser scripts shipped with it, and the
+	 * language model of the application for receipts no script fits.
 	 */
 	public DocumentImporter() {
 		this(DocumentParser.getInstance(), ParserScripts::documentTypes);
+	}
+
+	/**
+	 * Creates the importer of the application with another reader of receipts.
+	 *
+	 * @param receipts
+	 *        Reads the documents no parser script fits.
+	 */
+	public DocumentImporter(Receipts receipts) {
+		this(DocumentParser.getInstance(), ParserScripts::documentTypes, receipts);
 	}
 
 	/**
@@ -76,8 +102,23 @@ public class DocumentImporter {
 	 *        The document types the parser has scripts for, for the detection of the type.
 	 */
 	public DocumentImporter(DocumentParser parser, Supplier<List<String>> documentTypes) {
+		this(parser, documentTypes, new Receipts());
+	}
+
+	/**
+	 * Creates a {@link DocumentImporter}.
+	 *
+	 * @param parser
+	 *        The parser to use.
+	 * @param documentTypes
+	 *        The document types the parser has scripts for, for the detection of the type.
+	 * @param receipts
+	 *        Reads the documents no parser script fits.
+	 */
+	public DocumentImporter(DocumentParser parser, Supplier<List<String>> documentTypes, Receipts receipts) {
 		_parser = parser;
 		_documentTypes = documentTypes;
+		_receipts = receipts;
 	}
 
 	/**
@@ -141,6 +182,18 @@ public class DocumentImporter {
 	 * @return The document, new or existing.
 	 */
 	public TLObject upload(String fileName, String mimeType, byte[] content, TLObject account) {
+		return upload(fileName, mimeType, content, account, false);
+	}
+
+	/**
+	 * Takes an uploaded file like {@link #upload(String, String, byte[], TLObject)}.
+	 *
+	 * @param receipt
+	 *        Whether the file is a receipt (an invoice, a voucher): the new document gets the
+	 *        category <code>Receipt</code>, no parser script is tried on it and the assistant reads
+	 *        it at once, see {@link Receipts}.
+	 */
+	public TLObject upload(String fileName, String mimeType, byte[] content, TLObject account, boolean receipt) {
 		TLObject existing = findByContent(content);
 		if (existing != null) {
 			boolean booked = Fin.classifier("ParseStatus", "Parsed") == existing.tValueByName("parseStatus");
@@ -158,7 +211,7 @@ public class DocumentImporter {
 			document.tUpdateByName("mimeType", mimeType);
 			document.tUpdateByName("uploadedAt", new Date());
 			document.tUpdateByName("contentHash", contentHash(content));
-			document.tUpdateByName("category", Fin.classifier("DocumentCategory", "Source"));
+			document.tUpdateByName("category", Fin.classifier("DocumentCategory", receipt ? "Receipt" : "Source"));
 			document.tUpdateByName("parseStatus", Fin.classifier("ParseStatus", "Pending"));
 			document.tUpdateByName("account", account);
 			tx.commit();
@@ -170,13 +223,37 @@ public class DocumentImporter {
 	/**
 	 * Says which account a document belongs to and imports it again.
 	 *
+	 * <p>
+	 * A receipt the assistant read is not read again: the account is the account of its proposal,
+	 * which the user corrects this way before accepting.
+	 * </p>
+	 *
 	 * @param account
 	 *        The <code>finanzen:Account</code>, <code>null</code> to let the import find it by the
 	 *        identifier the document names.
 	 */
 	public void assignAccount(TLObject document, TLObject account) {
+		boolean receipt = Receipts.read(document);
 		try (Transaction tx = PersistencyLayer.getKnowledgeBase().beginTransaction()) {
 			document.tUpdateByName("account", account);
+			tx.commit();
+		}
+		if (!receipt) {
+			importDocument(document);
+		}
+	}
+
+	/**
+	 * Marks the document as a receipt (category <code>Receipt</code>) and lets the assistant read
+	 * it: no parser script is tried on it any more. A receipt whose proposal was accepted is left
+	 * as it is.
+	 */
+	public void markReceipt(TLObject document) {
+		if (Receipts.booked(document)) {
+			return;
+		}
+		try (Transaction tx = PersistencyLayer.getKnowledgeBase().beginTransaction()) {
+			document.tUpdateByName("category", Fin.classifier("DocumentCategory", "Receipt"));
 			tx.commit();
 		}
 		importDocument(document);
@@ -278,10 +355,32 @@ public class DocumentImporter {
 	 * outcome and <code>parseError</code> the reason.
 	 */
 	public void importDocument(TLObject document) {
-		ParseResult result = parsed(document);
-		if (result != null) {
-			book(document, result);
+		if (Receipts.booked(document)) {
+			// An accepted receipt is booked: reading it again must not book it a second time.
+			return;
 		}
+		if (Receipts.marked(document)) {
+			_receipts.propose(document, null);
+			return;
+		}
+		ParseResult result;
+		try {
+			result = parse(document);
+		} catch (NoParserFits none) {
+			_receipts.propose(document, none.getMessage());
+			return;
+		} catch (ImportStop stop) {
+			fail(document, stop.getMessage());
+			return;
+		}
+		if (Receipts.read(document)) {
+			// A parser script fits by now: the proposal of the assistant is void.
+			try (Transaction tx = PersistencyLayer.getKnowledgeBase().beginTransaction()) {
+				Receipts.clear(document);
+				tx.commit();
+			}
+		}
+		book(document, result);
 	}
 
 	/**
@@ -327,13 +426,26 @@ public class DocumentImporter {
 	 */
 	private ParseResult parsed(TLObject document) {
 		try {
-			byte[] content = content(document);
-			String documentType = Fin.text(document, "documentType");
-			return documentType == null ? detect(document, content) : parse(documentType, document, content);
+			return parse(document);
 		} catch (ImportStop stop) {
 			fail(document, stop.getMessage());
 			return null;
 		}
+	}
+
+	/**
+	 * Parses the document with the script of its type, or with the one script that fits. The type
+	 * of a document the assistant read ({@link Receipts#DOCUMENT_TYPE}) is no type of a script: the
+	 * type is detected again.
+	 *
+	 * @throws NoParserFits
+	 *         If the type is to be detected and no script fits.
+	 */
+	private ParseResult parse(TLObject document) throws ImportStop {
+		byte[] content = content(document);
+		String documentType = Fin.text(document, "documentType");
+		return documentType == null || Receipts.DOCUMENT_TYPE.equals(documentType) ? detect(document, content)
+			: parse(documentType, document, content);
 	}
 
 	/**
@@ -415,7 +527,7 @@ public class DocumentImporter {
 			}
 		}
 		if (fitting.isEmpty()) {
-			throw new ImportStop("No parser fits the document. Set the document type by hand if a parser exists for it."
+			throw new NoParserFits("No parser fits the document. Set the document type by hand if a parser exists for it."
 				+ (refusals.isEmpty() ? "\nThe application has no parser scripts."
 					: "\n" + String.join("\n", refusals)));
 		}
@@ -461,9 +573,19 @@ public class DocumentImporter {
 	/**
 	 * The import of a document ends without a result to book; the message is the reason.
 	 */
-	private static final class ImportStop extends Exception {
+	private static class ImportStop extends Exception {
 
 		ImportStop(String message) {
+			super(message);
+		}
+	}
+
+	/**
+	 * No parser script fits a document whose type is to be detected: the case for the assistant.
+	 */
+	private static final class NoParserFits extends ImportStop {
+
+		NoParserFits(String message) {
 			super(message);
 		}
 	}

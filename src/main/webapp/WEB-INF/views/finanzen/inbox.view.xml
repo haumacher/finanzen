@@ -3,7 +3,8 @@
 <!--
 	The inbox: everything that needs attention. Plausibility failures are never booked silently, they
 	show up here - the documents not parsed yet, parsed with an error or with inconsistent content,
-	and the transactions that are not balanced, each with its account, the other side and its open
+	the receipts the assistant read with their proposal (status Proposal, the proposal in the column
+	of the reason; accepted or rejected on the page of the document), and the transactions that are not balanced, each with its account, the other side and its open
 	amount. Activating a row leads to the object on its page. Both tables ask for the open cases only
 	(the objects pointing to the status, finLedgerDocumentsToCheck and finLedgerUnbalanced), they do
 	not read all documents and transactions to filter them.

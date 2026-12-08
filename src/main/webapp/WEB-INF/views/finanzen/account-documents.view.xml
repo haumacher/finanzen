@@ -7,6 +7,10 @@
 	import runs, so a document that does not name its account (a PayPal export) is booked on it, and
 	an account without identifier gets the one the document names
 	(haumacher.de.finanzen.importer.BookingStep).
+
+	"Upload receipt into this account" takes an invoice or voucher: no parser script is tried, the
+	assistant reads it (its content goes to the configured AI provider) and the document gets a
+	proposal for this account, to accept or reject on the Documents page. Nothing is booked before.
 -->
 <view>
 	<channels>
@@ -57,6 +61,54 @@
 											<else>
 												<notify
 													expr="#('{0} was not booked completely ({1}):\n{2}'@en, '{0} wurde nicht vollständig gebucht ({1}):\n{2}'@de).fill($document.get(`finanzen:Document#fileName`), $document.get(`finanzen:Document#parseStatus`).label(), $document.get(`finanzen:Document#parseError`))"
+													kind="warning"
+												/>
+											</else>
+										</if>
+									</with-result>
+								</execute-script>
+							</else>
+						</if>
+					</with-result>
+				</execute-script>
+			</upload-command>
+			<upload-command name="upload-receipt-into-account"
+				accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg"
+				image="css:bi bi-receipt"
+				inputs="account"
+				multiple="true"
+				placement="TOOLBAR"
+			>
+				<label>
+					<en>Upload receipt into this account</en>
+					<de>Beleg in dieses Konto hochladen</de>
+				</label>
+				<executability>
+					<null-input-disabled inputs="account"/>
+				</executability>
+				<access>
+					<create type="finanzen:Document"/>
+				</access>
+				<!-- The import functions commit by themselves, so they run outside of a transaction. -->
+				<execute-script function="finImportExisting($file)">
+					<with-result as="existing">
+						<if test="$existing != null">
+							<then>
+								<notify
+									expr="#('Not read again: the content of {0} was already uploaded as document {1}.'@en, 'Nicht erneut gelesen: Der Inhalt von {0} wurde bereits als Dokument {1} hochgeladen.'@de).fill($file.label(), $existing.get(`finanzen:Document#fileName`))"
+									kind="warning"
+								/>
+							</then>
+							<else>
+								<execute-script function="finImportUploadReceipt($file, $account)">
+									<with-result as="document">
+										<if test="$document.get(`finanzen:Document#parseStatus`) == `finanzen:ParseStatus#Proposed`">
+											<then>
+												<notify expr="#('{0} was read by the assistant.\n{1}'@en, '{0} wurde vom Assistenten gelesen.\n{1}'@de).fill($document.get(`finanzen:Document#fileName`), $document.get(`finanzen:Document#parseError`))"/>
+											</then>
+											<else>
+												<notify
+													expr="#('{0} was not read ({1}):\n{2}'@en, '{0} wurde nicht gelesen ({1}):\n{2}'@de).fill($document.get(`finanzen:Document#fileName`), $document.get(`finanzen:Document#parseStatus`).label(), $document.get(`finanzen:Document#parseError`))"
 													kind="warning"
 												/>
 											</else>

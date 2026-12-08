@@ -518,6 +518,8 @@
 								<composition-table attribute="identifiers">
 									<columns>
 										<column attribute="kind"/>
+										<!-- The name of a kind the user defines ("Own identifier"), e.g. a licence plate. -->
+										<column attribute="kindName"/>
 										<column attribute="value"/>
 										<column attribute="validFrom"/>
 										<column attribute="validUntil"/>

@@ -16,6 +16,12 @@
 	lists the lines the import did not book because another source may have booked them already
 	(Document.possibleDuplicates) with their candidates; the user decides per line: the same booking
 	as the selected candidate, or a booking of its own. Each decision runs the import again.
+
+	Receipts (haumacher.de.finanzen.receipt): a document no parser script fits, and a file uploaded
+	with "Upload receipt" or marked with "Read as receipt", is read by the assistant - its content is
+	sent to the configured AI provider. The result is a proposal at the document (status Proposal, the
+	group "Receipt proposal" of the form, the tab "Receipt proposal" with the payments that fit
+	equally well); nothing is booked before "Accept proposal". "Reject proposal" books nothing.
 -->
 <view>
 	<channels>
@@ -28,6 +34,10 @@
 		/>
 		<channel name="selectedCandidate"
 			type="finanzen:Posting"
+		/>
+		<!-- The open payment the proposal for a receipt shall complete, chosen among the candidates. -->
+		<channel name="selectedPayment"
+			type="finanzen:Transaction"
 		/>
 	</channels>
 	<adaptive-detail id="main"
@@ -86,6 +96,56 @@
 													<else>
 														<notify
 															expr="#('{0} was not booked completely ({1}):\n{2}'@en, '{0} wurde nicht vollständig gebucht ({1}):\n{2}'@de).fill($document.get(`finanzen:Document#fileName`), $document.get(`finanzen:Document#parseStatus`).label(), $document.get(`finanzen:Document#parseError`))"
+															kind="warning"
+														/>
+													</else>
+												</if>
+											</with-result>
+										</execute-script>
+									</else>
+								</if>
+							</with-result>
+						</execute-script>
+					</upload-command>
+					<upload-command name="upload-receipt"
+						accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg"
+						image="css:bi bi-receipt"
+						multiple="true"
+						placement="TOOLBAR"
+					>
+						<label>
+							<en>Upload receipt</en>
+							<de>Beleg hochladen</de>
+						</label>
+						<access>
+							<create type="finanzen:Document"/>
+						</access>
+						<!-- No parser script is tried: the assistant reads the file and proposes; nothing is booked. -->
+						<execute-script function="finImportExisting($file)">
+							<with-result as="existing">
+								<if test="$existing != null">
+									<then>
+										<write-channel name="selectedDocument"
+											value="existing"
+										/>
+										<notify
+											expr="#('Not read again: the content of {0} was already uploaded as document {1}.'@en, 'Nicht erneut gelesen: Der Inhalt von {0} wurde bereits als Dokument {1} hochgeladen.'@de).fill($file.label(), $existing.get(`finanzen:Document#fileName`))"
+											kind="warning"
+										/>
+									</then>
+									<else>
+										<execute-script function="finImportUploadReceipt($file, null)">
+											<with-result as="document">
+												<write-channel name="selectedDocument"
+													value="document"
+												/>
+												<if test="$document.get(`finanzen:Document#parseStatus`) == `finanzen:ParseStatus#Proposed`">
+													<then>
+														<notify expr="#('{0} was read by the assistant.\n{1}'@en, '{0} wurde vom Assistenten gelesen.\n{1}'@de).fill($document.get(`finanzen:Document#fileName`), $document.get(`finanzen:Document#parseError`))"/>
+													</then>
+													<else>
+														<notify
+															expr="#('{0} was not read ({1}):\n{2}'@en, '{0} wurde nicht gelesen ({1}):\n{2}'@de).fill($document.get(`finanzen:Document#fileName`), $document.get(`finanzen:Document#parseStatus`).label(), $document.get(`finanzen:Document#parseError`))"
 															kind="warning"
 														/>
 													</else>
@@ -177,7 +237,6 @@
 									</label>
 									<executability>
 										<null-input-disabled/>
-										<disabled-if expr="if($selectedDocument.get(`finanzen:Document#category`) == `finanzen:DocumentCategory#Receipt`, #('A receipt is only attached, it is not parsed.'@en, 'Ein Beleg wird nur angehängt, nicht geparst.'@de), null)"/>
 										<disabled-if expr="if($selectedDocument.get(`finanzen:Document#originalFile`) == null, #('The document has no file.'@en, 'Das Dokument hat keine Datei.'@de), null)"/>
 									</executability>
 									<access>
@@ -215,7 +274,6 @@
 									</label>
 									<executability>
 										<null-input-disabled/>
-										<disabled-if expr="if($selectedDocument.get(`finanzen:Document#category`) == `finanzen:DocumentCategory#Receipt`, #('A receipt is only attached, it is not parsed.'@en, 'Ein Beleg wird nur angehängt, nicht geparst.'@de), null)"/>
 									</executability>
 									<access>
 										<operation name="Write"
@@ -294,6 +352,144 @@
 										</with-result>
 									</execute-script>
 								</generic-command>
+								<generic-command name="accept-proposal"
+									image="css:bi bi-check2-circle"
+									inputs="selectedDocument"
+									placement="TOOLBAR"
+								>
+									<label>
+										<en>Accept proposal</en>
+										<de>Vorschlag annehmen</de>
+									</label>
+									<executability>
+										<null-input-disabled/>
+										<disabled-if expr="if($selectedDocument.get(`finanzen:Document#parseStatus`) != `finanzen:ParseStatus#Proposed`, #('The document has no open proposal of the assistant.'@en, 'Das Dokument hat keinen offenen Vorschlag des Assistenten.'@de), null)"/>
+									</executability>
+									<access>
+										<operation name="Write"
+											object="$selectedDocument"
+											type="finanzen:Document"
+										/>
+										<create type="finanzen:Transaction"/>
+									</access>
+									<if test="finImportAcceptRefusal($selectedDocument, null, false) != null">
+										<then>
+											<notify
+												display="dialog"
+												expr="finImportAcceptRefusal($selectedDocument, null, false)"
+												kind="warning"
+												stop="true"
+											/>
+										</then>
+									</if>
+									<!-- Like the import, the function commits by itself, so it runs outside of a transaction. -->
+									<execute-script function="finImportAccept($selectedDocument, null)">
+										<with-result as="document">
+											<notify expr="#('{0}: {1}'@en, '{0}: {1}'@de).fill($document.get(`finanzen:Document#fileName`), $document.get(`finanzen:Document#importNote`))"/>
+										</with-result>
+									</execute-script>
+								</generic-command>
+								<generic-command name="accept-proposal-new"
+									clique="more"
+									image="css:bi bi-plus-circle"
+									inputs="selectedDocument"
+									placement="TOOLBAR"
+								>
+									<label>
+										<en>Accept proposal as new booking</en>
+										<de>Vorschlag als neue Buchung annehmen</de>
+									</label>
+									<executability>
+										<null-input-disabled/>
+										<disabled-if expr="if($selectedDocument.get(`finanzen:Document#parseStatus`) != `finanzen:ParseStatus#Proposed`, #('The document has no open proposal of the assistant.'@en, 'Das Dokument hat keinen offenen Vorschlag des Assistenten.'@de), null)"/>
+									</executability>
+									<access>
+										<operation name="Write"
+											object="$selectedDocument"
+											type="finanzen:Document"
+										/>
+										<create type="finanzen:Transaction"/>
+									</access>
+									<if test="finImportAcceptRefusal($selectedDocument, null, true) != null">
+										<then>
+											<notify
+												display="dialog"
+												expr="finImportAcceptRefusal($selectedDocument, null, true)"
+												kind="warning"
+												stop="true"
+											/>
+										</then>
+									</if>
+									<confirm expr="#('Book the receipt {0} as a new one-sided transaction, without completing a payment? If its payment is booked already, the expense is then in the books twice until the two are merged.'@en, 'Den Beleg {0} als neue einseitige Buchung buchen, ohne eine Zahlung zu vervollständigen? Ist seine Zahlung schon gebucht, steht der Aufwand dann doppelt in den Büchern, bis beide zusammengeführt werden.'@de).fill($selectedDocument.get(`finanzen:Document#fileName`))"/>
+									<execute-script function="finImportAcceptNew($selectedDocument)">
+										<with-result as="document">
+											<notify expr="#('{0}: {1}'@en, '{0}: {1}'@de).fill($document.get(`finanzen:Document#fileName`), $document.get(`finanzen:Document#importNote`))"/>
+										</with-result>
+									</execute-script>
+								</generic-command>
+								<generic-command name="reject-proposal"
+									image="css:bi bi-x-circle"
+									inputs="selectedDocument"
+									placement="TOOLBAR"
+								>
+									<label>
+										<en>Reject proposal</en>
+										<de>Vorschlag ablehnen</de>
+									</label>
+									<executability>
+										<null-input-disabled/>
+										<disabled-if expr="if($selectedDocument.get(`finanzen:Document#parseStatus`) != `finanzen:ParseStatus#Proposed`, #('The document has no open proposal of the assistant.'@en, 'Das Dokument hat keinen offenen Vorschlag des Assistenten.'@de), null)"/>
+									</executability>
+									<access>
+										<operation name="Write"
+											object="$selectedDocument"
+											type="finanzen:Document"
+										/>
+									</access>
+									<execute-script function="finImportReject($selectedDocument)">
+										<with-result as="document">
+											<notify expr="#('{0}: the proposal was rejected, nothing was booked.'@en, '{0}: Der Vorschlag wurde abgelehnt, es wurde nichts gebucht.'@de).fill($document.get(`finanzen:Document#fileName`))"/>
+										</with-result>
+									</execute-script>
+								</generic-command>
+								<generic-command name="read-receipt"
+									clique="more"
+									image="css:bi bi-receipt"
+									inputs="selectedDocument"
+									placement="TOOLBAR"
+								>
+									<label>
+										<en>Read as receipt</en>
+										<de>Als Beleg lesen</de>
+									</label>
+									<executability>
+										<null-input-disabled/>
+										<disabled-if expr="if($selectedDocument.get(`finanzen:Document#originalFile`) == null, #('The document has no file.'@en, 'Das Dokument hat keine Datei.'@de), null)"/>
+										<disabled-if expr="if($selectedDocument.get(`finanzen:Document#parseStatus`) == `finanzen:ParseStatus#Parsed`, #('The document is booked.'@en, 'Das Dokument ist gebucht.'@de), null)"/>
+									</executability>
+									<confirm expr="#('Mark {0} as a receipt and let the assistant read it? Its content is sent to the configured AI provider. No parser script is tried on it any more; nothing is booked before you accept the proposal.'@en, '{0} als Beleg markieren und vom Assistenten lesen lassen? Sein Inhalt wird an den konfigurierten KI-Anbieter gesendet. Es wird kein Parser-Skript mehr darauf probiert; gebucht wird erst, wenn Sie den Vorschlag annehmen.'@de).fill($selectedDocument.get(`finanzen:Document#fileName`))"/>
+									<access>
+										<operation name="Write"
+											object="$selectedDocument"
+											type="finanzen:Document"
+										/>
+									</access>
+									<execute-script function="finImportReadReceipt($selectedDocument)">
+										<with-result as="document">
+											<if test="$document.get(`finanzen:Document#parseStatus`) == `finanzen:ParseStatus#Proposed`">
+												<then>
+													<notify expr="#('{0} was read by the assistant.\n{1}'@en, '{0} wurde vom Assistenten gelesen.\n{1}'@de).fill($document.get(`finanzen:Document#fileName`), $document.get(`finanzen:Document#parseError`))"/>
+												</then>
+												<else>
+													<notify
+														expr="#('{0} was not read ({1}):\n{2}'@en, '{0} wurde nicht gelesen ({1}):\n{2}'@de).fill($document.get(`finanzen:Document#fileName`), $document.get(`finanzen:Document#parseStatus`).label(), $document.get(`finanzen:Document#parseError`))"
+														kind="warning"
+													/>
+												</else>
+											</if>
+										</with-result>
+									</execute-script>
+								</generic-command>
 							</commands>
 							<form id="form"
 								input="selectedDocument"
@@ -334,6 +530,26 @@
 									/>
 									<field
 										attribute="extractedJson"
+										readonly="true"
+									/>
+								</group>
+								<!--
+									What the assistant read from a receipt and what accepting books: the total
+									on the account of the document (field "Account" above), completing the
+									proposed payment. The values can be corrected before accepting.
+								-->
+								<group>
+									<label>
+										<en>Receipt proposal</en>
+										<de>Belegvorschlag</de>
+									</label>
+									<field attribute="receiptDate"/>
+									<field attribute="receiptTotal"/>
+									<field attribute="receiptCounterparty"/>
+									<field attribute="receiptPurpose"/>
+									<field attribute="receiptNumber"/>
+									<field
+										attribute="proposedPayment"
 										readonly="true"
 									/>
 								</group>
@@ -588,6 +804,119 @@
 								</pane>
 							</panes>
 						</split-panel>
+					</tab>
+					<tab id="proposal"
+						route="none"
+					>
+						<label>
+							<en>Receipt proposal</en>
+							<de>Belegvorschlag</de>
+						</label>
+						<panel id="payments-panel">
+							<title>
+								<en>Open payments that fit the receipt equally well</en>
+								<de>Offene Zahlungen, die gleich gut zum Beleg passen</de>
+							</title>
+							<commands>
+								<generic-command name="accept-with-payment"
+									image="css:bi bi-check2-circle"
+									inputs="selectedDocument, selectedPayment"
+									placement="TOOLBAR"
+								>
+									<label>
+										<en>Accept: complete the selected payment</en>
+										<de>Annehmen: die gewählte Zahlung vervollständigen</de>
+									</label>
+									<executability>
+										<null-input-disabled inputs="selectedDocument, selectedPayment"/>
+									</executability>
+									<access>
+										<operation name="Write"
+											object="$selectedDocument"
+											type="finanzen:Document"
+										/>
+										<create type="finanzen:Transaction"/>
+									</access>
+									<if test="finImportAcceptRefusal($selectedDocument, $selectedPayment, false) != null">
+										<then>
+											<notify
+												display="dialog"
+												expr="finImportAcceptRefusal($selectedDocument, $selectedPayment, false)"
+												kind="warning"
+												stop="true"
+											/>
+										</then>
+									</if>
+									<!-- Like the import, the function commits by itself, so it runs outside of a transaction. -->
+									<execute-script function="finImportAccept($selectedDocument, $selectedPayment)">
+										<with-result as="document">
+											<notify expr="#('{0}: {1}'@en, '{0}: {1}'@de).fill($document.get(`finanzen:Document#fileName`), $document.get(`finanzen:Document#importNote`))"/>
+										</with-result>
+									</execute-script>
+								</generic-command>
+							</commands>
+							<table id="payments-table"
+								inputs="selectedDocument"
+								observed-types="finanzen:Document, finanzen:Transaction, finanzen:Posting"
+								selection="selectedPayment"
+								types="finanzen:Transaction"
+							>
+								<columns>
+									<column
+										attribute="executedAt"
+										sort="DESC"
+									/>
+									<computed-column name="accounts"
+										hide-when-compact="true"
+										multiple="true"
+										type="finanzen:Account"
+									>
+										<label>
+											<en>Account</en>
+											<de>Konto</de>
+										</label>
+										<tooltip>#('The accounts of the postings of the transaction.'@en, 'Die Konten der Postings der Buchung.'@de)</tooltip>
+										<value>finLedgerAccounts($row)</value>
+									</computed-column>
+									<computed-column name="counterparty"
+										type="tl.core:String"
+									>
+										<label>
+											<en>Counterparty</en>
+											<de>Auftraggeber/Empfänger</de>
+										</label>
+										<tooltip>#('The counterparty the bank states; the description of the transaction where it states none.'@en, 'Die Gegenseite laut Bank; die Beschreibung der Buchung, wo sie keine nennt.'@de)</tooltip>
+										<value>finLedgerCounterparty($row) == null ? $row.get(`finanzen:Transaction#description`) : finLedgerCounterparty($row)</value>
+									</computed-column>
+									<computed-column name="purpose"
+										hide-when-compact="true"
+										type="tl.core:String"
+									>
+										<label>
+											<en>Purpose</en>
+											<de>Verwendungszweck</de>
+										</label>
+										<value>finLedgerPurpose($row)</value>
+									</computed-column>
+									<computed-column name="openAmount"
+										type="tl.core:Double"
+									>
+										<label>
+											<en>Amount</en>
+											<de>Betrag</de>
+										</label>
+										<tooltip>#('The open amount in EUR: the sum of the values of the postings.'@en, 'Der offene Betrag in EUR: die Summe der Werte der Postings.'@de)</tooltip>
+										<value>finLedgerOpenAmount($row)</value>
+										<annotations>
+											<format>
+												<decimal pattern="#,##0.00"/>
+											</format>
+										</annotations>
+									</computed-column>
+								</columns>
+								<rows>if($selectedDocument == null, [], $selectedDocument.get(`finanzen:Document#paymentCandidates`))</rows>
+							</table>
+						</panel>
 					</tab>
 					<tab id="snapshots"
 						route="none"

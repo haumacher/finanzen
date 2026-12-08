@@ -255,6 +255,9 @@ public class BookingStep {
 	/** What {@link #openingBalances()} did. */
 	private OpeningBalances.Outcome _openingOutcome;
 
+	/** Whether the automatic booking rules are offered the transactions of this run. */
+	private boolean _rules = true;
+
 	/**
 	 * Creates a {@link BookingStep}.
 	 *
@@ -285,6 +288,17 @@ public class BookingStep {
 	 */
 	public BookingStep takeOpeningBalances() {
 		_opening = true;
+		return this;
+	}
+
+	/**
+	 * Keeps the automatic booking rules away from the transactions of this run: the result is no
+	 * statement (a receipt the user confirmed), and a rule describes a statement line.
+	 *
+	 * @return This step.
+	 */
+	public BookingStep withoutRules() {
+		_rules = false;
 		return this;
 	}
 
@@ -333,7 +347,9 @@ public class BookingStep {
 			book(transaction, differences, duplicates);
 		}
 		replaceParts("possibleDuplicates", duplicates);
-		applyRules();
+		if (_rules) {
+			applyRules();
+		}
 		if (_opening) {
 			openingBalances();
 		}

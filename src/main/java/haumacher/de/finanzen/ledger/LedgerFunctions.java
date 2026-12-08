@@ -378,7 +378,8 @@ public class LedgerFunctions extends TLScriptFunctions {
 
 	/**
 	 * The documents that need attention, for the inbox: those not parsed yet, parsed with an error
-	 * or with inconsistent content, found through their parse status.
+	 * or with inconsistent content, and the receipts with a proposal of the assistant that is not
+	 * decided yet, found through their parse status.
 	 */
 	@SideEffectFree
 	public static List<TLObject> documentsToCheck() {

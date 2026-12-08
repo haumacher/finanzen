@@ -58,11 +58,12 @@ public final class Transactions {
 
 	/**
 	 * The documents that need attention: those whose parse status is <code>Pending</code>,
-	 * <code>Failed</code> or <code>Inconsistent</code>, found through the reference to the status.
+	 * <code>Failed</code>, <code>Inconsistent</code> or <code>Proposed</code> (a receipt the assistant
+	 * read, waiting for the decision of the user), found through the reference to the status.
 	 */
 	public static List<TLObject> documentsToCheck() {
 		List<TLObject> result = new ArrayList<>();
-		for (String status : new String[] { "Pending", "Failed", "Inconsistent" }) {
+		for (String status : new String[] { "Pending", "Failed", "Inconsistent", "Proposed" }) {
 			for (TLObject document : Fin.referers(Fin.classifier("ParseStatus", status), "Document", "parseStatus")) {
 				if (document.tValid()) {
 					result.add(document);

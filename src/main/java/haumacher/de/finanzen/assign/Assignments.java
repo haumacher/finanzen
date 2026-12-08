@@ -29,6 +29,8 @@ import haumacher.de.finanzen.ledger.BalanceStatusRule;
 import haumacher.de.finanzen.ledger.PostingOrder;
 import haumacher.de.finanzen.ledger.PostingSources;
 import haumacher.de.finanzen.ledger.Transactions;
+import haumacher.de.finanzen.receipt.ReceiptMatching;
+import haumacher.de.finanzen.receipt.Receipts;
 
 /**
  * Balancing open lines with a counter posting, and taking that back. Every method must be called in
@@ -65,10 +67,30 @@ import haumacher.de.finanzen.ledger.Transactions;
  * </p>
  *
  * <p>
+ * <b>A receipt waiting for its payment</b> is such an other half, too: the one-sided transaction an
+ * accepted receipt without payment left on its account ({@link Receipts}). For it the window is the
+ * one a payment has to follow its receipt in ({@link ReceiptMatching#inWindow}), not the few days of
+ * a transfer: assigning the account of the receipt to the payment merges the two.
+ * </p>
+ *
+ * <p>
+ * <b>The receipt follows its posting</b>: a document is attached to a transaction
+ * (<code>Transaction.attachedDocuments</code>) either by the user, or because it is the receipt of
+ * one of the postings - the document of a source of the posting whose row key is the one of a
+ * receipt ({@link #receiptsOf}). An attachment of the second sort belongs to the transaction that
+ * holds that posting, through every operation here that moves a posting ({@link #follow}): a merge
+ * brings it along, an undo that makes the posting a transaction of its own takes it there and
+ * removes it from the transaction the posting left (unless another posting of the same receipt
+ * stays), a later merge brings it back. An attachment the user added is never moved by an undo;
+ * when a merge deletes the emptied transaction of the other half, its attachments and notes go to
+ * the transaction that remains, so that nothing is lost.
+ * </p>
+ *
+ * <p>
  * <b>Undo</b> ({@link #undo}) works on the marked postings only: a marked posting no document
  * states is removed; a marked posting a document states (the other half of a transfer, merged in or
  * confirmed by a statement since) is never removed - it becomes a one-sided transaction of its own
- * again. A posting from a document that was not put there by an assignment, and a posting entered in
+ * again, with its receipt attached if it is the posting of a receipt. A posting from a document that was not put there by an assignment, and a posting entered in
  * the form, are never touched. The description and kind a rule gave the transaction stay.
  * </p>
  */
@@ -254,8 +276,9 @@ public final class Assignments {
 
 	/**
 	 * The other half of a transfer for an open line: an unbalanced transaction with a single posting
-	 * on the account whose value balances the line, within {@link #TRANSFER_WINDOW_DAYS} days; the
-	 * nearest in time, then the first in the order of the ledger.
+	 * on the account whose value balances the line, within {@link #TRANSFER_WINDOW_DAYS} days - or,
+	 * if that posting is the one of a receipt, with the line in the window of a payment of that
+	 * receipt; the nearest in time, then the first in the order of the ledger.
 	 *
 	 * @param excluded
 	 *        Transactions that are not available.
@@ -287,12 +310,19 @@ public final class Assignments {
 		for (TLObject posting : PostingOrder.sorted(halves)) {
 			TLObject other = posting.tContainer();
 			long distance = distance(days, days(other));
-			if (distance <= TRANSFER_WINDOW_DAYS && distance < bestDistance) {
+			boolean near = distance <= TRANSFER_WINDOW_DAYS || (receipt(posting)
+				&& ReceiptMatching.inWindow(Fin.day((Date) other.tValueByName("executedAt")), days));
+			if (near && distance < bestDistance) {
 				best = other;
 				bestDistance = distance;
 			}
 		}
 		return best;
+	}
+
+	/** Whether the posting is the one of a receipt the assistant read. */
+	private static boolean receipt(TLObject posting) {
+		return !receiptsOf(posting).isEmpty();
 	}
 
 	/**
@@ -331,9 +361,77 @@ public final class Assignments {
 	}
 
 	/**
+	 * The receipts of a posting: the documents of its sources whose row key is the one of a receipt
+	 * the assistant read. Such a document is attached to the transaction that holds the posting.
+	 */
+	public static List<TLObject> receiptsOf(TLObject posting) {
+		List<TLObject> result = new ArrayList<>();
+		for (TLObject source : PostingSources.of(posting)) {
+			String key = Fin.text(source, "lineHash");
+			TLObject document = (TLObject) source.tValueByName("document");
+			if (key != null && key.startsWith(Receipts.ROW_KEY_PREFIX) && document != null
+				&& !result.contains(document)) {
+				result.add(document);
+			}
+		}
+		return result;
+	}
+
+	/**
+	 * Lets the receipts of postings follow them, see {@link Assignments}: each receipt of one of the
+	 * postings is attached to the transaction that holds them now and, if no posting of the
+	 * transaction they left is a posting of that receipt, no longer attached there. Other
+	 * attachments of both transactions are not touched.
+	 *
+	 * @param postings
+	 *        The postings that moved.
+	 * @param from
+	 *        The transaction they left, <code>null</code> if it does not exist any more.
+	 * @param to
+	 *        The transaction that holds them now.
+	 */
+	public static void follow(Collection<? extends TLObject> postings, TLObject from, TLObject to) {
+		List<TLObject> receipts = new ArrayList<>();
+		for (TLObject posting : postings) {
+			for (TLObject receipt : receiptsOf(posting)) {
+				if (!receipts.contains(receipt)) {
+					receipts.add(receipt);
+				}
+			}
+		}
+		if (receipts.isEmpty()) {
+			return;
+		}
+		List<TLObject> attached = new ArrayList<>(Fin.list(to, "attachedDocuments"));
+		boolean added = false;
+		for (TLObject receipt : receipts) {
+			if (!attached.contains(receipt)) {
+				attached.add(receipt);
+				added = true;
+			}
+		}
+		if (added) {
+			to.tUpdateByName("attachedDocuments", attached);
+		}
+		if (from == null || !from.tValid() || from == to) {
+			return;
+		}
+		List<TLObject> staying = new ArrayList<>();
+		for (TLObject posting : Fin.list(from, "postings")) {
+			staying.addAll(receiptsOf(posting));
+		}
+		List<TLObject> left = new ArrayList<>(Fin.list(from, "attachedDocuments"));
+		if (left.removeIf(document -> receipts.contains(document) && !staying.contains(document))) {
+			from.tUpdateByName("attachedDocuments", left);
+		}
+	}
+
+	/**
 	 * Makes one transaction of the two halves of a transfer: the posting of the other half moves
 	 * into the transaction, which keeps its description, kind and day and gets the attached
-	 * documents and notes of the other one; the emptied transaction is deleted.
+	 * documents and notes of the other one (it is deleted, nothing of it may get lost) - among them
+	 * the receipt of a moved posting, which is attached in any case ({@link #follow}); the emptied
+	 * transaction is deleted.
 	 */
 	public static void merge(TLObject transaction, TLObject other, String origin) {
 		List<TLObject> moved = new ArrayList<>(Fin.list(other, "postings"));
@@ -358,6 +456,7 @@ public final class Assignments {
 			transaction.tUpdateByName("notes", own == null || own.isBlank() ? notes : own + "\n" + notes);
 		}
 		other.tDelete();
+		follow(moved, null, transaction);
 	}
 
 	/**
@@ -491,6 +590,8 @@ public final class Assignments {
 				String title = title(posting);
 				own.tUpdateByName("description", title != null ? title : description);
 				own.tUpdateByName("postings", List.of(posting));
+				// Its receipt goes with it; what the user attached to the transaction stays there.
+				follow(List.of(posting), transaction, own);
 				BalanceStatusRule.update(own);
 				result.add(own);
 			}

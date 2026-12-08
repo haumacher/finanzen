@@ -27,6 +27,11 @@
 				<classifier name="IBAN"/>
 				<classifier name="DepotNumber"/>
 				<classifier name="Category"/>
+				<!--
+					A kind the user defines, named in AccountIdentifier.kindName: a licence plate, a
+					customer, contract or meter number. A receipt naming it belongs to the account.
+				-->
+				<classifier name="Custom"/>
 			</enum>
 
 			<enum name="InstrumentKind">
@@ -50,6 +55,10 @@
 				<classifier name="Failed"/>
 				<classifier name="Ignored"/>
 				<classifier name="NotApplicable"/>
+				<!-- The assistant read a receipt and proposes a booking: nothing is booked until the user accepts. -->
+				<classifier name="Proposed"/>
+				<!-- The user rejected the proposal: nothing was booked. -->
+				<classifier name="Rejected"/>
 			</enum>
 
 			<enum name="TransactionKind">
@@ -101,6 +110,8 @@
 				<classifier name="History"/>
 				<classifier name="Rule"/>
 				<classifier name="Automatic"/>
+				<!-- The posting of a receipt that completed the payment, by an accepted proposal. -->
+				<classifier name="Receipt"/>
 			</enum>
 
 			<!-- The direction of the money on the account of a statement line a booking rule asks for. -->
@@ -177,10 +188,12 @@
 			<class name="AccountIdentifier">
 				<annotations>
 					<id-column value="value"/>
-					<main-properties properties="kind,value,validFrom,validUntil"/>
+					<main-properties properties="kind,kindName,value,validFrom,validUntil"/>
 				</annotations>
 				<attributes>
 					<reference name="kind" type="finanzen:IdentifierKind" mandatory="true"/>
+					<!-- The name of a kind the user defines (kind Custom), e.g. "Kennzeichen". -->
+					<property name="kindName" type="tl.core:String"/>
 					<property name="value" type="tl.core:String" mandatory="true"/>
 					<property name="validFrom" type="tl.core:Date"/>
 					<property name="validUntil" type="tl.core:Date"/>
@@ -270,6 +283,22 @@
 					<!-- The lines the last import did not book, because they may be booked already. -->
 					<reference name="possibleDuplicates" type="PossibleDuplicate"
 						composite="true" kind="forwards" multiple="true" ordered="true"/>
+
+					<!--
+						The proposal for a receipt no parser script fits (haumacher.de.finanzen.receipt):
+						what the assistant read, kept as the facts in extractedJson and here as what will
+						be booked. The account of the proposal is the account of the document. The user
+						may correct the values before accepting; nothing of it is booked before.
+					-->
+					<property name="receiptDate" type="tl.core:Date"/>
+					<property name="receiptTotal" type="tl.core:Double"/>
+					<property name="receiptCounterparty" type="tl.core:String"/>
+					<property name="receiptPurpose" type="tl.core:String"/>
+					<property name="receiptNumber" type="tl.core:String"/>
+					<!-- The one-sided transaction of the payment the accepted proposal completes. -->
+					<reference name="proposedPayment" type="Transaction"/>
+					<!-- The payments that fit equally well: the user chooses, nothing is proposed. -->
+					<reference name="paymentCandidates" type="Transaction" multiple="true" ordered="true"/>
 				</attributes>
 			</class>
 
