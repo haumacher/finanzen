@@ -127,6 +127,21 @@ public class ImportFunctions extends TLScriptFunctions {
 		return document;
 	}
 
+	/**
+	 * Takes the snapshots of a document over as opening balances: imports it again and books what
+	 * the books lack to its snapshots as transactions of the kind <code>Opening</code>, see
+	 * {@link DocumentImporter#openingBalances(TLObject)}. What was done is in the
+	 * <code>importNote</code> of the document.
+	 *
+	 * @param document
+	 *        A <code>finanzen:Document</code>.
+	 * @return The document.
+	 */
+	public static TLObject openingBalances(@Mandatory TLObject document) {
+		new DocumentImporter().openingBalances(document);
+		return document;
+	}
+
 	private static byte[] bytes(BinaryData file) {
 		try (InputStream in = file.getStream()) {
 			return in.readAllBytes();

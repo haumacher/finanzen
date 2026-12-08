@@ -26,18 +26,23 @@ Sie der Anwendung, was Sie an diesem Tag besaßen; alles danach kommt aus Dokume
    Laden Sie das erste Dokument eines Kontos in dessen Sicht hoch (*Konten*, Reiter *Dokumente*),
    dann trägt der Import die Kennung ein, die das Dokument nennt. Siehe
    [Dokumente in der Sicht des Kontos hochladen](#dokumente-in-der-sicht-des-kontos-hochladen).
-3. **Ein Konto für Anfangsbestände anlegen**, Art *Eigenkapital*, zum Beispiel "Anfangsbestände".
-4. **Anfangsbestände buchen**, als Buchungen mit dem Datum des Starttags (Art *Eröffnung*):
-   - Bankkonto: ein Posting auf dem Konto mit seinem Stand an diesem Tag (Betrag und Wert in EUR)
-     und eines auf "Anfangsbestände" mit dem entgegengesetzten Wert.
-   - Jede Wertpapierposition: ein Posting auf dem Positionskonto mit der Stückzahl als Betrag und
-     ihrem Wert in EUR an diesem Tag als Wert, und eines auf "Anfangsbestände" mit dem
-     entgegengesetzten Wert. Laden Sie zuerst den Depotauszug zum Starttag hoch: Er legt die
-     Wertpapiere an, und sein Grund nennt die Stückzahl jeder Position. Legen Sie für jede ein
-     Unterkonto des Depots an (*Neues Unterkonto*) und wählen Sie darin das Wertpapier; das ist das
-     Positionskonto. Ein später importierter Kauf legt sein Positionskonto selbst an.
-5. **Prüfen.** Wählen Sie am Auszug zum Starttag *Importieren / neu parsen*. Stimmen die
-   Anfangsbestände, ist er nicht mehr *Inkonsistent*: Die Bücher passen zu dem, was die Bank nennt.
+3. **Den Auszug zum Starttag hochladen**, in der Sicht seines Kontos oder Depots: den
+   Depotauszug, und für ein Bankkonto einen Auszug, der dessen Stand nennt. Er ist zunächst
+   *Inkonsistent*, weil die Bücher noch leer sind.
+4. **Als Anfangsbestand übernehmen.** Wählen Sie am Dokument (*Dokumente*) *Als Anfangsbestand
+   übernehmen*. Die Anwendung bucht mit dem Datum des Stichtags und der Art *Eröffnung*, was den
+   Büchern zu dem Auszug fehlt:
+   - für jede Position eines Depots eine Buchung mit der Stückzahl und ihrem Wert an diesem Tag;
+     die Positionskonten (Unterkonten des Depots) legt sie dabei an;
+   - für ein Bankkonto eine Buchung mit dem Unterschied zwischen dem genannten Stand und dem, was
+     bis zu diesem Tag gebucht ist. Nennt der Auszug nach jeder Zeile den Saldo (Umsatzanzeige),
+     ist es der Stand vor seiner ersten Zeile, datiert auf den Tag davor.
+
+   Die Gegenseite ist das Konto "Anfangsbestände" (Art *Eigenkapital*), das beim ersten Mal
+   angelegt wird; Sie dürfen es umbenennen. Die Notiz am Dokument sagt, was gebucht wurde.
+5. **Prüfen.** Der Auszug ist danach nicht mehr *Inkonsistent*: Die Bücher passen zu dem, was die
+   Bank nennt. Den Befehl dürfen Sie wiederholen; er bucht nur, was noch fehlt, beim zweiten Mal
+   also nichts. Die Anfangsbestände bleiben auch, wenn Sie den Auszug neu importieren.
 6. **Ab dann** jedes Dokument hochladen, das nach dem Starttag datiert ist. Ein später
    hochgeladener Auszug prüft die Bücher erneut.
 
@@ -45,8 +50,20 @@ Worauf zu achten ist:
 
 - Wer ohne Anfangsbestände beginnt, kann buchen, aber jeder Auszug der Bank weicht dann von den
   Büchern ab und bleibt im Eingang.
-- Nehmen Sie für Wertpapiere den Wert am Starttag, nicht den einstigen Kaufpreis, es sei denn, Sie
-  kennen Ihre Anschaffungskosten: Mit dem Wert einer Position werden spätere Verkäufe verglichen.
+- Der **Einstand** eines übernommenen Wertpapiers ist sein Wert am Stichtag, denn mehr nennt der
+  Auszug nicht: Gewinne zählen ab diesem Tag. Kennen Sie Ihre Anschaffungskosten, tragen Sie sie in
+  der Eröffnungsbuchung ein (*Buchungen*): den Wert beider Postings, auf der Position und mit
+  umgekehrtem Vorzeichen auf "Anfangsbestände". Wer nur eines ändert, sieht die Buchung als nicht
+  ausgeglichen im Eingang.
+- Übernehmen Sie einen **späteren** Auszug, wird der Unterschied zu den Büchern gebucht. Das
+  gleicht den Auszug aus, verdeckt aber, was dazwischen fehlt: ein nicht importierter Kauf wird zu
+  einem Anfangsbestand. Nutzen Sie den Befehl für den Starttag und laden Sie für die Zeit danach
+  die Dokumente hoch.
+- Steht in den Büchern **mehr**, als der Auszug nennt, wird für diese Position nichts gebucht: Es
+  fehlt ein Verkauf oder ein Depotübertrag. Die Notiz am Dokument nennt die Position, und der
+  Auszug bleibt *Inkonsistent*.
+- Anfangsbestände lassen sich weiterhin von Hand buchen: eine Buchung der Art *Eröffnung* mit einem
+  Posting auf dem Konto oder Positionskonto und einem auf einem Konto der Art *Eigenkapital*.
 - Eine Umsatzanzeige darf sich mit einer schon importierten überschneiden; jede Zeile wird einmal
   gebucht. Das gilt auch, wenn dieselbe Buchung aus verschiedenen Formaten kommt, etwa als
   CSV-Export und als PDF-Kontoauszug: Sie wird einmal gebucht, und das Posting merkt sich alle
@@ -120,7 +137,7 @@ Der Grund steht im Eingang und am Dokument.
 | Fehlgeschlagen, das Dokument nennt sein Konto nicht | Die Datei enthält keine Kennung ihres Kontos (PayPal-Export) und wurde unter *Dokumente* hochgeladen. | Am Dokument *Konto zuweisen* wählen, oder die Datei in der Sicht ihres Kontos noch einmal hochladen. |
 | Fehlgeschlagen, das Dokument gehört zu einem anderen Konto | Die Kennung im Dokument gehört einem anderen Konto als dem, in das es hochgeladen wurde, oder das Konto hat schon eine andere Kennung dieser Art. | Mit *Konto zuweisen* das richtige Konto wählen. Hat ein Konto wirklich zwei IBANs, die zweite unter *Konten* → *Stammdaten* eintragen. |
 | Fehlgeschlagen, kein Parser passt | Diese Art von Dokument wird noch nicht unterstützt. | Es wird nichts gebucht; das Dokument bleibt im Eingang. |
-| Inkonsistent | Die Zahlen des Dokuments gehen nicht auf, oder eine Angabe Ihrer Bank weicht vom Gebuchten ab. | Den Grund lesen: Er nennt die Prüfung und beide Werte. Ein Depotauszug weicht ab, solange die Anfangsbestände nicht gebucht sind. Bei einem Bankkonto vergleicht „Balance of ...“ die Summe Ihrer Postings mit dem Saldo, den die Bank nennt; „opening difference ... before ...“ heißt, dass dem Konto die Buchungen (oder der Anfangsbestand) für die Zeit vor dem Auszug fehlen; „Stated balance ... on ...“ nennt den Tag, ab dem Bücher und Bank voneinander abweichen. |
+| Inkonsistent | Die Zahlen des Dokuments gehen nicht auf, oder eine Angabe Ihrer Bank weicht vom Gebuchten ab. | Den Grund lesen: Er nennt die Prüfung und beide Werte. Ein Depotauszug weicht ab, solange die Anfangsbestände nicht gebucht sind; *Als Anfangsbestand übernehmen* am Dokument bucht sie (siehe [Einstieg](#einstieg)). Bei einem Bankkonto vergleicht „Balance of ...“ die Summe Ihrer Postings mit dem Saldo, den die Bank nennt; „opening difference ... before ...“ heißt, dass dem Konto die Buchungen (oder der Anfangsbestand) für die Zeit vor dem Auszug fehlen; „Stated balance ... on ...“ nennt den Tag, ab dem Bücher und Bank voneinander abweichen. |
 
 Wertpapiere und ihre Positionskonten unter einem Depot sowie Konten für Gebühren werden
 automatisch angelegt.
@@ -234,7 +251,8 @@ Zwei Spalten weisen auf Lücken in den Büchern hin:
   Es fehlt ein Kauf, ein Anfangsbestand oder ein Depotübertrag.
 
 Besondere Buchungen tragen Sie von Hand ein (*Buchungen*, *Neue Buchung*) und wählen die Art:
-*Eröffnung* für einen Anfangsbestand (Stück und, als Wert, was er gekostet hat), *Überweisung* für
+*Eröffnung* für einen Anfangsbestand (Stück und, als Wert, was er gekostet hat; aus einem Auszug
+bucht ihn *Als Anfangsbestand übernehmen*, siehe [Einstieg](#einstieg)), *Überweisung* für
 einen Depotübertrag (die Stücke gehen zum Einstand ab oder zu, ohne Gewinn), *Split* für eine
 geänderte Stückzahl ohne Wert. Dividendengutschriften und Ertragsabrechnungen laden Sie wie andere
 Dokumente in das Depot hoch; dieser Dokumenttyp wurde ohne echtes Muster gebaut - passt Ihr

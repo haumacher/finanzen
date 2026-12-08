@@ -457,6 +457,48 @@ ohne Online-Dienst.
   sonst `Balanced`. `Inconsistent` ist eine bewusst gesetzte Markierung; sie
   bleibt, solange die Postings nicht aufgehen, und wird zu `Balanced`, sobald
   sie es tun.
+- **Als Anfangsbestand übernehmen** (#12, `finImportOpeningBalances`,
+  `DocumentImporter.openingBalances`, Arithmetik in `OpeningBalances`): ein
+  Befehl an einem Dokument mit Snapshot. Er importiert das Dokument erneut
+  und bucht **in derselben Transaktion**, nach den Buchungen des Dokuments
+  und vor dem Abgleich, was den Büchern zu jedem Snapshot fehlt – als
+  Buchungen der Art `Opening` mit dem Datum des Stichtags, Gegenkonto ist
+  das Eigenkapitalkonto mit dem Kategorieschlüssel `opening` („Anfangsbestände“,
+  beim ersten Mal angelegt, über den Schlüssel wiedergefunden):
+  - *Depot-Snapshot mit Positionen*: je Position eine Buchung; das fehlende
+    Positionskonto wird angelegt. Betrag = Stück laut Snapshot − gebuchte
+    Stück bis einschließlich Stichtag; Wert = diese Stück × Wert eines Stücks
+    laut Snapshot (Wert der Position / Stück, sonst der Kurs). Der schon
+    gebuchte Wert geht nicht ein: Er ist der Einstand früherer Käufe, kein
+    Kurswert, und der Benutzer kann ihn korrigiert haben.
+  - *Saldo eines Bankkontos*: eine Buchung mit genanntem Saldo − Σ Werte der
+    Postings bis einschließlich Stichtag, mit beliebigem Vorzeichen.
+  - *Auszug mit Saldo je Zeile* (`statedBalance`): zuerst wird der Saldo
+    übernommen, den der Auszug **vor seiner ersten Zeile** impliziert (ihr
+    Saldo minus ihr Wert, gegen Σ Postings vor deren Tag – die
+    „opening difference“ des Abgleichs), datiert auf den Tag davor. Eine
+    Eröffnung am Tag des Schlusssaldos würde nur diesen ausgleichen und jede
+    Zeile im Widerspruch zu den Büchern lassen. Der Schluss-Snapshot stimmt
+    danach von selbst, wenn die Zeilen vollständig sind.
+  - **Nur die Differenz**: Stimmen die Stück, wird nichts gebucht, gleich wie
+    die Werte stehen (der Wert in den Büchern ist ein Einstand, der des
+    Snapshots ein Kurswert). Deshalb bucht ein zweiter Aufruf nichts, und ein
+    korrigierter Einstand bleibt.
+  - **Mehr gebucht als im Snapshot**: nichts wird gebucht, die Position wird
+    in `importNote` genannt und bleibt eine Differenz des Abgleichs. Eine
+    negative Eröffnung wäre in der Gewinnrechnung ein Verkauf (FIFO, mit
+    einem Gewinn, den niemand realisiert hat) und verdeckte, was fehlt: ein
+    Verkauf oder ein Übertrag. Ebenso eine Position ohne Wert und Kurs, und
+    eine Position der Bücher, die der Snapshot nicht nennt.
+  - **Keine Buchungen des Dokuments**: die Postings haben keine
+    `PostingSource`, ein erneuter Import ersetzt sie also nicht.
+    `Transaction.notes` nennt Dokument und Stichtag.
+  - Stop-the-line bleibt: Ein Dokument, das nicht gebucht wird (Prüfung
+    fehlgeschlagen, unbekanntes Konto, nicht parsbar), bekommt keine
+    Anfangsbestände; angelegt werden nur Positionskonten und das
+    Eigenkapitalkonto. `importNote` sagt, was getan wurde.
+  - Wer einen **späteren** Auszug übernimmt, bucht die Differenz und verdeckt
+    damit, was dazwischen fehlt.
 
 ### Gewinne der Depotpositionen (#23)
 
@@ -499,7 +541,12 @@ TL-Script `finGain…` bereit).
   das Kursdatum ist der Stichtag dieses Snapshots. Ohne Bestand oder ohne
   Kurs gibt es keinen (leer, nicht 0).
 - **Sonderfälle**: Anfangsbestand (Buchungsart `Opening`, sein Wert ist der
-  Einstand) und Depotübertrag herein (Art `Transfer`, positiver Betrag)
+  Einstand; aus einem Auszug übernommen – „Als Anfangsbestand übernehmen“,
+  siehe Import-Pipeline – ist das der Kurswert am Stichtag, Gewinne zählen
+  also ab diesem Tag; wer seine Anschaffungskosten kennt, ändert den Wert
+  beider Postings der Eröffnungsbuchung, eine einseitige Änderung meldet
+  `balanceStatus`; das Eigenkapital-Gegenposting ist weder Kosten noch Steuer
+  noch Ertrag) und Depotübertrag herein (Art `Transfer`, positiver Betrag)
   eröffnen ein Los zum gebuchten Wert; Depotübertrag hinaus (Art `Transfer`,
   negativer Betrag) verbraucht Lose zum Einstand ohne Gewinn, der gebuchte
   Wert zählt nicht; Split (Art `Split`, Wert 0) skaliert die Stückzahl der

@@ -25,18 +25,23 @@ application what you owned on that day; everything after it comes from documents
    the first document of an account in the view of that account (*Accounts*, tab *Documents*), and
    the import adds the identifier the document names. See
    [Uploading documents in the view of the account](#uploading-documents-in-the-view-of-the-account).
-3. **Create one account for opening balances**, type *Equity*, for example "Opening balances".
-4. **Book the opening balances** as transactions dated on the start date (kind *Opening*):
-   - Bank account: one posting on the account with its balance of that day (amount and value in
-     EUR), and one on "Opening balances" with the opposite value.
-   - Each security position: one posting on the position account with the number of shares as
-     amount and their value in EUR on that day as value, and one on "Opening balances" with the
-     opposite value. Upload the depot statement of the start date first: it creates the
-     securities, and its reason lists the quantity of each position. For each of them create a
-     sub-account of the depot (*New sub-account*) and select the security in it; that is the
-     position account. A purchase imported later creates its position account by itself.
-5. **Check.** Choose *Import / re-parse* on the statement of the start date. When the opening
-   balances are right, it is no longer *Inconsistent*: the books match what the bank stated.
+3. **Upload the statement of the start date** in the view of its account or depot: the depot
+   statement, and for a bank account a statement that states its balance. It is *Inconsistent* at
+   first, because the books are still empty.
+4. **Take it over as opening balance.** Choose *Take over as opening balance* on the document
+   (*Documents*). The application books, dated on the day of the statement and with the kind
+   *Opening*, what the books lack to the statement:
+   - for each position of a depot one transaction with the number of shares and their value on
+     that day; it creates the position accounts (sub-accounts of the depot) on the way;
+   - for a bank account one transaction with the difference between the stated balance and what
+     is booked up to that day. If the statement states the balance after each line (account
+     statement export), it is the balance before its first line, dated on the day before.
+
+   The other side is the account "Opening balances" (type *Equity*), created the first time; you
+   may rename it. The note on the document says what was booked.
+5. **Check.** The statement is no longer *Inconsistent* afterwards: the books match what the bank
+   stated. You may repeat the command; it books only what is still missing, so nothing the second
+   time. The opening balances also stay when you import the statement again.
 6. **From then on** upload every document dated after the start date. A statement uploaded later
    checks the books again.
 
@@ -44,8 +49,20 @@ Things to watch:
 
 - If you start without opening balances, bookings work, but every statement of your bank will
   differ from the books and stay in the inbox.
-- Use the value of the start date for securities, not what you once paid, unless you know your
-  purchase costs: the value of a position is what later sales are compared with.
+- The **cost basis** of a security taken over is its value on the day of the statement, because
+  the statement states nothing else: gains count from that day. If you know your purchase costs,
+  enter them in the opening transaction (*Transactions*): the value of both postings, on the
+  position and with the opposite sign on "Opening balances". If you change only one, the
+  transaction shows up in the inbox as not balanced.
+- If you take over a **later** statement, the difference to the books is booked. That makes the
+  statement agree, but hides what is missing in between: a buy that was never imported becomes
+  an opening balance. Use the command for the start date and upload the documents for the time
+  after it.
+- If the books hold **more** than the statement states, nothing is booked for that position: a
+  sale or a depot transfer is missing. The note on the document names the position, and the
+  statement stays *Inconsistent*.
+- Opening balances can still be booked by hand: a transaction of the kind *Opening* with one
+  posting on the account or position account and one on an account of type *Equity*.
 - An account statement may overlap with one you already imported; each line is booked once. That
   also holds when the same booking arrives in different formats, such as a CSV export and a PDF
   statement: it is booked once, and the posting remembers every document stating it. When a line
@@ -117,7 +134,7 @@ The reason is shown in the inbox and on the document.
 | Failed, the document does not name its account | The file contains no identifier of its account (PayPal export) and was uploaded in *Documents*. | Choose *Assign account* on the document, or upload the file again in the view of its account. |
 | Failed, the document belongs to another account | The identifier in the document belongs to another account than the one it was uploaded into, or the account already has another identifier of that kind. | Choose the right account with *Assign account*. If an account really has two IBANs, add the second one in *Accounts* → *Master data*. |
 | Failed, no parser fits | The kind of document is not supported yet. | Nothing is booked; the document stays in the inbox. |
-| Inconsistent | The numbers of the document do not add up, or a statement of your bank differs from what is booked. | Read the reason: it names the check and both values. A depot statement differs until the opening balances are booked. For a bank account, "Balance of ..." compares the sum of your postings with the balance the bank states; "opening difference ... before ..." means that the account has no bookings (or opening balance) for the time before the statement; "Stated balance ... on ..." names the day from which the books and the bank differ. |
+| Inconsistent | The numbers of the document do not add up, or a statement of your bank differs from what is booked. | Read the reason: it names the check and both values. A depot statement differs until the opening balances are booked. *Take over as opening balance* on the document books them (see [Getting started](#getting-started)). For a bank account, "Balance of ..." compares the sum of your postings with the balance the bank states; "opening difference ... before ..." means that the account has no bookings (or opening balance) for the time before the statement; "Stated balance ... on ..." names the day from which the books and the bank differ. |
 
 Securities and their position accounts below a depot, and accounts for fees, are created
 automatically.
@@ -226,7 +243,8 @@ Two columns point at gaps in the books:
   or a depot transfer is missing.
 
 Special transactions are entered by hand (*Transactions*, *New transaction*) with their kind:
-*Opening* for an opening balance (the shares and, as value, what they cost), *Transfer* for a depot
+*Opening* for an opening balance (the shares and, as value, what they cost; *Take over as opening
+balance* books it from a statement, see [Getting started](#getting-started)), *Transfer* for a depot
 transfer (the shares leave or arrive at their cost, without a gain), *Split* for a changed number
 of shares without value. Dividend and income settlements are uploaded into the depot like other
 documents; this document type was built without a real sample - if your document does not fit,

@@ -278,16 +278,62 @@ public class DocumentImporter {
 	 * outcome and <code>parseError</code> the reason.
 	 */
 	public void importDocument(TLObject document) {
-		ParseResult result;
+		ParseResult result = parsed(document);
+		if (result != null) {
+			book(document, result);
+		}
+	}
+
+	/**
+	 * Takes the snapshots of a document over as opening balances: imports the document again and
+	 * books, in the same transaction, what the books lack to each of its snapshots as transactions of
+	 * the kind <code>Opening</code> dated on the day of the snapshot - for a depot one per position,
+	 * creating the position accounts that are missing, for a bank account one with the difference to
+	 * the stated balance - against the equity account with the category key
+	 * {@link OpeningBalances#CATEGORY}. The rules are those of {@link OpeningBalances}.
+	 *
+	 * <p>
+	 * Only the difference to the books is booked, so a second call books nothing. The opening
+	 * transactions are no transactions of the document (no posting of them has a source): an import
+	 * of the document leaves them alone. The reconciliation of the import runs after them, so the
+	 * status of the document tells whether the books now explain it. A document that cannot be
+	 * booked (it does not parse, a check fails, an account is unknown) gets no opening balances.
+	 * </p>
+	 *
+	 * @return What was done; also written to <code>Document.importNote</code>.
+	 */
+	public OpeningBalances.Outcome openingBalances(TLObject document) {
+		ParseResult result = parsed(document);
+		if (result == null) {
+			return OpeningBalances.Outcome.refused("the document cannot be parsed, see the reason of the import.");
+		}
+		return openingBalances(document, result);
+	}
+
+	/**
+	 * {@link #openingBalances(TLObject)} for a result that is already parsed.
+	 */
+	public OpeningBalances.Outcome openingBalances(TLObject document, ParseResult result) {
+		OpeningBalances.Outcome outcome = book(document, new BookingStep(document, result).takeOpeningBalances());
+		return outcome != null ? outcome
+			: OpeningBalances.Outcome.refused("internal error while booking, see the reason of the import.");
+	}
+
+	/**
+	 * Parses the document.
+	 *
+	 * @return The result, <code>null</code> after recording the reason in the document, if it cannot
+	 *         be parsed.
+	 */
+	private ParseResult parsed(TLObject document) {
 		try {
 			byte[] content = content(document);
 			String documentType = Fin.text(document, "documentType");
-			result = documentType == null ? detect(document, content) : parse(documentType, document, content);
+			return documentType == null ? detect(document, content) : parse(documentType, document, content);
 		} catch (ImportStop stop) {
 			fail(document, stop.getMessage());
-			return;
+			return null;
 		}
-		book(document, result);
 	}
 
 	/**
@@ -295,15 +341,27 @@ public class DocumentImporter {
 	 * {@link BookingStep}.
 	 */
 	public void book(TLObject document, ParseResult result) {
+		book(document, new BookingStep(document, result));
+	}
+
+	/**
+	 * Runs the booking step in a transaction of its own.
+	 *
+	 * @return What the step says about opening balances, <code>null</code> if it did not take any
+	 *         over or failed.
+	 */
+	private static OpeningBalances.Outcome book(TLObject document, BookingStep step) {
 		try (Transaction tx = PersistencyLayer.getKnowledgeBase().beginTransaction()) {
-			new BookingStep(document, result).run();
+			step.run();
 			tx.commit();
+			return step.openingOutcome();
 		} catch (RuntimeException ex) {
 			// The transaction is rolled back: nothing of the document is booked. The failure
 			// must not get lost, so it is recorded like every other reason.
 			Logger.error("Booking the document '" + document.tValueByName("fileName") + "' failed.", ex,
 				DocumentImporter.class);
 			fail(document, "Internal error while booking, nothing was booked: " + message(ex));
+			return null;
 		}
 	}
 

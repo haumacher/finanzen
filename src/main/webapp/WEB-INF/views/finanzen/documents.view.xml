@@ -254,6 +254,46 @@
 										dialog-view="finanzen/create-accounts-from-document.view.xml"
 									/>
 								</generic-command>
+								<generic-command name="opening-balances"
+									image="css:bi bi-flag"
+									inputs="selectedDocument"
+									placement="TOOLBAR"
+								>
+									<label>
+										<en>Take over as opening balance</en>
+										<de>Als Anfangsbestand übernehmen</de>
+									</label>
+									<executability>
+										<null-input-disabled/>
+										<disabled-if expr="if($selectedDocument.referers(`finanzen:Snapshot#sourceDocument`).isEmpty(), #('The document states no balance and no positions: its import produced no snapshot.'@en, 'Das Dokument nennt keinen Stand und keine Positionen: Sein Import hat keinen Snapshot ergeben.'@de), null)"/>
+										<disabled-if expr="if($selectedDocument.get(`finanzen:Document#originalFile`) == null, #('The document has no file.'@en, 'Das Dokument hat keine Datei.'@de), null)"/>
+									</executability>
+									<confirm expr="#('Book what the books lack to the balances of {0} as opening balances, dated on the day of the statement? Bookings missing before that day are no longer noticed, and the cost basis of the securities is their value on that day.'@en, 'Was den Büchern zu den Beständen von {0} fehlt, als Anfangsbestand zum Stichtag buchen? Buchungen, die davor fehlen, fallen dann nicht mehr auf, und der Einstand der Wertpapiere ist ihr Wert an diesem Tag.'@de).fill($selectedDocument.get(`finanzen:Document#fileName`))"/>
+									<access>
+										<operation name="Write"
+											object="$selectedDocument"
+											type="finanzen:Document"
+										/>
+										<create type="finanzen:Transaction"/>
+										<create type="finanzen:Account"/>
+									</access>
+									<!-- Like the import, the function commits by itself, so it runs outside of a transaction. -->
+									<execute-script function="finImportOpeningBalances($selectedDocument)">
+										<with-result as="document">
+											<if test="$document.get(`finanzen:Document#parseStatus`) == `finanzen:ParseStatus#Parsed`">
+												<then>
+													<notify expr="#('{0}: {1}'@en, '{0}: {1}'@de).fill($document.get(`finanzen:Document#fileName`), $document.get(`finanzen:Document#importNote`))"/>
+												</then>
+												<else>
+													<notify
+														expr="#('{0}: {1}\nThe document still differs from the books ({2}):\n{3}'@en, '{0}: {1}\nDas Dokument weicht weiter von den Büchern ab ({2}):\n{3}'@de).fill($document.get(`finanzen:Document#fileName`), $document.get(`finanzen:Document#importNote`), $document.get(`finanzen:Document#parseStatus`).label(), $document.get(`finanzen:Document#parseError`))"
+														kind="warning"
+													/>
+												</else>
+											</if>
+										</with-result>
+									</execute-script>
+								</generic-command>
 							</commands>
 							<form id="form"
 								input="selectedDocument"

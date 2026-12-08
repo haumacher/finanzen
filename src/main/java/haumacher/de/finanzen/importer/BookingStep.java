@@ -182,6 +182,9 @@ public class BookingStep {
 	/** Prefix of the resource keys naming the account created for a category. */
 	public static final String CATEGORY_NAME_PREFIX = "finanzen.import.category.";
 
+	/** Prefix of the resource keys of the texts of an opening balance: its description and notes. */
+	public static final String OPENING_PREFIX = "finanzen.import.opening.";
+
 	private static final String IBAN = "IBAN";
 
 	private static final String DEPOT_NUMBER = "DepotNumber";
@@ -246,6 +249,12 @@ public class BookingStep {
 
 	private final Set<String> _stops = new LinkedHashSet<>();
 
+	/** Whether this run books what the books lack to the snapshots as opening balances. */
+	private boolean _opening;
+
+	/** What {@link #openingBalances()} did. */
+	private OpeningBalances.Outcome _openingOutcome;
+
 	/**
 	 * Creates a {@link BookingStep}.
 	 *
@@ -257,6 +266,36 @@ public class BookingStep {
 	public BookingStep(TLObject document, ParseResult result) {
 		_document = document;
 		_result = result;
+	}
+
+	/**
+	 * Lets this run take the snapshots of the document over as opening balances: after its
+	 * transactions are booked and before the snapshots are reconciled, the difference between each
+	 * snapshot and the books is booked as transactions of the kind <code>Opening</code>, by the rules
+	 * of {@link OpeningBalances}.
+	 *
+	 * <p>
+	 * The opening transactions are no transactions of the document: their postings have no source, so
+	 * a later import of the document does not replace them. Their notes name the document and the
+	 * day. Nothing is taken over from a document that is not booked (a failed check, an unknown
+	 * account).
+	 * </p>
+	 *
+	 * @return This step.
+	 */
+	public BookingStep takeOpeningBalances() {
+		_opening = true;
+		return this;
+	}
+
+	/**
+	 * What taking over the opening balances did.
+	 *
+	 * @return The outcome, <code>null</code> if {@link #takeOpeningBalances()} was not asked for or
+	 *         {@link #run()} was not called.
+	 */
+	public OpeningBalances.Outcome openingOutcome() {
+		return _openingOutcome;
 	}
 
 	/**
@@ -295,6 +334,9 @@ public class BookingStep {
 		}
 		replaceParts("possibleDuplicates", duplicates);
 		applyRules();
+		if (_opening) {
+			openingBalances();
+		}
 		// The reconciliations are the safety net of the recognition above: they run after it.
 		for (ProposedSnapshot snapshot : _result.snapshots()) {
 			differences.addAll(book(snapshot));
@@ -320,8 +362,13 @@ public class BookingStep {
 			rules.add("\"" + entry.getKey().tValueByName("name") + "\" (" + entry.getValue() + ")");
 			lines += entry.getValue().intValue();
 		}
-		_notes.add(lines + " line(s) were balanced by automatic booking rules: " + String.join(", ", rules)
+		note(lines + " line(s) were balanced by automatic booking rules: " + String.join(", ", rules)
 			+ ". They are marked with the rule; \"Undo assignment\" in the journal takes it back.");
+	}
+
+	/** Adds a line to the note of the import. */
+	private void note(String line) {
+		_notes.add(line);
 		_document.tUpdateByName("importNote", String.join("\n", _notes));
 	}
 
@@ -332,6 +379,10 @@ public class BookingStep {
 		if (transactions + snapshots > 0) {
 			lines.add("The result of the previous import was kept: " + transactions + " transaction(s), " + snapshots
 				+ " snapshot(s).");
+		}
+		if (_opening) {
+			_openingOutcome = OpeningBalances.Outcome.refused("the document is not booked, see the reason of the import.");
+			note(_openingOutcome.describe());
 		}
 		status(status, String.join("\n", lines));
 	}
@@ -1524,14 +1575,169 @@ public class BookingStep {
 		}
 		snapshot.tUpdateByName("positions", positions);
 
-		if (proposal.account() instanceof AccountRef.Iban
-			|| (proposal.account() instanceof AccountRef.DocumentAccount && positions.isEmpty())) {
+		if (statesBalance(proposal)) {
 			return reconcileCash(proposal, account);
 		}
-		// The snapshot of a single position is compared within its depot, like the one of a depot.
 		boolean wholeDepot = !(proposal.account() instanceof AccountRef.DepotPosition);
-		TLObject depot = wholeDepot ? account : (TLObject) account.tValueByName("parent");
-		return reconcile(proposal, depot, quantities, wholeDepot);
+		return reconcile(proposal, depot(proposal, account), quantities, wholeDepot);
+	}
+
+	/** Whether the snapshot states the balance of a bank account, not the positions of a depot. */
+	private static boolean statesBalance(ProposedSnapshot proposal) {
+		return proposal.account() instanceof AccountRef.Iban
+			|| (proposal.account() instanceof AccountRef.DocumentAccount && proposal.positions().isEmpty());
+	}
+
+	/**
+	 * The depot whose positions a snapshot is compared with: the snapshot of a single position is
+	 * compared within its depot, like the one of a depot.
+	 */
+	private static TLObject depot(ProposedSnapshot proposal, TLObject account) {
+		return proposal.account() instanceof AccountRef.DepotPosition ? (TLObject) account.tValueByName("parent")
+			: account;
+	}
+
+	// Opening balances.
+
+	/**
+	 * Books what the books lack to the snapshots of the result, see {@link #takeOpeningBalances()}.
+	 * The snapshots are taken from the oldest to the newest, each seeing what the one before booked:
+	 * a statement with an old and a new balance gets one opening, at the old one.
+	 *
+	 * <p>
+	 * A statement stating the balance after each line implies a balance before its first line (see
+	 * {@link #reconcileStatedBalances()}). That one is taken over first, dated on the day before the
+	 * first line: an opening at the day of the closing balance would make that balance agree, but
+	 * leave every line of the statement in contradiction to the books.
+	 * </p>
+	 */
+	private void openingBalances() {
+		List<ProposedSnapshot> snapshots = new ArrayList<>(_result.snapshots());
+		snapshots.sort(Comparator.comparing(ProposedSnapshot::snapshotDate));
+		int[] counts = new int[2];
+		List<String> reasons = new ArrayList<>();
+		openStatedBalances(counts);
+		for (ProposedSnapshot proposal : snapshots) {
+			TLObject account = account(proposal.account(), null);
+			if (statesBalance(proposal)) {
+				openBalance(proposal, account, counts);
+			} else {
+				openPositions(proposal, depot(proposal, account), counts, reasons);
+			}
+		}
+		_openingOutcome = new OpeningBalances.Outcome(counts[0], counts[1], reasons);
+		note(_openingOutcome.describe());
+	}
+
+	private void openStatedBalances(int[] counts) {
+		for (Map.Entry<TLObject, List<Line>> entry : linesByAccount().entrySet()) {
+			TLObject account = entry.getKey();
+			List<Line> lines = chronological(entry.getValue());
+			Line first = lines.get(0);
+			BigDecimal implied = BigDecimal.valueOf(first.stated()).subtract(BigDecimal.valueOf(first.value()));
+			BigDecimal value = OpeningBalances.cash(implied, bookedBefore(account, postings(lines), first.day()));
+			if (value != null) {
+				open(first.day().minusDays(1), account, value, value, null, counts);
+			}
+		}
+	}
+
+	private void openBalance(ProposedSnapshot proposal, TLObject account, int[] counts) {
+		if (proposal.totalValue() == null) {
+			return;
+		}
+		BigDecimal value =
+			OpeningBalances.cash(proposal.totalValue(), booked(account, "value", proposal.snapshotDate()));
+		if (value != null) {
+			open(proposal.snapshotDate(), account, value, value, null, counts);
+		}
+	}
+
+	private void openPositions(ProposedSnapshot proposal, TLObject depot, int[] counts, List<String> reasons) {
+		Map<TLObject, BigDecimal[]> stated = new LinkedHashMap<>();
+		for (ProposedSnapshotPosition proposed : proposal.positions()) {
+			TLObject instrument = instrument(proposed.isin(), proposed.wkn(), proposed.name());
+			BigDecimal value = proposed.value() != null ? proposed.value()
+				: proposed.price() != null ? proposed.quantity().multiply(proposed.price()) : null;
+			BigDecimal[] sums = stated.computeIfAbsent(instrument, x -> new BigDecimal[] { BigDecimal.ZERO, BigDecimal.ZERO });
+			sums[0] = sums[0].add(proposed.quantity());
+			// A row without value and price leaves the value of the whole position unknown.
+			sums[1] = sums[1] == null || value == null ? null : sums[1].add(value);
+		}
+		for (Map.Entry<TLObject, BigDecimal[]> entry : stated.entrySet()) {
+			TLObject instrument = entry.getKey();
+			List<TLObject> accounts = positionAccounts(depot, instrument);
+			double quantity = 0;
+			double value = 0;
+			for (TLObject account : accounts) {
+				quantity += booked(account, "amount", proposal.snapshotDate());
+				value += booked(account, "value", proposal.snapshotDate());
+			}
+			OpeningBalances.Opening opening =
+				OpeningBalances.position(entry.getValue()[0], entry.getValue()[1], null, quantity, value);
+			if (opening.refusal() != null) {
+				reasons.add("Snapshot of " + proposal.snapshotDate() + " for " + label(depot) + ", "
+					+ describe(instrument) + ": booked quantity " + plain(quantity) + ", snapshot quantity "
+					+ entry.getValue()[0].stripTrailingZeros().toPlainString() + ": " + opening.refusal() + ".");
+				continue;
+			}
+			if (!opening.books()) {
+				continue;
+			}
+			TLObject account;
+			if (accounts.isEmpty()) {
+				account = positionAccount(depot, instrument);
+				counts[0]++;
+			} else {
+				account = accounts.get(0);
+			}
+			open(proposal.snapshotDate(), account, opening.amount(), opening.value(), instrument, counts);
+		}
+	}
+
+	/** Books one opening balance against the equity account of the opening balances. */
+	private void open(LocalDate day, TLObject account, BigDecimal amount, BigDecimal value, TLObject instrument,
+			int[] counts) {
+		if (accounts(CATEGORY, OpeningBalances.CATEGORY).isEmpty()) {
+			counts[0]++;
+		}
+		TLObject equity = account(new AccountRef.Category(OpeningBalances.CATEGORY, null, "Equity"), null);
+
+		TLObject transaction = Fin.create("Transaction");
+		transaction.tUpdateByName("executedAt", Fin.date(day));
+		transaction.tUpdateByName("description",
+			text(OPENING_PREFIX + "description", "Opening balance {0}",
+				String.valueOf((instrument != null ? instrument : account).tValueByName("name"))));
+		transaction.tUpdateByName("kind", Fin.classifier("TransactionKind", "Opening"));
+		transaction.tUpdateByName("notes", text(OPENING_PREFIX + "notes",
+			"Taken over from the document \"{0}\", balance of {1}.", String.valueOf(_document.tValueByName("fileName")),
+			day.toString()));
+
+		List<TLObject> postings = new ArrayList<>();
+		postings.add(openingPosting(account, amount, value));
+		if (value.signum() != 0) {
+			postings.add(openingPosting(equity, value.negate(), value.negate()));
+		}
+		transaction.tUpdateByName("postings", postings);
+		BalanceStatusRule.update(transaction);
+		counts[1]++;
+	}
+
+	private static TLObject openingPosting(TLObject account, BigDecimal amount, BigDecimal value) {
+		TLObject posting = Fin.create("Posting");
+		posting.tUpdateByName("account", account);
+		posting.tUpdateByName("amount", Double.valueOf(amount.doubleValue()));
+		posting.tUpdateByName("value", Double.valueOf(value.doubleValue()));
+		return posting;
+	}
+
+	/** A text of the application in the language of the user, with its arguments filled in. */
+	private static String text(String key, String fallback, String... arguments) {
+		String result = Resources.getInstance().getString(ResKey.fallback(ResKey.legacy(key), ResKey.text(fallback)));
+		for (int n = 0; n < arguments.length; n++) {
+			result = result.replace("{" + n + "}", arguments[n]);
+		}
+		return result;
 	}
 
 	private static Double number(BigDecimal value) {
@@ -1675,35 +1881,56 @@ public class BookingStep {
 	 * </ul>
 	 */
 	private List<String> reconcileStatedBalances() {
-		Map<TLObject, List<Line>> byAccount = new LinkedHashMap<>();
-		for (Line line : _lines) {
-			byAccount.computeIfAbsent((TLObject) line.posting().tValueByName("account"), x -> new ArrayList<>())
-				.add(line);
-		}
 		List<String> differences = new ArrayList<>();
-		for (Map.Entry<TLObject, List<Line>> entry : byAccount.entrySet()) {
+		for (Map.Entry<TLObject, List<Line>> entry : linesByAccount().entrySet()) {
 			reconcileStatedBalances(differences, entry.getKey(), chronological(entry.getValue()));
 		}
 		return differences;
 	}
 
-	private void reconcileStatedBalances(List<String> differences, TLObject account, List<Line> lines) {
-		Date uploaded = (Date) _document.tValueByName("uploadedAt");
+	/** The lines of the document stating a balance, by their account. */
+	private Map<TLObject, List<Line>> linesByAccount() {
+		Map<TLObject, List<Line>> byAccount = new LinkedHashMap<>();
+		for (Line line : _lines) {
+			byAccount.computeIfAbsent((TLObject) line.posting().tValueByName("account"), x -> new ArrayList<>())
+				.add(line);
+		}
+		return byAccount;
+	}
+
+	private static Set<TLObject> postings(List<Line> lines) {
 		Set<TLObject> own = Collections.newSetFromMap(new IdentityHashMap<>());
 		for (Line line : lines) {
 			own.add(line.posting());
 		}
-		Line first = lines.get(0);
+		return own;
+	}
+
+	/**
+	 * The sum of the values of the postings on the account before the given day, without the given
+	 * lines of the document.
+	 */
+	private static double bookedBefore(TLObject account, Set<TLObject> own, LocalDate day) {
 		double before = 0;
+		for (TLObject posting : Fin.referers(account, "Posting", "account")) {
+			if (posting.tValid() && posting.tContainer() != null && !own.contains(posting)
+				&& PostingOrder.day(posting).isBefore(day)) {
+				before += ((Number) posting.tValueByName("value")).doubleValue();
+			}
+		}
+		return before;
+	}
+
+	private void reconcileStatedBalances(List<String> differences, TLObject account, List<Line> lines) {
+		Date uploaded = (Date) _document.tValueByName("uploadedAt");
+		Set<TLObject> own = postings(lines);
+		Line first = lines.get(0);
+		double before = bookedBefore(account, own, first.day());
 		// The postings of other sources from the day of the first line on.
 		List<TLObject> others = new ArrayList<>();
 		for (TLObject posting : Fin.referers(account, "Posting", "account")) {
-			if (!posting.tValid() || posting.tContainer() == null || own.contains(posting)) {
-				continue;
-			}
-			if (PostingOrder.day(posting).isBefore(first.day())) {
-				before += ((Number) posting.tValueByName("value")).doubleValue();
-			} else {
+			if (posting.tValid() && posting.tContainer() != null && !own.contains(posting)
+				&& !PostingOrder.day(posting).isBefore(first.day())) {
 				others.add(posting);
 			}
 		}
