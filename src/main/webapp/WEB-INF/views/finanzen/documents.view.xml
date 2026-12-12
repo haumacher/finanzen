@@ -9,6 +9,9 @@
 	selected document again, e.g. after the missing account was created or the document type was set
 	by hand. The tab "Preview" shows the original file (document-preview.view.xml).
 
+	Several documents can be selected: "Import selected" imports them again, the oldest statement
+	first, and "Delete" deletes them. The detail shows a document while exactly one is selected.
+
 	A document belongs to an account (Document.account): the one it was uploaded into in the view of
 	that account, the one it names, or the one "Assign account" gives it. For a document that failed
 	because it names identifiers no account has (Document.missingIdentifiers), "Create account from
@@ -25,7 +28,16 @@
 -->
 <view>
 	<channels>
-		<channel name="selectedDocument"
+		<!-- What is selected in the list: a set of documents, one document, or nothing. -->
+		<channel name="selectedDocuments"/>
+		<!--
+			The document the detail shows: the selected one, nothing while several are selected. Writing it
+			(an upload, a link from the inbox or an account) selects that document.
+		-->
+		<derived-channel name="selectedDocument"
+			expr="{ documents = toSet($selectedDocuments); $documents.size() == 1 ? $documents.toList().firstElement() : null; }"
+			inputs="selectedDocuments"
+			reverse="$value"
 			type="finanzen:Document"
 		/>
 		<!-- The line that may be booked already, and the posting it may be. -->
@@ -41,7 +53,7 @@
 		/>
 	</channels>
 	<adaptive-detail id="main"
-		selection="selectedDocument"
+		selection="selectedDocuments"
 	>
 		<home-label>
 			<en>Documents</en>
@@ -157,10 +169,47 @@
 							</with-result>
 						</execute-script>
 					</upload-command>
+					<generic-command name="import-documents"
+						image="css:bi bi-arrow-repeat"
+						inputs="selectedDocuments"
+						placement="TOOLBAR"
+					>
+						<label>
+							<en>Import selected</en>
+							<de>Ausgewählte importieren</de>
+						</label>
+						<tooltip>
+							<en>Imports the selected documents again, the oldest statement first. Receipts are left out.</en>
+							<de>Importiert die ausgewählten Dokumente erneut, den ältesten Stand zuerst. Belege werden ausgelassen.</de>
+						</tooltip>
+						<executability>
+							<disabled-if expr="if(toSet($selectedDocuments).isEmpty(), #('Select the documents to import.'@en, 'Wählen Sie die Dokumente aus, die importiert werden sollen.'@de), null)"/>
+						</executability>
+						<access>
+							<create type="finanzen:Transaction"/>
+						</access>
+						<confirm expr="#('Import {0} document(s) again? A document no parser fits is read by the assistant: its content is sent to the configured AI provider.'@en, '{0} Dokument(e) erneut importieren? Ein Dokument, zu dem kein Parser passt, liest der Assistent: Sein Inhalt wird an den konfigurierten KI-Anbieter gesendet.'@de).fill(toSet($selectedDocuments).size())"/>
+						<!-- The import function commits by itself, so it runs outside of a transaction. -->
+						<execute-script function="finImportRunAll($selectedDocuments)">
+							<with-result as="documents">
+								<if test="$documents.filter(d -> $d.get(`finanzen:Document#parseStatus`) != `finanzen:ParseStatus#Parsed`).isEmpty()">
+									<then>
+										<notify expr="#('{0} of {1} selected document(s) imported and booked.'@en, '{0} von {1} ausgewählten Dokumenten importiert und gebucht.'@de).fill($documents.size(), toSet($selectedDocuments).size())"/>
+									</then>
+									<else>
+										<notify
+											expr="#('{0} of {1} selected document(s) imported, to be checked:\n{2}'@en, '{0} von {1} ausgewählten Dokumenten importiert, zu prüfen:\n{2}'@de).fill($documents.size(), toSet($selectedDocuments).size(), $documents.filter(d -> $d.get(`finanzen:Document#parseStatus`) != `finanzen:ParseStatus#Parsed`).map(d -> $d.get(`finanzen:Document#fileName`) + ' (' + $d.get(`finanzen:Document#parseStatus`).label() + ')').join('\n'))"
+											kind="warning"
+										/>
+									</else>
+								</if>
+							</with-result>
+						</execute-script>
+					</generic-command>
 					<generic-command name="delete-document"
 						clique="more"
 						image="css:bi bi-trash"
-						inputs="selectedDocument"
+						inputs="selectedDocuments"
 						placement="TOOLBAR"
 					>
 						<label>
@@ -168,19 +217,20 @@
 							<de>Löschen</de>
 						</label>
 						<executability>
-							<disabled-if expr="if(!$selectedDocument.referers(`finanzen:PostingSource#document`).isEmpty(), #('There are postings booked from the document.'@en, 'Es gibt Postings aus dem Dokument.'@de), null)"/>
-							<disabled-if expr="if(!$selectedDocument.referers(`finanzen:Snapshot#sourceDocument`).isEmpty(), #('There are snapshots taken from the document.'@en, 'Es gibt Snapshots aus dem Dokument.'@de), null)"/>
+							<disabled-if expr="if(!toSet($selectedDocuments).filter(d -> !$d.referers(`finanzen:PostingSource#document`).isEmpty()).isEmpty(), #('There are postings booked from a selected document.'@en, 'Es gibt Postings aus einem ausgewählten Dokument.'@de), null)"/>
+							<disabled-if expr="if(!toSet($selectedDocuments).filter(d -> !$d.referers(`finanzen:Snapshot#sourceDocument`).isEmpty()).isEmpty(), #('There are snapshots taken from a selected document.'@en, 'Es gibt Snapshots aus einem ausgewählten Dokument.'@de), null)"/>
 						</executability>
-						<confirm expr="#('Delete document {0}?'@en, 'Dokument {0} löschen?'@de).fill($selectedDocument.get(`finanzen:Document#fileName`))"/>
+						<confirm expr="#('Delete {0} document(s)?\n{1}'@en, '{0} Dokument(e) löschen?\n{1}'@de).fill(toSet($selectedDocuments).size(), toSet($selectedDocuments).toList().map(d -> $d.get(`finanzen:Document#fileName`)).join('\n'))"/>
 						<delete-object/>
-						<write-channel name="selectedDocument"
+						<write-channel name="selectedDocuments"
 							clear="true"
 						/>
 					</generic-command>
 				</commands>
 				<table id="table"
 					observed-types="finanzen:Document"
-					selection="selectedDocument"
+					selection="selectedDocuments"
+					selection-mode="multi"
 					types="finanzen:Document"
 				>
 					<columns>

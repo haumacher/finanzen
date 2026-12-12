@@ -5,6 +5,8 @@ package test.haumacher.de.finanzen.importer;
 
 import static test.haumacher.de.finanzen.parser.ArtificialDepotLetters.*;
 
+import java.util.List;
+
 import junit.framework.Test;
 
 import test.haumacher.de.finanzen.AbstractFinanzenTest;
@@ -14,6 +16,7 @@ import com.top_logic.model.TLObject;
 
 import haumacher.de.finanzen.importer.DocumentImporter;
 import haumacher.de.finanzen.importer.Fin;
+import haumacher.de.finanzen.importer.ImportFunctions;
 import haumacher.de.finanzen.importer.OpeningBalances.Outcome;
 import haumacher.de.finanzen.ledger.Gains;
 import haumacher.de.finanzen.ledger.Positions;
@@ -153,6 +156,32 @@ public class TestDepotLettersImport extends AbstractFinanzenTest {
 		}
 		assertTrue(Fin.all("Transaction").isEmpty());
 		assertTrue(Fin.all("Snapshot").isEmpty());
+	}
+
+	/**
+	 * Several documents at once, given in the wrong order: the movements are imported before the
+	 * valuation they explain, so it reconciles. A receipt is left out.
+	 */
+	public void testImportSeveralOldestFirst() {
+		TLObject valuation = upload("depotbewertung.csv", valuation("1.000,00", WITH_COST));
+		TLObject costs = upload("kosten.pdf", costReport("30,00 EUR"));
+		TLObject out = upload("ausgang.pdf", exchangeOut("2", "5,00 Stück", "05.03.2031"));
+		TLObject in = upload("eingang.pdf", transferIn("1", "15,00 Stück", "04.03.2031"));
+		assertEquals("Inconsistent", status(valuation, "parseStatus"));
+		try (Transaction tx = begin()) {
+			costs.tUpdateByName("category", Fin.classifier("DocumentCategory", "Receipt"));
+			tx.commit();
+		}
+
+		assertEquals(List.of(in, out, valuation), _importer.importDocuments(List.of(valuation, costs, out, in)));
+		assertEquals(error(valuation), "Parsed", status(valuation, "parseStatus"));
+		assertEquals(10, Positions.quantity(position(ISIN)), CENT);
+		assertEquals(2, Fin.all("Transaction").size());
+		assertEquals(1, Fin.all("Snapshot").size());
+
+		// One document, and nothing.
+		assertEquals(List.of(out), ImportFunctions.runAll(out));
+		assertEquals(List.of(), ImportFunctions.runAll(List.of()));
 	}
 
 	public static Test suite() {

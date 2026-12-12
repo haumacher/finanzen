@@ -6,6 +6,9 @@ package haumacher.de.finanzen.importer;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.List;
 
 import com.top_logic.basic.config.annotation.Mandatory;
 import com.top_logic.basic.io.binary.BinaryData;
@@ -68,6 +71,23 @@ public class ImportFunctions extends TLScriptFunctions {
 	public static TLObject run(@Mandatory TLObject document) {
 		new DocumentImporter().importDocument(document);
 		return document;
+	}
+
+	/**
+	 * Imports several documents again, the oldest statement first, see
+	 * {@link DocumentImporter#importDocuments(Collection)}. Receipts and documents without file are
+	 * left out.
+	 *
+	 * @param documents
+	 *        One or several <code>finanzen:Document</code>s.
+	 * @return The documents that were imported.
+	 */
+	public static List<TLObject> runAll(@Mandatory Object documents) {
+		List<TLObject> list = new ArrayList<>();
+		for (Object document : documents instanceof Collection<?> collection ? collection : List.of(documents)) {
+			list.add((TLObject) document);
+		}
+		return new DocumentImporter().importDocuments(list);
 	}
 
 	/**

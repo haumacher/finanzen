@@ -7,11 +7,15 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Comparator;
 import java.util.Date;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
 
 import com.top_logic.basic.Logger;
 import com.top_logic.basic.io.binary.BinaryData;
@@ -26,6 +30,8 @@ import haumacher.de.finanzen.parser.DocumentParseException.Reason;
 import haumacher.de.finanzen.parser.DocumentParser;
 import haumacher.de.finanzen.parser.ParserScripts;
 import haumacher.de.finanzen.parser.result.ParseResult;
+import haumacher.de.finanzen.parser.result.ProposedSnapshot;
+import haumacher.de.finanzen.parser.result.ProposedTransaction;
 import haumacher.de.finanzen.receipt.Receipts;
 
 /**
@@ -381,6 +387,56 @@ public class DocumentImporter {
 			}
 		}
 		book(document, result);
+	}
+
+	/**
+	 * Imports several documents again, the oldest statement first, whatever order they are given in:
+	 * a balance is compared with what is booked up to its day, so the documents stating those
+	 * bookings must be imported before it.
+	 *
+	 * <p>
+	 * The day of a document is the latest day its content names for a booking or a balance
+	 * ({@link #day(ParseResult)}); of one day, the documents stating balances come last. Documents
+	 * no parser script fits come at the end. Receipts are left out: reading one again asks the
+	 * assistant again, which is a decision for the single document. So is a document without file.
+	 * </p>
+	 *
+	 * @return The documents that were imported, in the order of their import.
+	 */
+	public List<TLObject> importDocuments(Collection<? extends TLObject> documents) {
+		record Entry(TLObject document, LocalDate day, boolean balance) {
+			// Pure data.
+		}
+		List<Entry> entries = new ArrayList<>();
+		for (TLObject document : documents) {
+			if (Receipts.marked(document) || Receipts.read(document) || document.tValueByName("originalFile") == null) {
+				continue;
+			}
+			try {
+				ParseResult result = parse(document);
+				entries.add(new Entry(document, day(result), !result.snapshots().isEmpty()));
+			} catch (ImportStop stop) {
+				// The import below records the reason.
+				entries.add(new Entry(document, null, false));
+			}
+		}
+		entries.sort(Comparator.comparing(Entry::day, Comparator.nullsLast(Comparator.naturalOrder()))
+			.thenComparing(Entry::balance));
+		List<TLObject> result = new ArrayList<>();
+		for (Entry entry : entries) {
+			importDocument(entry.document());
+			result.add(entry.document());
+		}
+		return result;
+	}
+
+	/**
+	 * The latest day a result names for a booking or a balance, <code>null</code> if it has neither.
+	 */
+	static LocalDate day(ParseResult result) {
+		return Stream.concat(result.transactions().stream().map(ProposedTransaction::executedAt),
+			result.snapshots().stream().map(ProposedSnapshot::snapshotDate))
+			.max(Comparator.naturalOrder()).orElse(null);
 	}
 
 	/**
