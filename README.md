@@ -1012,9 +1012,17 @@ Drei Designentscheidungen, die das Verhalten prägen:
   ihnen angelegte Datenbank startet nicht mehr, die Entwicklungs-DB wurde neu angelegt.
 - **KI-Agenten**: In-App-Assistent Albert (Seite in der Sidebar, Anbieter Anthropic,
   Schlüssel als Secret `tl_anthropic_api_key`) und MCP-Endpunkt `/finanzen/mcp` für
-  externe Agenten (OAuth-Anmeldung oder persönliches Zugriffstoken; Werkzeuge zum
-  Lesen des Modells, Abfragen und Ändern von Daten). Die Daten, die Albert liest,
-  gehen an den Anbieter. Verbinden: `claude mcp add -t http finanzen http://<host>/finanzen/mcp`.
+  externe Agenten (OAuth-Anmeldung oder persönliches Zugriffstoken). Er bietet eigene
+  Werkzeuge für die tägliche Arbeit (`haumacher.de.finanzen.agent.FinanceTools`): Eingang,
+  Konten und Kontoblatt lesen, Dokumente hochladen und importieren, fehlende Konten anlegen,
+  mögliche Dubletten entscheiden, Anfangsbestände übernehmen, Belege annehmen oder ablehnen,
+  offene Zeilen zuordnen, Vorschläge übernehmen und Zuordnungen zurücknehmen; daneben die
+  allgemeinen Werkzeuge zum Lesen des Modells, Abfragen und Ändern von Daten. Eine Datei geht
+  nicht durch das Sprachmodell: `prepare_upload` nennt eine Adresse (`/finanzen/agent-upload/…`),
+  die 15 Minuten lang genau eine Datei annimmt. Die Daten, die Albert liest,
+  gehen an den Anbieter. Verbinden: `claude mcp add -t http finanzen http://<host>/finanzen/mcp`;
+  zum Arbeiten braucht die Anmeldung „Daten lesen“ und „Daten ändern“, für `change_data` auch
+  „TL-Script ausführen“.
 - **Engine-Version**: TopLogic 8.1.0-alpha2 auf Java 21 (Releases aus dem
   TopLogic-Nexus, im `pom.xml` als Repository eingetragen). Hochgezogen von
   7.10.2 entlang der Migrationsguides

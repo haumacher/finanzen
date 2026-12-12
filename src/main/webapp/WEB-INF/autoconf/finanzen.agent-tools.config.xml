@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8" ?>
+
+<!--
+	The application's own tools for agents (haumacher.de.finanzen.agent.FinanceTools), named
+	finance.<method>. The MCP endpoint publishes them, see
+	com.top_logic.ai.mcp.server.MCPServerService.config.xml.
+-->
+<application config:interface="com.top_logic.basic.config.ApplicationConfig$Config"
+	xmlns:config="http://www.top-logic.com/ns/config/6.0"
+>
+	<services>
+		<config service-class="com.top_logic.ai.tool.api.registry.ToolRegistryService">
+			<instance>
+				<tool-factories>
+					<factory name="finance">
+						<implementation class="com.top_logic.ai.tool.api.registry.ReflectiveToolFactory"
+							tool-class="haumacher.de.finanzen.agent.FinanceTools"
+						/>
+					</factory>
+				</tool-factories>
+			</instance>
+		</config>
+	</services>
+</application>
