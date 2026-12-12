@@ -104,6 +104,19 @@ public class TestRoleTable extends TestCase {
 		}
 	}
 
+	/** A closing line with an unknown text below the names is no part of the last position. */
+	public void testClosingLineBelowTheNames() throws Exception {
+		ArtificialPdf pdf = new ArtificialPdf();
+		pdf.text(60, 100, "Wertpapier").right(300, 100, "Anzahl").right(400, 100, "Kurs").right(500, 100, "Kurswert");
+		pdf.text(60, 120, "Artificial Fund").right(300, 120, "3").right(400, 120, "20,00 EUR").right(500, 120, "60,00 EUR");
+		pdf.text(60, 131, "ISIN " + FUND);
+		pdf.text(60, 160, "Vermögen").right(500, 160, "60,00 EUR");
+		Map<String, Object> table = read(HOLDINGS, pdf.toPdf());
+		assertEquals(List.of(Map.of("quantity", "3", "security", "Artificial Fund\nISIN " + FUND, "price", "20,00 EUR",
+			"value", "60,00 EUR")), rows(table));
+		assertEquals("60,00 EUR", table.get("total"));
+	}
+
 	/** Market value and cost both are quantity * price: nobody knows which one is meant. */
 	public void testAmbiguousContent() throws Exception {
 		ArtificialPdf pdf = new ArtificialPdf();

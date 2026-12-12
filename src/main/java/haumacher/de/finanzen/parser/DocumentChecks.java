@@ -6,6 +6,7 @@ package haumacher.de.finanzen.parser;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -15,6 +16,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 import haumacher.de.finanzen.parser.PageText.TextRun;
 import haumacher.de.finanzen.parser.result.AccountRef;
@@ -67,6 +69,9 @@ public final class DocumentChecks {
 	private static final Pattern GERMAN = Pattern.compile("(?:\\d{1,3}(?:\\.\\d{3})+|\\d+)(?:,\\d+)?");
 
 	private static final Pattern ENGLISH = Pattern.compile("(?:\\d{1,3}(?:,\\d{3})+|\\d+)\\.\\d+");
+
+	private static final Pattern AMOUNT =
+		Pattern.compile("(?<![\\p{L}\\d.,])\\d{1,3}(?:\\.\\d{3})*,\\d{2}(?![\\d.,])|(?<![\\p{L}\\d.,])\\d+,\\d{2}(?![\\d.,])");
 
 	private DocumentChecks() {
 		// Static functions only.
@@ -123,6 +128,53 @@ public final class DocumentChecks {
 			} else if (ENGLISH.matcher(token).matches()) {
 				result.add(key(new BigDecimal(token.replace(",", ""))));
 			}
+		}
+	}
+
+	/**
+	 * The amounts printed in the document (numbers with two decimals) that occur nowhere in the result,
+	 * in the order of the document: what a reader of the result should look at, because a script may
+	 * have left out a line.
+	 */
+	public static List<String> unusedAmounts(DocumentText document, ParseResult result) {
+		Set<BigDecimal> used = new HashSet<>();
+		use(used, result.fields());
+		for (ProposedTransaction transaction : result.transactions()) {
+			for (ProposedPosting posting : transaction.postings()) {
+				use(used, posting.amount());
+				use(used, posting.value());
+				use(used, posting.bankAttributes());
+			}
+		}
+		for (ProposedSnapshot snapshot : result.snapshots()) {
+			use(used, snapshot.totalValue());
+			for (ProposedSnapshotPosition position : snapshot.positions()) {
+				use(used, position.quantity());
+				use(used, position.price());
+				use(used, position.value());
+				use(used, position.costValue());
+			}
+		}
+		Set<String> unused = new LinkedHashSet<>();
+		String text = document.isPdf() ? document.pages().stream().flatMap(page -> page.runs().stream()).map(TextRun::text)
+			.collect(Collectors.joining("\n")) : document.findText("ISO-8859-1");
+		Matcher matcher = AMOUNT.matcher(text);
+		while (matcher.find()) {
+			BigDecimal amount = new BigDecimal(matcher.group().replace(".", "").replace(',', '.'));
+			if (amount.signum() != 0 && !used.contains(key(amount))) {
+				unused.add(matcher.group());
+			}
+		}
+		return List.copyOf(unused);
+	}
+
+	private static void use(Set<BigDecimal> used, Object value) {
+		if (value instanceof BigDecimal number) {
+			used.add(key(number));
+		} else if (value instanceof Map<?, ?> map) {
+			map.values().forEach(entry -> use(used, entry));
+		} else if (value instanceof Collection<?> list) {
+			list.forEach(entry -> use(used, entry));
 		}
 	}
 

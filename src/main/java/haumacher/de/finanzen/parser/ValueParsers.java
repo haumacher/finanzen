@@ -41,6 +41,13 @@ public final class ValueParsers {
 
 	private static final Pattern IBAN = Pattern.compile("^[A-Z]{2}\\d{2}[A-Z0-9]{11,30}$");
 
+	private static final Pattern ISIN_IN_TEXT =
+		Pattern.compile("(?<![A-Z0-9])[A-Z]{2}[A-Z0-9]{9}\\d(?![A-Z0-9])");
+
+	/** Sign, number, sign; before and behind them a unit without digits. */
+	private static final Pattern ONE_NUMBER = Pattern.compile("(?:[\\p{L}€$£%.]+\\s+|[€$£])?([+\\-\u2212])?\\s*"
+		+ "((?:\\d{1,3}(?:\\.\\d{3})+|\\d+)(?:,\\d+)?)\\s*([+\\-\u2212])?(?:\\s*[\\p{L}€$£%*][\\p{L}€$£%*.]*)*");
+
 	private static final Pattern UNSIGNED = Pattern.compile("(?:\\d{1,3}(?:\\.\\d{3})+|\\d+)(?:,\\d+)?");
 
 	private static final Pattern AMOUNT_TOKEN = Pattern.compile("[+\\-\u2212]|[^\\s+\\-\u2212]+");
@@ -216,6 +223,38 @@ public final class ValueParsers {
 			}
 		}
 		return new IsinWkn(matcher.group(1), matcher.group(2));
+	}
+
+	/**
+	 * The first ISIN with a correct check digit in the given text, <code>null</code> if there is none.
+	 */
+	public static String findIsin(String text) {
+		if (text != null) {
+			Matcher matcher = ISIN_IN_TEXT.matcher(text);
+			while (matcher.find()) {
+				if (isinValid(matcher.group())) {
+					return matcher.group();
+				}
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * The one number in the given text, with a unit or a currency and a sign before or behind it.
+	 *
+	 * @throws ParseBlockException
+	 *         If the text has no number or several ones, e.g. a date.
+	 */
+	public static BigDecimal number(String text) {
+		String value = required(text, "Number");
+		Matcher matcher = ONE_NUMBER.matcher(value);
+		if (!matcher.matches() || matcher.group(1) != null && matcher.group(3) != null) {
+			throw new ParseBlockException("One number expected, with at most a unit: '" + text + "'");
+		}
+		BigDecimal number = new BigDecimal(matcher.group(2).replace(".", "").replace(',', '.'));
+		String sign = matcher.group(1) != null ? matcher.group(1) : matcher.group(3);
+		return sign == null || sign.equals("+") ? number : number.negate();
 	}
 
 	/**

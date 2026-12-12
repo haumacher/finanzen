@@ -362,7 +362,7 @@ public class TestDocumentParser extends BasicTestCase {
 			assertTrue("Not declared side-effect free: " + function, call.isSideEffectFree());
 			count++;
 		}
-		assertEquals(56, count);
+		assertEquals(59, count);
 	}
 
 	/**

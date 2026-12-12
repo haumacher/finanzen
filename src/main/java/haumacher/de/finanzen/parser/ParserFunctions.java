@@ -125,7 +125,7 @@ public class ParserFunctions extends TLScriptFunctions {
 	/**
 	 * The first text run of a page with exactly the given text. Fails if there is none.
 	 *
-	 * @param page
+	 * @param container
 	 *        The page.
 	 * @param text
 	 *        The text of the run.
@@ -133,7 +133,8 @@ public class ParserFunctions extends TLScriptFunctions {
 	 *        If given, only runs below this anchor are considered.
 	 */
 	@SideEffectFree
-	public static TextRun anchor(@Mandatory PageText page, @Mandatory String text, TextRun after) {
+	public static TextRun anchor(@Mandatory Object container, @Mandatory String text, TextRun after) {
+		PageText page = pageOf(container);
 		TextRun result = findAnchor(page, text, after);
 		if (result == null) {
 			throw new ParseBlockException("Anchor not found: '" + text + "'" + below(after));
@@ -144,7 +145,7 @@ public class ParserFunctions extends TLScriptFunctions {
 	/**
 	 * The first text run of a page with exactly the given text, <code>null</code> if there is none.
 	 *
-	 * @param page
+	 * @param container
 	 *        The page.
 	 * @param text
 	 *        The text of the run.
@@ -152,14 +153,15 @@ public class ParserFunctions extends TLScriptFunctions {
 	 *        If given, only runs below this anchor are considered.
 	 */
 	@SideEffectFree
-	public static TextRun findAnchor(@Mandatory PageText page, @Mandatory String text, TextRun after) {
+	public static TextRun findAnchor(@Mandatory Object container, @Mandatory String text, TextRun after) {
+		PageText page = pageOf(container);
 		return find(page, after, text::equals);
 	}
 
 	/**
 	 * The first text run of a page whose text starts with the given prefix. Fails if there is none.
 	 *
-	 * @param page
+	 * @param container
 	 *        The page.
 	 * @param prefix
 	 *        The start of the text of the run.
@@ -167,7 +169,8 @@ public class ParserFunctions extends TLScriptFunctions {
 	 *        If given, only runs below this anchor are considered.
 	 */
 	@SideEffectFree
-	public static TextRun anchorPrefix(@Mandatory PageText page, @Mandatory String prefix, TextRun after) {
+	public static TextRun anchorPrefix(@Mandatory Object container, @Mandatory String prefix, TextRun after) {
+		PageText page = pageOf(container);
 		TextRun result = find(page, after, text -> text.startsWith(prefix));
 		if (result == null) {
 			throw new ParseBlockException("Anchor not found: text starting with '" + prefix + "'" + below(after));
@@ -179,7 +182,7 @@ public class ParserFunctions extends TLScriptFunctions {
 	 * The first text run of a page whose text starts with the given prefix, <code>null</code> if
 	 * there is none.
 	 *
-	 * @param page
+	 * @param container
 	 *        The page.
 	 * @param prefix
 	 *        The start of the text of the run.
@@ -187,7 +190,8 @@ public class ParserFunctions extends TLScriptFunctions {
 	 *        If given, only runs below this anchor are considered.
 	 */
 	@SideEffectFree
-	public static TextRun findAnchorPrefix(@Mandatory PageText page, @Mandatory String prefix, TextRun after) {
+	public static TextRun findAnchorPrefix(@Mandatory Object container, @Mandatory String prefix, TextRun after) {
+		PageText page = pageOf(container);
 		return find(page, after, text -> text.startsWith(prefix));
 	}
 
@@ -246,7 +250,7 @@ public class ParserFunctions extends TLScriptFunctions {
 	/**
 	 * A rectangular region of a page. An edge that is not given is the edge of the page.
 	 *
-	 * @param page
+	 * @param container
 	 *        The page.
 	 * @param left
 	 *        The left edge.
@@ -258,8 +262,9 @@ public class ParserFunctions extends TLScriptFunctions {
 	 *        The lower edge.
 	 */
 	@SideEffectFree
-	public static PageRegion region(@Mandatory PageText page, Double left, Double top, Double right,
+	public static PageRegion region(@Mandatory Object container, Double left, Double top, Double right,
 			Double bottom) {
+		PageText page = pageOf(container);
 		return PageRegion.of(page, left, top, right, bottom);
 	}
 
@@ -267,7 +272,7 @@ public class ParserFunctions extends TLScriptFunctions {
 	 * The column of a region between two horizontal positions: the region narrowed to the given
 	 * edges.
 	 *
-	 * @param region
+	 * @param area
 	 *        The region.
 	 * @param left
 	 *        The left edge of the column; the one of the region if not given.
@@ -275,19 +280,24 @@ public class ParserFunctions extends TLScriptFunctions {
 	 *        The right edge of the column; the one of the region if not given.
 	 */
 	@SideEffectFree
-	public static PageRegion column(@Mandatory PageRegion region, Double left, Double right) {
+	public static PageRegion column(@Mandatory Object area, Double left, Double right) {
+		PageRegion region = regionOf(area);
 		return region.column(left, right);
 	}
 
 	/**
-	 * The text of a region: the runs on one line joined by a space, the lines separated by a
-	 * newline.
+	 * The text of a region or a page: the runs on one line joined by a space, the lines separated by
+	 * a newline; of a text run (an anchor) its own text.
 	 *
-	 * @param region
+	 * @param area
 	 *        The region.
 	 */
 	@SideEffectFree
-	public static String text(@Mandatory PageRegion region) {
+	public static String text(@Mandatory Object area) {
+		if (area instanceof TextRun run) {
+			return run.text();
+		}
+		PageRegion region = regionOf(area);
 		return region.text();
 	}
 
@@ -295,7 +305,7 @@ public class ParserFunctions extends TLScriptFunctions {
 	 * The rows of a table printed in a region. The columns are given by their left edges; a text run
 	 * belongs to the column its center lies in.
 	 *
-	 * @param region
+	 * @param area
 	 *        The region with the rows of the table, without its header row.
 	 * @param columns
 	 *        Dictionary with the left edge of each column by a name for it, e.g.
@@ -320,8 +330,9 @@ public class ParserFunctions extends TLScriptFunctions {
 	 *         no entry.
 	 */
 	@SideEffectFree
-	public static List<Map<String, String>> table(@Mandatory PageRegion region, @Mandatory Map<?, ?> columns,
+	public static List<Map<String, String>> table(@Mandatory Object area, @Mandatory Map<?, ?> columns,
 			String key, String separator, List<String> leftAligned) {
+		PageRegion region = regionOf(area);
 		Map<String, Number> edges = new LinkedHashMap<>();
 		for (Map.Entry<?, ?> entry : columns.entrySet()) {
 			if (!(entry.getKey() instanceof String) || !(entry.getValue() instanceof Number)) {
@@ -346,8 +357,9 @@ public class ParserFunctions extends TLScriptFunctions {
 	 * @param roles
 	 *        Dictionary from the role of each column to a list of header texts in addition to the
 	 *        usual ones, e.g. <code>{"quantity": [], "security": [], "price": [], "value": []}</code>.
-	 *        Roles: <code>date</code>, <code>text</code>, <code>security</code>,
-	 *        <code>quantity</code>, <code>price</code>, <code>value</code>. The first one starts a
+	 *        Roles: <code>date</code>, <code>text</code>, <code>counterparty</code>,
+	 *        <code>security</code>, <code>quantity</code>, <code>price</code>, <code>value</code>,
+	 *        <code>balance</code>. The first one starts a
 	 *        row: a line without a cell in it continues the row above, also across a page break.
 	 * @return Dictionary with <code>rows</code> (dictionaries from the role to the text of the cell, its
 	 *         lines separated by a newline; an empty cell has no entry), <code>total</code> (the
@@ -358,13 +370,7 @@ public class ParserFunctions extends TLScriptFunctions {
 	public static Map<String, Object> roleTable(@Mandatory List<?> regions, @Mandatory Map<?, ?> roles) {
 		List<PageRegion> parts = new ArrayList<>();
 		for (Object region : regions) {
-			if (region instanceof PageRegion part) {
-				parts.add(part);
-			} else if (region instanceof PageText page) {
-				parts.add(PageRegion.of(page, null, null, null, null));
-			} else {
-				throw new ParseBlockException("A table is searched in pages or regions, found " + region);
-			}
+			parts.add(regionOf(region));
 		}
 		Map<RoleTable.Role, List<String>> columns = new LinkedHashMap<>();
 		for (Map.Entry<?, ?> entry : roles.entrySet()) {
@@ -384,7 +390,7 @@ public class ParserFunctions extends TLScriptFunctions {
 	/**
 	 * Merges rows that are parts of one row: a row with a value in the key column starts a row, the
 	 * rows without one below it continue it. For a table read line by line
-	 * ({@link #table(PageRegion, Map, String, String)} without key) from several pages, after the
+	 * ({@link #table(Object, Map, String, String)} without key) from several pages, after the
 	 * script removed the lines that are no part of a row (carry-overs at a page break).
 	 *
 	 * @param rows
@@ -413,7 +419,7 @@ public class ParserFunctions extends TLScriptFunctions {
 	 * be printed word by word in several runs of a line, or be the start of a run that goes on with
 	 * the value.
 	 *
-	 * @param region
+	 * @param area
 	 *        The region, e.g. a whole page: <code>$page.finRegion()</code>.
 	 * @param labels
 	 *        The text of the label, or a list of texts that are alternatives for the same thing.
@@ -421,21 +427,23 @@ public class ParserFunctions extends TLScriptFunctions {
 	 *         for {@link #left(TextRun)}, {@link #top(TextRun)}, ...
 	 */
 	@SideEffectFree
-	public static List<TextRun> labels(@Mandatory PageRegion region, @Mandatory Object labels) {
+	public static List<TextRun> labels(@Mandatory Object area, @Mandatory Object labels) {
+		PageRegion region = regionOf(area);
 		return Labels.all(region, labelTexts(labels));
 	}
 
 	/**
 	 * The first occurrence of one of the given labels in a region, see
-	 * {@link #labels(PageRegion, Object)}. Fails if there is none.
+	 * {@link #labels(Object, Object)}. Fails if there is none.
 	 *
-	 * @param region
+	 * @param area
 	 *        The region.
 	 * @param labels
 	 *        The text of the label, or a list of alternatives.
 	 */
 	@SideEffectFree
-	public static TextRun label(@Mandatory PageRegion region, @Mandatory Object labels) {
+	public static TextRun label(@Mandatory Object area, @Mandatory Object labels) {
+		PageRegion region = regionOf(area);
 		TextRun result = findLabel(region, labels);
 		if (result == null) {
 			throw new ParseBlockException("Label not found: '" + String.join("' / '", labelTexts(labels)) + "'");
@@ -445,17 +453,69 @@ public class ParserFunctions extends TLScriptFunctions {
 
 	/**
 	 * The first occurrence of one of the given labels in a region, see
-	 * {@link #labels(PageRegion, Object)}; <code>null</code> if there is none.
+	 * {@link #labels(Object, Object)}; <code>null</code> if there is none.
 	 *
-	 * @param region
+	 * @param area
 	 *        The region.
 	 * @param labels
 	 *        The text of the label, or a list of alternatives.
 	 */
 	@SideEffectFree
-	public static TextRun findLabel(@Mandatory PageRegion region, @Mandatory Object labels) {
+	public static TextRun findLabel(@Mandatory Object area, @Mandatory Object labels) {
+		PageRegion region = regionOf(area);
 		List<TextRun> found = Labels.all(region, labelTexts(labels));
 		return found.isEmpty() ? null : found.get(0);
+	}
+
+	/**
+	 * The value printed behind a label on the same line: the text that follows the label in its own
+	 * run, or else the next run to the right with the words belonging to it. It ends at the next wide
+	 * gap, so a second label on the line is no part of it.
+	 *
+	 * @param area
+	 *        The page or region to search the label in.
+	 * @param labels
+	 *        The text of the label, or a list of alternatives.
+	 * @return The text of the value. Fails if there is no such label or nothing behind it.
+	 */
+	@SideEffectFree
+	public static String value(@Mandatory Object area, @Mandatory Object labels) {
+		PageRegion region = regionOf(area);
+		TextRun found = label(region, labels);
+		for (List<TextRun> line : region.page().linesInRegion(region.area())) {
+			StringBuilder value = new StringBuilder();
+			float end = 0;
+			for (TextRun run : line) {
+				if (run.text().isBlank()) {
+					continue;
+				}
+				String text = run.text().strip();
+				if (value.isEmpty()) {
+					boolean inLabel = run.x() < found.right() - 1;
+					if (Math.abs(run.y() - found.y()) >= Math.max(1, found.h()) / 2 || run.right() < found.x()) {
+						continue;
+					}
+					if (inLabel) {
+						// The label may be the start of the run with the value.
+						if (run.x() > found.x() - 1 && text.startsWith(found.text()) && run.right() > found.right() + 1) {
+							value.append(text.substring(found.text().length()).replaceFirst("^[\\s:]+", ""));
+						}
+					} else {
+						value.append(text.replaceFirst("^:\\s*", ""));
+					}
+					end = run.right();
+				} else if (run.x() - end < 1.5f * run.h()) {
+					value.append(' ').append(text);
+					end = run.right();
+				} else {
+					break;
+				}
+			}
+			if (!value.isEmpty()) {
+				return value.toString();
+			}
+		}
+		throw new ParseBlockException("There is no value behind the label '" + found.text() + "'");
 	}
 
 	/**
@@ -463,14 +523,15 @@ public class ParserFunctions extends TLScriptFunctions {
 	 * there is none: the start of the small print (a footer) below a table that has no line marking
 	 * its end.
 	 *
-	 * @param region
+	 * @param area
 	 *        The region, e.g. the part of a page below the header row of a table.
 	 * @param height
 	 *        The glyph height below which a run is small print, e.g. 0.8 times the height of a
 	 *        header of the table: <code>($header.finBottom() - $header.finTop()) * 0.8</code>.
 	 */
 	@SideEffectFree
-	public static TextRun findSmallRun(@Mandatory PageRegion region, double height) {
+	public static TextRun findSmallRun(@Mandatory Object area, double height) {
+		PageRegion region = regionOf(area);
 		for (List<TextRun> line : region.page().linesInRegion(region.area())) {
 			for (TextRun run : line) {
 				if (!run.text().isBlank() && run.h() < height) {
@@ -479,6 +540,24 @@ public class ParserFunctions extends TLScriptFunctions {
 			}
 		}
 		return null;
+	}
+
+	/** The page a block works on: a page, or the one of a region. */
+	private static PageText pageOf(Object container) {
+		return container instanceof PageRegion region ? region.page() : regionOf(container).page();
+	}
+
+	/** The region a block works on: a region, or a whole page. */
+	private static PageRegion regionOf(Object area) {
+		if (area instanceof PageRegion region) {
+			return region;
+		}
+		if (area instanceof PageText page) {
+			return PageRegion.of(page, null, null, null, null);
+		}
+		throw new ParseBlockException("A region or a page is expected, found "
+			+ (area instanceof TextRun run ? "the text run '" + run.text()
+				+ "': use a region around it, or finValue for the value behind a label" : area));
 	}
 
 	private static List<String> labelTexts(Object labels) {
@@ -1104,6 +1183,31 @@ public class ParserFunctions extends TLScriptFunctions {
 	@SideEffectFree
 	public static String iban(String text) {
 		return ValueParsers.iban(text);
+	}
+
+	/**
+	 * The first ISIN with a correct check digit in a text, e.g. in the cell of a security.
+	 *
+	 * @param text
+	 *        The text.
+	 * @return The ISIN, nothing if there is none.
+	 */
+	@SideEffectFree
+	public static String findIsin(String text) {
+		return ValueParsers.findIsin(text);
+	}
+
+	/**
+	 * The one number in a text, however it is printed: alone, with a currency or a unit before or
+	 * behind it, with a sign before or behind it (<code>12,5</code>, <code>40 Stück</code>,
+	 * <code>EUR 1.234,56</code>, <code>85,40-</code>). Fails if the text has no or several numbers.
+	 *
+	 * @param text
+	 *        The text.
+	 */
+	@SideEffectFree
+	public static double number(String text) {
+		return ValueParsers.number(text).doubleValue();
 	}
 
 	/**

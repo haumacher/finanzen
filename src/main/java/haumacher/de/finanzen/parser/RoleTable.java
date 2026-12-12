@@ -46,6 +46,10 @@ public final class RoleTable {
 		/** A left-aligned text. */
 		text(true, "Umsatzart", "Buchungstext", "Vorgang", "Verwendungszweck", "Bezeichnung", "Text"),
 
+		/** The other side of a booking. */
+		counterparty(true, "Auftraggeber/Empfänger", "Auftraggeber / Empfänger", "Empfänger/Auftraggeber",
+			"Zahlungsempfänger", "Empfänger", "Auftraggeber", "Partner", "Name"),
+
 		/** Name and identifiers of a security, usually on several lines. */
 		security(true, "Wertpapier-Informationen", "Wertpapierinformationen", "Wertpapier", "Wertpapierbezeichnung",
 			"Wertpapiername", "Gattung", "Gattungsbezeichnung", "Bezeichnung"),
@@ -58,7 +62,11 @@ public final class RoleTable {
 		price(false, "Kurs", "Kurs/Dev.kurs", "Kurs/Devisenkurs", "Einheitskurs", "Schlusskurs", "Preis", "Tageskurs"),
 
 		/** Quantity * price. */
-		value(false, "Kurswert", "Kurswert in EUR", "Marktwert", "Gegenwert", "Wert", "Wert in EUR", "Betrag", "Gesamt");
+		value(false, "Kurswert", "Kurswert in EUR", "Marktwert", "Gegenwert", "Wert", "Wert in EUR", "Betrag", "Gesamt",
+			"Umsatz", "Betrag in EUR", "Betrag EUR"),
+
+		/** The balance of an account after the line. */
+		balance(false, "Saldo", "Kontostand", "Neuer Saldo");
 
 		final boolean _leftAligned;
 
@@ -94,7 +102,7 @@ public final class RoleTable {
 
 	/** A number, possibly with a unit before or behind it. */
 	private static final Pattern NUMERIC =
-		Pattern.compile("(?:([A-Z]{3}|€)\\s*)?(" + NUMBER + ")(?:\\s*(\\p{L}+|[€%*])\\.?)?");
+		Pattern.compile("(?:([A-Z]{3}|€)\\s*)?(" + NUMBER + ")[+\\-]?(?:\\s*(\\p{L}+|[€%*])\\.?)?");
 
 	private static final Pattern DAY = Pattern.compile("\\d{1,2}\\.\\d{1,2}\\.(?:\\d{2}|\\d{4})?");
 
@@ -175,18 +183,23 @@ public final class RoleTable {
 
 		Role key = roles.keySet().iterator().next();
 		List<Map<String, String>> lines = new ArrayList<>();
+		boolean valued = false;
 		for (int n = 0; n < parts.size(); n++) {
 			Part part = parts.get(n);
 			for (List<TextRun> line : part.page().linesInRegion(area(part))) {
 				Map<String, String> cells = cells(part.columns(), line);
 				String start = cells.get(key.name());
-				if (start != null && !key._leftAligned && start.chars().noneMatch(Character::isDigit)) {
-					// A word where a row starts with a number: a closing line with an unknown text.
+				boolean word = start != null && !key._leftAligned && start.chars().noneMatch(Character::isDigit);
+				boolean second = start == null && valued && cells.containsKey(Role.value.name());
+				if (word || second) {
+					// A word where a row starts with a number, or a second value without a new row: a closing
+					// line with an unknown text.
 					parts.set(n, new Part(part.page(), part.columns(), part.top(), line.get(0).y() - 1));
 					break;
 				}
 				if (!cells.isEmpty()) {
 					lines.add(cells);
+					valued = cells.containsKey(Role.value.name()) || start == null && valued;
 				}
 			}
 		}
@@ -532,11 +545,11 @@ public final class RoleTable {
 		BigDecimal sum = BigDecimal.ZERO;
 		for (Map<String, Object> row : rows) {
 			if (row.get(Role.value.name()) instanceof String text) {
-				Matcher matcher = NUMERIC.matcher(text.lines().findFirst().orElse("").strip());
-				if (!matcher.matches()) {
+				try {
+					sum = sum.add(ValueParsers.number(text.lines().findFirst().orElse("")));
+				} catch (ParseBlockException ex) {
 					return null;
 				}
-				sum = sum.add(new BigDecimal(matcher.group(2).replaceAll("\\s+", "").replace(".", "").replace(',', '.')));
 			}
 		}
 		if (rows.isEmpty()) {

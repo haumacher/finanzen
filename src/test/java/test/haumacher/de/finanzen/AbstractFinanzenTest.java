@@ -36,7 +36,7 @@ public abstract class AbstractFinanzenTest extends BasicTestCase {
 	/** The depot number the artificial fixtures print. */
 	protected static final String DEPOT = "1234567890";
 
-	private static final String[] TYPES = { "Transaction", "Posting", "PostingSource", "Snapshot", "SnapshotPosition",
+	private static final String[] TYPES = { "ParserScript", "Transaction", "Posting", "PostingSource", "Snapshot", "SnapshotPosition",
 		"Document", "MissingIdentifier", "PossibleDuplicate", "BookingRule", "Account", "AccountIdentifier", "Instrument",
 		"Institution" };
 

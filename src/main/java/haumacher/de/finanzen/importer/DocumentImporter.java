@@ -27,10 +27,10 @@ import com.top_logic.model.TLClassifier;
 import com.top_logic.model.TLObject;
 import com.top_logic.util.Resources;
 
+import haumacher.de.finanzen.drafting.ApplicationScripts;
 import haumacher.de.finanzen.parser.DocumentParseException;
 import haumacher.de.finanzen.parser.DocumentParseException.Reason;
 import haumacher.de.finanzen.parser.DocumentParser;
-import haumacher.de.finanzen.parser.ParserScripts;
 import haumacher.de.finanzen.parser.result.ParseResult;
 import haumacher.de.finanzen.parser.result.ProposedSnapshot;
 import haumacher.de.finanzen.parser.result.ProposedTransaction;
@@ -84,11 +84,12 @@ public class DocumentImporter {
 	private final Receipts _receipts;
 
 	/**
-	 * Creates the importer of the application: the parser scripts shipped with it, and the
+	 * Creates the importer of the application: the parser scripts shipped with it and those the user
+	 * approved, and the
 	 * language model of the application for receipts no script fits.
 	 */
 	public DocumentImporter() {
-		this(DocumentParser.getInstance(), ParserScripts::documentTypes);
+		this(new DocumentParser(ApplicationScripts.INSTANCE), ApplicationScripts::documentTypes);
 	}
 
 	/**
@@ -98,7 +99,7 @@ public class DocumentImporter {
 	 *        Reads the documents no parser script fits.
 	 */
 	public DocumentImporter(Receipts receipts) {
-		this(DocumentParser.getInstance(), ParserScripts::documentTypes, receipts);
+		this(new DocumentParser(ApplicationScripts.INSTANCE), ApplicationScripts::documentTypes, receipts);
 	}
 
 	/**
@@ -561,7 +562,7 @@ public class DocumentImporter {
 	 */
 	private ParseResult callParser(String documentType, TLObject document, byte[] content)
 			throws DocumentParseException {
-		return _parser.parse(documentType, content, Fin.text(document, "fileName"));
+		return ApplicationScripts.review(_parser.parse(documentType, content, Fin.text(document, "fileName")));
 	}
 
 	private ParseResult detect(TLObject document, byte[] content) throws ImportStop {
@@ -589,6 +590,11 @@ public class DocumentImporter {
 			Logger.info("No parser fits the document '" + document.tValueByName("fileName") + "':\n"
 				+ String.join("\n", refusals), DocumentImporter.class);
 			throw new NoParserFits(noParserFits());
+		}
+		List<String> shipped = fitting.stream().filter(ApplicationScripts::isShipped).toList();
+		if (fitting.size() > 1 && shipped.size() == 1) {
+			// An update of the application brought a script for what a drafted one reads by now.
+			return parse(shipped.get(0), document, content);
 		}
 		if (fitting.size() > 1) {
 			throw new ImportStop("Ambiguous document type: the parsers " + String.join(", ", fitting)

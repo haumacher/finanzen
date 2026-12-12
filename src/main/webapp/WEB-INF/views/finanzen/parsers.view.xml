@@ -1,0 +1,306 @@
+<?xml version="1.0" encoding="utf-8" ?>
+
+<!--
+	The parsers the assistant drafted for documents no shipped parser fits
+	(haumacher.de.finanzen.drafting). A draft is used for nothing: the user compares what it read with
+	the sample document beside it and approves or rejects it. An approved parser reads documents like a
+	shipped one, without a language model, and can be switched off. The script can be saved as file, to
+	ship it with the application. Drafts are created on the page "Documents".
+-->
+<view>
+	<channels>
+		<channel name="selectedParser"
+			type="finanzen:ParserScript"
+		/>
+		<derived-channel name="sample"
+			expr="if($selectedParser == null, null, $selectedParser.get(`finanzen:ParserScript#sample`))"
+			inputs="selectedParser"
+			type="finanzen:Document"
+		/>
+	</channels>
+	<adaptive-detail id="main"
+		label="$entry.get(`finanzen:ParserScript#documentType`)"
+		selection="selectedParser"
+	>
+		<home-label>
+			<en>Parsers</en>
+			<de>Parser</de>
+		</home-label>
+		<selector
+			min-size="280"
+			size="28"
+		>
+			<panel id="list-panel">
+				<title>
+					<en>Parsers by the assistant</en>
+					<de>Parser vom Assistenten</de>
+				</title>
+				<table id="table"
+					observed-types="finanzen:ParserScript"
+					selection="selectedParser"
+					types="finanzen:ParserScript"
+				>
+					<columns>
+						<column attribute="documentType"/>
+						<column
+							attribute="state"
+							width="90"
+						/>
+						<column
+							attribute="createdAt"
+							hide-when-compact="true"
+							sort="DESC"
+						/>
+						<column
+							attribute="author"
+							visible="false"
+						/>
+						<column
+							attribute="approvedBy"
+							visible="false"
+						/>
+						<column
+							attribute="approvedAt"
+							visible="false"
+						/>
+					</columns>
+					<rows>all(`finanzen:ParserScript`)</rows>
+				</table>
+			</panel>
+		</selector>
+		<detail size="72">
+			<tab-bar id="detail-tabs"
+				active-tab="result"
+			>
+				<tabs>
+					<tab id="result"
+						route="none"
+					>
+						<label>
+							<en>Check</en>
+							<de>Prüfen</de>
+						</label>
+						<split-panel id="check-split"
+							orientation="horizontal"
+						>
+							<panes>
+								<pane id="read"
+									size="50"
+								>
+									<panel id="result-panel">
+										<title>
+											<en>What the parser read</en>
+											<de>Was der Parser gelesen hat</de>
+										</title>
+										<commands>
+											<generic-command name="approve"
+												image="css:bi bi-check-lg"
+												inputs="selectedParser"
+												placement="TOOLBAR"
+											>
+												<label>
+													<en>Approve</en>
+													<de>Freigeben</de>
+												</label>
+												<executability>
+													<null-input-disabled/>
+													<visible-if expr="$selectedParser.get(`finanzen:ParserScript#state`) == `finanzen:ParserScriptState#Draft`"/>
+												</executability>
+												<access>
+													<operation name="Write"
+														object="$selectedParser"
+														type="finanzen:ParserScript"
+													/>
+												</access>
+												<confirm expr="#('Approve the parser {0}? Do names, account numbers and days match the document? It is imported at once, and later documents of this kind are booked without asking.'@en, 'Den Parser {0} freigeben? Stimmen Namen, Konto- und Depotnummern und Daten mit dem Dokument überein? Es wird sofort importiert, und spätere Dokumente dieser Art werden ohne Rückfrage gebucht.'@de).fill($selectedParser.get(`finanzen:ParserScript#documentType`))"/>
+												<!-- The function commits by itself, so it runs outside of a transaction. -->
+												<execute-script function="finDraftApprove($selectedParser)">
+													<with-result as="document">
+														<if test="$document.get(`finanzen:Document#parseStatus`) == `finanzen:ParseStatus#Parsed`">
+															<then>
+																<notify expr="#('Approved. {0} was imported and booked.'@en, 'Freigegeben. {0} wurde importiert und gebucht.'@de).fill($document.get(`finanzen:Document#fileName`))"/>
+															</then>
+															<else>
+																<notify
+																	expr="#('Approved. {0} was not booked completely ({1}):\n{2}'@en, 'Freigegeben. {0} wurde nicht vollständig gebucht ({1}):\n{2}'@de).fill($document.get(`finanzen:Document#fileName`), $document.get(`finanzen:Document#parseStatus`).label(), $document.get(`finanzen:Document#parseError`))"
+																	kind="warning"
+																/>
+															</else>
+														</if>
+													</with-result>
+												</execute-script>
+											</generic-command>
+											<generic-command name="reject"
+												image="css:bi bi-x-lg"
+												inputs="selectedParser"
+												placement="TOOLBAR"
+											>
+												<label>
+													<en>Reject</en>
+													<de>Verwerfen</de>
+												</label>
+												<executability>
+													<null-input-disabled/>
+													<visible-if expr="$selectedParser.get(`finanzen:ParserScript#state`) == `finanzen:ParserScriptState#Draft`"/>
+												</executability>
+												<access>
+													<operation name="Delete"
+														object="$selectedParser"
+														type="finanzen:ParserScript"
+													/>
+												</access>
+												<confirm expr="#('Delete the draft {0}?'@en, 'Den Entwurf {0} löschen?'@de).fill($selectedParser.get(`finanzen:ParserScript#documentType`))"/>
+												<execute-script function="finDraftReject($selectedParser)"/>
+												<write-channel name="selectedParser"
+													clear="true"
+												/>
+											</generic-command>
+											<generic-command name="switch-off"
+												image="css:bi bi-pause-circle"
+												inputs="selectedParser"
+												placement="TOOLBAR"
+											>
+												<label>
+													<en>Switch off</en>
+													<de>Abschalten</de>
+												</label>
+												<executability>
+													<null-input-disabled/>
+													<visible-if expr="$selectedParser.get(`finanzen:ParserScript#state`) == `finanzen:ParserScriptState#Active`"/>
+												</executability>
+												<access>
+													<operation name="Write"
+														object="$selectedParser"
+														type="finanzen:ParserScript"
+													/>
+												</access>
+												<execute-script function="finDraftSetActive($selectedParser, false)"/>
+											</generic-command>
+											<generic-command name="switch-on"
+												image="css:bi bi-play-circle"
+												inputs="selectedParser"
+												placement="TOOLBAR"
+											>
+												<label>
+													<en>Switch on</en>
+													<de>Einschalten</de>
+												</label>
+												<executability>
+													<null-input-disabled/>
+													<visible-if expr="$selectedParser.get(`finanzen:ParserScript#state`) == `finanzen:ParserScriptState#Inactive`"/>
+												</executability>
+												<access>
+													<operation name="Write"
+														object="$selectedParser"
+														type="finanzen:ParserScript"
+													/>
+												</access>
+												<execute-script function="finDraftSetActive($selectedParser, true)"/>
+											</generic-command>
+										</commands>
+										<form id="form"
+											input="selectedParser"
+											with-inset="true"
+										>
+											<edit-executability>
+												<visible-if expr="false"/>
+											</edit-executability>
+											<field
+												attribute="state"
+												readonly="true"
+											/>
+											<field
+												attribute="summary"
+												readonly="true"
+											/>
+											<field
+												attribute="approvedKinds"
+												readonly="true"
+											/>
+											<field
+												attribute="sample"
+												readonly="true"
+											/>
+											<field
+												attribute="author"
+												readonly="true"
+											/>
+											<field
+												attribute="createdAt"
+												readonly="true"
+											/>
+											<field
+												attribute="approvedBy"
+												readonly="true"
+											/>
+											<field
+												attribute="approvedAt"
+												readonly="true"
+											/>
+										</form>
+									</panel>
+								</pane>
+								<pane id="document"
+									size="50"
+								>
+									<view-ref view="finanzen/document-preview.view.xml">
+										<bind
+											channel="document"
+											to="sample"
+										/>
+									</view-ref>
+								</pane>
+							</panes>
+						</split-panel>
+					</tab>
+					<tab id="script"
+						route="none"
+					>
+						<label>
+							<en>Script</en>
+							<de>Skript</de>
+						</label>
+						<panel id="script-panel">
+							<title>
+								<en>Script</en>
+								<de>Skript</de>
+							</title>
+							<commands>
+								<generic-command name="save-script"
+									image="css:bi bi-download"
+									inputs="selectedParser"
+									placement="TOOLBAR"
+								>
+									<label>
+										<en>Save as file</en>
+										<de>Als Datei speichern</de>
+									</label>
+									<executability>
+										<null-input-disabled/>
+									</executability>
+									<execute-script function="binary(regex(':').regexReplace($selectedParser.get(`finanzen:ParserScript#documentType`), '-') + '.tlscript', $selectedParser.get(`finanzen:ParserScript#script`), 'text/plain')">
+										<with-result>
+											<download/>
+										</with-result>
+									</execute-script>
+								</generic-command>
+							</commands>
+							<form id="script-form"
+								input="selectedParser"
+								with-inset="true"
+							>
+								<edit-executability>
+									<visible-if expr="false"/>
+								</edit-executability>
+								<field
+									attribute="script"
+									readonly="true"
+								/>
+							</form>
+						</panel>
+					</tab>
+				</tabs>
+			</tab-bar>
+		</detail>
+	</adaptive-detail>
+</view>

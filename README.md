@@ -177,9 +177,8 @@ zur Laufzeit“):
 
 Der laufende Betrieb mit Bankdokumenten bleibt damit deterministisch,
 kostenlos und schnell. Für die **Wartung** der Skripte gilt weiter: bricht
-ein Skript an einem neuen Layout, kann ein LLM ein neues Skript oder eine
-Anpassung vorschlagen, die der Nutzer reviewt und die in die versionierte
-Parser-Sammlung übergeht (geplant, siehe Roadmap).
+ein Skript an einem neuen Layout, schreibt der Assistent auf Wunsch ein neues,
+das der Nutzer prüft und freigibt (#26, „Parser vom Assistenten“).
 
 ### Parser-Marketplace
 
@@ -533,6 +532,38 @@ zu dem kein Skript passt, geht als Beleg an den Assistenten (Abschnitt
     Eigenkapitalkonto. `importNote` sagt, was getan wurde.
   - Wer einen **späteren** Auszug übernimmt, bucht die Differenz und verdeckt
     damit, was dazwischen fehlt.
+
+### Parser vom Assistenten (#26)
+
+Passt zu einem Bankdokument kein Skript, schreibt der Assistent auf Wunsch
+eines; der Nutzer gibt es frei, und ab dann liest es diese Art von Dokument
+**ohne Sprachmodell**. Implementiert in `haumacher.de.finanzen.drafting`.
+
+- **Entwurf** („Parser erstellen lassen“ am Dokument): Das Standardmodell
+  bekommt den Text des Dokuments mit Positionen (vorher nennt der Dialog das
+  Modell), die Beschreibung der Bausteine (`parsers/README.md`) und kurze
+  Beispiele (`parsers/EXAMPLES.md`). Das Skript läuft in der Sandbox; was
+  dabei herauskommt, geht zur Korrektur zurück, höchstens acht Runden. Es
+  läuft im Hintergrund, mit Fortschritt und Abbruch.
+- **Ob ein Entwurf besteht, entscheidet die Anwendung**: alle Checks des
+  Skripts und die der Anwendung (`DocumentChecks`); es muss etwas zu buchen
+  oder zu vergleichen geben; zwei Salden unterscheiden sich genau um die
+  Buchungen dazwischen; keine festen Positionen und keine Werte des
+  Dokuments im Skript; und es darf auf kein Dokument passen, das schon ein
+  anderes Skript liest.
+- **Freigabe** (Seite „Parser“): links, was gelesen wurde, samt Beträgen des
+  Dokuments, die das Skript nicht verwendet, rechts das Dokument. Zahlen
+  prüft die Anwendung gut, Namen, Daten und Kontonummern kaum - darauf kommt
+  es beim Vergleich an. Vor der Freigabe wird der Entwurf für nichts
+  verwendet; danach wird das Musterdokument sofort importiert.
+- **Neue Art**: Freigegeben sind die Arten von Ergebnissen, die der Nutzer
+  gesehen hat (`approvedKinds`: Kauf, Bestand, ...). Das erste Dokument mit
+  einer anderen Art (der Parser kannte nur Käufe, jetzt kommt ein Verkauf)
+  ist `Inconsistent`, bis der Nutzer es mit „Art freigeben“ bestätigt.
+- **Abschalten** lässt Gebuchtes stehen. Bringt ein Update der Anwendung ein
+  Skript für dasselbe Dokument mit, gewinnt das mitgelieferte. „Als Datei
+  speichern“ gibt das Skript zum Übernehmen in die Anwendung aus.
+- Ein Scan ohne Text bekommt keinen Parser.
 
 ### Belege über den Assistenten (#20)
 
@@ -901,6 +932,11 @@ PostingSource                 ein Dokument, das die Bewegung eines Postings nenn
   lineHash  String?           Zeilenschlüssel in diesem Format für den idempotenten Import (CSV: Hash;
                               PayPal: "PayPal:" + Transaktionscode); leer bei Dokumenten als Ganzes
 
+ParserScript                  ein vom Assistenten entworfener Parser (#26)
+  documentType text, script text, state Draft | Active | Inactive
+  sample       Document?      das Dokument, für das er entworfen wurde; summary = was er daraus las
+  author, createdAt, approvedBy, approvedAt, approvedKinds (gesehene Arten von Ergebnissen)
+
 BookingRule                   wiederkehrende Gegenbuchung: Vorschlag oder automatisch beim Import
   name, active, priority      Reihenfolge: kleinste Zahl zuerst
   sourceAccount Account?      Bedingung: Konto der Zeile
@@ -1069,8 +1105,8 @@ finanzen/
 - [x] Document-Upload + Erkennungs-Pipeline
 - [ ] Depot- und Konto-Ansichten
 - [ ] Parser-Editor (Skript in der App bearbeiten und gegen ein Dokument ausprobieren) — bewusst später; bis dahin Skript-Updates nur per Redeploy
-- [ ] LLM-Assist: aus unbekanntem Dokument einen Skript-Entwurf generieren,
-      Nutzer reviewt
+- [x] LLM-Assist: aus unbekanntem Dokument einen Skript-Entwurf generieren,
+      Nutzer reviewt (#26)
 - [ ] Parser-Sharing / Marketplace (Parser-Katalog pro Institut)
 
 ## Designprinzipien

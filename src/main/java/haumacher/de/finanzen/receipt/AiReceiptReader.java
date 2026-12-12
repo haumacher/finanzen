@@ -68,14 +68,15 @@ public class AiReceiptReader implements ReceiptReader {
 	 * Creates an {@link AiReceiptReader} with the settings of the application.
 	 */
 	public AiReceiptReader() {
-		this(ApplicationConfig.getInstance().getConfig(ReceiptContent.Config.class).getPdfInput());
+		// Read when it is needed: a reader may be created before the configuration is there.
+		this(null);
 	}
 
 	/**
 	 * Creates an {@link AiReceiptReader}.
 	 *
 	 * @param pdfInput
-	 *        How a PDF is sent to the model.
+	 *        How a PDF is sent to the model, <code>null</code> for the setting of the application.
 	 */
 	public AiReceiptReader(PdfInput pdfInput) {
 		_pdfInput = pdfInput;
@@ -90,7 +91,7 @@ public class AiReceiptReader implements ReceiptReader {
 
 		List<Object> content = new ArrayList<>();
 		content.add(request(accounts));
-		content.addAll(ReceiptContent.parts(file, _pdfInput));
+		content.addAll(ReceiptContent.parts(file, pdfInput()));
 		List<Object> messages = new ArrayList<>();
 		messages.add(message("system", INSTRUCTIONS));
 		messages.add(message("user", content));
@@ -110,6 +111,11 @@ public class AiReceiptReader implements ReceiptReader {
 			throw new ReceiptReadException(reason(ex));
 		}
 		return new Reading(READER_PREFIX + model, answer);
+	}
+
+	private PdfInput pdfInput() {
+		return _pdfInput != null ? _pdfInput
+			: ApplicationConfig.getInstance().getConfig(ReceiptContent.Config.class).getPdfInput();
 	}
 
 	private static String model() {

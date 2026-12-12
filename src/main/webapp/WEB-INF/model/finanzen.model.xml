@@ -61,6 +61,13 @@
 				<classifier name="Rejected"/>
 			</enum>
 
+			<enum name="ParserScriptState">
+				<!-- Proposed by the assistant: used for nothing until the user approves it. -->
+				<classifier name="Draft"/>
+				<classifier name="Active"/>
+				<classifier name="Inactive"/>
+			</enum>
+
 			<enum name="TransactionKind">
 				<classifier name="Opening"/>
 				<classifier name="Buy"/>
@@ -562,6 +569,37 @@
 					<reference name="kind" type="finanzen:TransactionKind"/>
 					<property name="description" type="tl.core:String"/>
 					<property name="automatic" type="tl.core:Boolean"/>
+				</attributes>
+			</class>
+
+			<!-- ==================================================== -->
+			<!-- ParserScript                                         -->
+			<!-- ==================================================== -->
+
+			<!--
+				A parser script the assistant drafted for a document no shipped script fits
+				(haumacher.de.finanzen.drafting). An approved one parses documents like a shipped one,
+				without a language model. "approvedKinds" are the kinds of results the user has seen: a
+				document with another one is not booked before the user approves that, too.
+			-->
+			<class name="ParserScript">
+				<annotations>
+					<id-column value="documentType"/>
+					<main-properties properties="documentType,state,createdAt,author,approvedAt"/>
+				</annotations>
+				<attributes>
+					<property name="documentType" type="tl.core:String" mandatory="true"/>
+					<reference name="state" type="finanzen:ParserScriptState" mandatory="true"/>
+					<property name="script" type="tl.core:Text" mandatory="true"/>
+					<!-- The document it was drafted for. -->
+					<reference name="sample" type="Document"/>
+					<!-- What it read from that document, for the approval. -->
+					<property name="summary" type="tl.core:Text"/>
+					<property name="author" type="tl.core:String"/>
+					<property name="createdAt" type="tl.core:DateTime" mandatory="true"/>
+					<property name="approvedBy" type="tl.core:String"/>
+					<property name="approvedAt" type="tl.core:DateTime"/>
+					<property name="approvedKinds" type="tl.core:String"/>
 				</attributes>
 			</class>
 

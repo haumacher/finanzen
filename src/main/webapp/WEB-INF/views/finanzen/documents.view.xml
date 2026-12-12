@@ -47,6 +47,8 @@
 		<channel name="selectedCandidate"
 			type="finanzen:Posting"
 		/>
+		<!-- The assistant writing a parser for the selected document. -->
+		<channel name="draftJob"/>
 		<!-- The open payment the proposal for a receipt shall complete, chosen among the candidates. -->
 		<channel name="selectedPayment"
 			type="finanzen:Transaction"
@@ -540,7 +542,76 @@
 										</with-result>
 									</execute-script>
 								</generic-command>
+								<!--
+									No parser fits: the assistant writes one (haumacher.de.finanzen.drafting). It is a
+									draft on the page "Parsers" until the user approves it there.
+								-->
+								<generic-command name="draft-parser"
+									image="css:bi bi-magic"
+									inputs="selectedDocument, draftJob"
+									placement="TOOLBAR"
+								>
+									<label>
+										<en>Have a parser written</en>
+										<de>Parser erstellen lassen</de>
+									</label>
+									<tooltip>
+										<en>For a bank document you receive again and again: the assistant writes a parser, you check and approve it.</en>
+										<de>Für ein Bankdokument, das Sie immer wieder erhalten: Der Assistent schreibt einen Parser, Sie prüfen ihn und geben ihn frei.</de>
+									</tooltip>
+									<executability>
+										<null-input-disabled/>
+										<visible-if expr="finDraftRefusal($selectedDocument) == null"/>
+										<disabled-if expr="if(jobIsRunning($draftJob), #('The assistant is already writing a parser.'@en, 'Der Assistent schreibt bereits einen Parser.'@de), null)"/>
+									</executability>
+									<access>
+										<create type="finanzen:ParserScript"/>
+									</access>
+									<confirm expr="#('Have a parser written for {0}? The whole text of the document, with names, account numbers and amounts, is sent to the AI model {1}. It can take some minutes; nothing is booked.'@en, 'Einen Parser für {0} schreiben lassen? Der gesamte Text des Dokuments mit Namen, Kontonummern und Beträgen wird an das KI-Modell {1} gesendet. Das kann einige Minuten dauern; gebucht wird nichts.'@de).fill($selectedDocument.get(`finanzen:Document#fileName`), finDraftModel())"/>
+									<start-job
+										cancelable="true"
+										inputs="selectedDocument"
+										job="draftJob"
+									>
+										<function>finDraftCreate($selectedDocument, $job)</function>
+										<with-result as="draft">
+											<show-view view="finanzen/parsers.view.xml"
+												value="draft"
+											>
+												<bind channel="selectedParser"/>
+											</show-view>
+										</with-result>
+									</start-job>
+								</generic-command>
+								<!-- A drafted parser read a kind of result the user has not seen from it yet. -->
+								<generic-command name="approve-kind"
+									image="css:bi bi-check2-circle"
+									inputs="selectedDocument"
+									placement="TOOLBAR"
+								>
+									<label>
+										<en>Approve kind</en>
+										<de>Art freigeben</de>
+									</label>
+									<executability>
+										<null-input-disabled/>
+										<visible-if expr="finDraftHasNewKind($selectedDocument)"/>
+									</executability>
+									<access>
+										<operation name="Write"
+											object="$selectedDocument"
+											type="finanzen:Document"
+										/>
+									</access>
+									<confirm expr="#('Did you compare the extracted data with the document? This and later documents of the kind are booked then.'@en, 'Haben Sie die extrahierten Daten mit dem Dokument verglichen? Dieses und spätere Dokumente dieser Art werden dann gebucht.'@de)"/>
+									<execute-script function="finDraftApproveKind($selectedDocument)">
+										<with-result as="document">
+											<notify expr="#('{0}: {1}'@en, '{0}: {1}'@de).fill($document.get(`finanzen:Document#fileName`), $document.get(`finanzen:Document#parseStatus`).label())"/>
+										</with-result>
+									</execute-script>
+								</generic-command>
 							</commands>
+							<job-status input="draftJob"/>
 							<form id="form"
 								input="selectedDocument"
 								with-inset="true"

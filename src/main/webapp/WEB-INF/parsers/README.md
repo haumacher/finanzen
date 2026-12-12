@@ -4,7 +4,12 @@ A parser is **one TL-Script expression per `Document.documentType`**. It only ex
 text of a document and returns a result of one fixed structure. It never creates or changes an
 object; booking the result is the job of the generic booking step in Java.
 
-The scripts are part of the application. They are shipped with it and change **by redeploy only**.
+The scripts in this folder are part of the application. They are shipped with it and change **by redeploy
+only**. Beside them, the application uses scripts its assistant drafted and the user approved (#26):
+objects `finanzen:ParserScript`, run in the same sandbox and under the same checks
+(`haumacher.de.finanzen.drafting`). A shipped script wins over a drafted one that fits the same document.
+This file (from "What a script is" on) and `EXAMPLES.md` are what the language model gets for a draft:
+keep them complete and correct.
 
 ## Where a script lives
 
@@ -549,11 +554,12 @@ return nothing instead, for the optional parts of a layout.
 | `finLeft(run)`, `finRight(run)`, `finTop(run)`, `finBottom(run)` | Edges of a text run, to compute region edges with a padding. |
 | `finRegion(page, left, top, right, bottom)` | Rectangular region; an edge not given is the page edge. |
 | `finColumn(region, left, right)` | The region narrowed to a column. |
-| `finText(region)` | Text of the region: runs of a line joined by a space, lines by a newline. |
+| `finText(region)` | Text of the region or page, or of a text run (an anchor): runs of a line joined by a space, lines by a newline. |
 | `finTable(region, columns, key, separator, leftAligned)` | The rows of a table printed in the region (without its header row). `columns` is a dictionary name → left edge, e.g. computed from the anchors of the header row; a column ends where the next one starts, and a run belongs to the column its center lies in. Each line is a row; with `key`, a row starts with each line that has a cell in that column and the lines below continue it. A row is a dictionary name → text (runs joined by a space, lines by a newline); an empty cell has no entry. With `separator` (e.g. `"\t"`, a text no PDF contains), the runs of a line are joined by it instead of a space, so that parts printed as separate runs (a booking text and the counterparty behind it) can be told apart with `split`. `leftAligned` names the columns printed left-aligned with texts that may reach into the next column: a run that starts in such a column belongs to it, wherever its center lies. |
-| `finRoleTable(regions, roles)` | **The first choice for a table of a PDF.** The rows of a table over all given pages, by the roles of its columns: `date`, `text`, `security`, `quantity`, `price`, `value`; no offsets and no exact headers. `roles` is a dictionary from the role to header texts in addition to the usual ones (`RoleTable.Role`); the first role starts a row, also across a page break. A table of holdings (`quantity`, `security`, `price`, `value`) with unknown headers is found by its content: an ISIN per row, and quantity * price = value in the same three columns of at least two rows; an ambiguous table is refused. Returns `{"rows", "total", "byContent"}`; `total` is the number below the table that is the sum of the column `value`. |
+| `finRoleTable(regions, roles)` | **The first choice for a table of a PDF.** The rows of a table over all given pages, by the roles of its columns: `date`, `text`, `counterparty`, `security`, `quantity`, `price`, `value`, `balance`; no offsets and no exact headers. `roles` is a dictionary from the role to header texts in addition to the usual ones (`RoleTable.Role`); the first role starts a row, also across a page break. A table of holdings (`quantity`, `security`, `price`, `value`) with unknown headers is found by its content: an ISIN per row, and quantity * price = value in the same three columns of at least two rows; an ambiguous table is refused. Returns `{"rows", "total", "byContent"}`; `total` is the number below the table that is the sum of the column `value`. |
 | `finMergeRows(rows, key)` | Merges rows that are parts of one row: a row with a value in the column `key` starts a row, the rows without one continue it (texts joined by a newline, of other values the first). For a table read line by line (`finTable` without key) from several pages, after the script removed the lines that belong to no row. Rows before the first keyed row become one row without key. |
 | `finLabels(region, labels)`, `finLabel(region, labels)`, `finFindLabel(region, labels)` | All occurrences / the first occurrence (failing, or nothing if there is none) of a label or of one of several alternatives in a region (`$page.finRegion()` is the whole page), found tolerant of the printing: case, white space and a colon behind the label do not matter; the label may be printed word by word, or be the start of a run that goes on with the value. The result is a run covering the label. |
+| `finValue(area, labels)` | **The first choice for a value behind its label.** The text printed behind a label on the same line, up to the next wide gap; no region and no offsets needed: `$page.finValue(["Depotnummer", "Depot-Nr."])`. Fails if there is no such label or nothing behind it. |
 | `finFindSmallRun(region, height)` | The first run of the region printed smaller than the glyph height: the start of the small print below a table without closing line. |
 | `finCsv(doc, charset, separator, quote)` | Reads a text file of separated values in the charset the bank writes (`"ISO-8859-15"`, `"UTF-8"`, ...). Cells may be quoted (default `"`) and then contain the separator, line breaks and the doubled quote. The value for `finCsvFields` and `finCsvTable`. |
 | `finCsvLayout(doc, readings, layouts, quote)` | Reads a text file that is written in one of several ways and has one of several layouts. `readings` is a list of `{"charset", "separator"}`, tried in this order (a reading in whose charset the file is no text is skipped); `layouts` is a dictionary name → columns of the header row. The result is `{"csv", "layout", "charset", "separator"}` for the first reading in which a line has all columns of a layout: `csv` is the value for `finCsvFields` and `finCsvTable`, `layout` the name of the layout. Fails naming the layouts and the readings if there is none. |
@@ -566,6 +572,7 @@ return nothing instead, for the optional parts of a layout.
 | `finLines(text)` | The non-empty, trimmed lines of a text. |
 | `finFields(text, labels, multiline)` | Dictionary label → value of the lines starting with a label (longest label wins); the fields named in `multiline` continue on lines without label. |
 | `finField(fields, label)` | Value of a mandatory field; an optional one is read with `$fields["label"]`. |
+| `finNumber(text)` | **The one number in a text, however it is printed**: `12,5`, `40 Stück`, `1.234,56 EUR`, `EUR 25,10`, `85,40-`. Fails for none or several. |
 | `finDecimal(text)` | German decimal number: `1.267,10`, `- 7,87`. |
 | `finBankAmount(text)`, `finFindBankAmount(text)` | An amount as bank statements print it → `{"amount", "currency"}`: a minus before or behind the number or `S`/`Soll` for a debit, nothing, a plus or `H`/`Haben` for a credit, an optional currency or unit: `12,34-`, `1.234,56 S`, `H 12,34`, `1.000,00 Euro`. The `Find` form returns nothing for another text. |
 | `finMoney(text)` | `EUR 1.267,10` → `{"amount", "currency"}`. |
@@ -576,6 +583,7 @@ return nothing instead, for the optional parts of a layout.
 | `finFindDateTime(text)` | First date with the time of day following it; nothing if there is no time. |
 | `finDays(from, to)` | Number of days from one date to the other (negative if `to` is the earlier one), to check that a date lies in a period. |
 | `finAddDays(date, days)` | The date that number of days later (earlier with a negative number), e.g. the day before the first booking of a statement. |
+| `finFindIsin(text)` | The first ISIN with a correct check digit in a text, e.g. in the cell of a security; nothing if there is none. |
 | `finIsinWkn(text)` | `ISIN (WKN)` or `ISIN <isin> / WKN <wkn>` → `{"isin", "wkn"}`. Checks the form only. |
 | `finIsinValid(text)` | Whether the text is an ISIN with a correct check digit; for a named check. |
 | `finIban(text)` | IBAN without the spaces of its printed groups. Checks the form only. |
