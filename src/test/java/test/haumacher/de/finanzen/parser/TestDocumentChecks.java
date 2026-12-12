@@ -83,6 +83,11 @@ public class TestDocumentChecks extends TestCase {
 			transaction(line(new AccountRef.Iban("DE00123456789012345678"), "1")));
 		assertFails(DocumentChecks.IDENTIFIERS, text,
 			transaction(line(new AccountRef.DepotPosition("1", "XX000TEST011", null, null), "1")));
+		// More than the number was read from its line.
+		for (String wrong : new String[] { "1234567890 Datum 05.03.2031", "1234567890 05.03.2031", "Musterstadt" }) {
+			assertFails(DocumentChecks.IDENTIFIERS, text, transaction(line(new AccountRef.Depot(wrong), "1")));
+		}
+		assertPassed(text, transaction(line(new AccountRef.Depot("123 456/78"), "1")));
 	}
 
 	public void testSnapshots() throws Exception {

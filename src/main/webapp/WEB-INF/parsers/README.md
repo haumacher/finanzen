@@ -523,7 +523,7 @@ place, e.g. `transactions[0].postings[1].value: number expected, found text`.
   starting with `application:`. Every number to book or to compare is printed in the document or
   follows from printed ones (divided by a printed `exchangeRate`; the one posting that closes a
   balanced transaction or is the part between two printed numbers); ISIN and IBAN have correct check
-  digits; quantity * price = value and the positions add up to the total of a snapshot; `statedBalance`
+  digits, a depot number is nothing but a number; quantity * price = value and the positions add up to the total of a snapshot; `statedBalance`
   of consecutive lines follows from the amounts. Artificial fixtures therefore need valid identifiers.
 - A document that does not fit the script at all (a missing anchor or mandatory field, a text that
   is no number) is a parse failure (`Reason.EVALUATION_FAILED`) naming what was not found.

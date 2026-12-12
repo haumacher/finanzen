@@ -45,8 +45,11 @@ public final class DocumentChecks {
 	/** Every number to book or to compare is printed or follows from printed ones. */
 	public static final String NUMBERS = "application: numbers are printed in the document";
 
-	/** The check digits of ISIN and IBAN. */
-	public static final String IDENTIFIERS = "application: check digits of ISIN and IBAN";
+	/** The check digits of ISIN and IBAN, and the form of a depot number. */
+	public static final String IDENTIFIERS = "application: identifiers are valid";
+
+	/** A number, possibly printed in groups, without any other text of its line. */
+	private static final Pattern DEPOT = Pattern.compile("\\p{L}{0,4}\\d+(?:[ /-]?\\d+)*");
 
 	/** Quantity, price, value and total of a snapshot. */
 	public static final String SNAPSHOTS = "application: positions add up";
@@ -219,10 +222,19 @@ public final class DocumentChecks {
 	}
 
 	private static void identifier(Set<String> problems, AccountRef account) {
-		if (account instanceof AccountRef.DepotPosition position) {
+		if (account instanceof AccountRef.Depot depot) {
+			depot(problems, depot.depot());
+		} else if (account instanceof AccountRef.DepotPosition position) {
+			depot(problems, position.depot());
 			isin(problems, position.isin());
 		} else if (account instanceof AccountRef.Iban iban && !ValueParsers.ibanValid(iban.iban())) {
 			problems.add("IBAN " + iban.iban() + " is not valid");
+		}
+	}
+
+	private static void depot(Set<String> problems, String depot) {
+		if (!DEPOT.matcher(depot.strip()).matches()) {
+			problems.add("depot number '" + depot + "' is not a number");
 		}
 	}
 
