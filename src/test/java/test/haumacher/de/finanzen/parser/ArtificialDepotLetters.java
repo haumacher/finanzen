@@ -63,13 +63,18 @@ public final class ArtificialDepotLetters {
 	 */
 	public static byte[] movement(String title, String verb, String voucher, String isin, String quantity, String day,
 			String remark) {
+		return movement(title, verb, voucher, isin, "(TEST01)", quantity, day, remark);
+	}
+
+	private static byte[] movement(String title, String verb, String voucher, String isin, String wkn, String quantity,
+			String day, String remark) {
 		ArtificialPdf pdf = header(new ArtificialPdf(), "1 von 1");
 		pdf.text(66.6f, 283.2f, title).text(66.6f, 295.2f, "Belegnummer " + voucher);
 		pdf.words(66.6f, 320f, "Sehr geehrte Damen und Herren,");
 		pdf.words(66.6f, 344f, "nachstehende Wertpapiere haben wir Ihrem Depot " + verb + ":");
 		pdf.text(66.6f, 368f, "Artificial Tech Fund").text(66.6f, 380f, "Inhaber-Anteile");
 		float y = 392f;
-		for (String[] row : new String[][] { { "ISIN (WKN)", isin + " (TEST01)" }, { "Nominale", quantity },
+		for (String[] row : new String[][] { { "ISIN (WKN)", isin + " " + wkn }, { "Nominale", quantity },
 			{ "Stückart", "Komplette Stücke" }, { "Buchungsdatum", day }, { "Schlusstag", "01.03.2031" } }) {
 			pdf.text(66.6f, y, row[0]).text(200f, y, row[1]);
 			y += 12f;
@@ -82,6 +87,11 @@ public final class ArtificialDepotLetters {
 
 	public static byte[] transferIn(String voucher, String quantity, String day) {
 		return movement("Übertrag Eingang", "gutgeschrieben", voucher, ISIN, quantity, day, "Eingang aus Depotübertrag");
+	}
+
+	/** The incoming side of {@link #exchangeOut(String, String, String)}. */
+	public static byte[] exchangeIn(String voucher, String quantity, String day) {
+		return movement("Umtausch Eingang", "gutgeschrieben", voucher, OTHER, "(TEST02)", quantity, day, "Fondsfusion");
 	}
 
 	public static byte[] exchangeOut(String voucher, String quantity, String day) {

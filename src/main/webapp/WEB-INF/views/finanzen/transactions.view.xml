@@ -99,6 +99,37 @@ Die Gegenbuchung, die die Zuordnung angelegt hat, wird entfernt, und die Buchung
 							</with-result>
 						</with-transaction>
 					</generic-command>
+					<!-- Shares given away in an exchange whose other notice is missing (haumacher.de.finanzen.assign.Exchanges). -->
+					<generic-command name="complete-exchange"
+						image="css:bi bi-arrow-left-right"
+						inputs="selectedTransaction"
+						observed-types="finanzen:Transaction, finanzen:Posting"
+						placement="TOOLBAR"
+					>
+						<label>
+							<en>Add received shares</en>
+							<de>Erhaltene Stücke ergänzen</de>
+						</label>
+						<tooltip>
+							<en>Adds the new security of the exchange by the ratio the document states; it takes over the cost of the old one.</en>
+							<de>Ergänzt das neue Wertpapier des Umtauschs nach dem Verhältnis im Dokument; es übernimmt den Einstand des alten.</de>
+						</tooltip>
+						<executability>
+							<null-input-disabled/>
+							<visible-if expr="finAssignIsExchange($selectedTransaction)"/>
+							<disabled-if expr="finAssignExchangeRefusal($selectedTransaction)"/>
+						</executability>
+						<with-transaction>
+							<commitMessage>
+								<en>Added the received shares of an exchange.</en>
+								<de>Erhaltene Stücke eines Umtauschs ergänzt.</de>
+							</commitMessage>
+							<execute-script function="finAssignCompleteExchange($selectedTransaction)"/>
+							<with-result as="posting">
+								<notify expr="#('{0}: {1} shares added.'@en, '{0}: {1} Stücke ergänzt.'@de).fill($posting.get(`finanzen:Posting#account`).get(`finanzen:Account#name`), $posting.get(`finanzen:Posting#amount`))"/>
+							</with-result>
+						</with-transaction>
+					</generic-command>
 					<generic-command name="delete-transaction"
 						clique="more"
 						image="css:bi bi-trash"

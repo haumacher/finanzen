@@ -14,10 +14,13 @@ import test.haumacher.de.finanzen.AbstractFinanzenTest;
 import com.top_logic.knowledge.service.Transaction;
 import com.top_logic.model.TLObject;
 
+import haumacher.de.finanzen.assign.Assignments;
+import haumacher.de.finanzen.assign.Exchanges;
 import haumacher.de.finanzen.importer.DocumentImporter;
 import haumacher.de.finanzen.importer.Fin;
 import haumacher.de.finanzen.importer.ImportFunctions;
 import haumacher.de.finanzen.importer.OpeningBalances.Outcome;
+import haumacher.de.finanzen.importer.StatedCosts;
 import haumacher.de.finanzen.ledger.Gains;
 import haumacher.de.finanzen.ledger.Positions;
 
@@ -105,6 +108,155 @@ public class TestDepotLettersImport extends AbstractFinanzenTest {
 		Gains.Summary summary = Gains.of(position(ISIN)).summary(null);
 		assertEquals(0, summary.realized(), CENT);
 		assertEquals(900, summary.costBasis(), CENT);
+	}
+
+	private void hold(double quantity, double cost) {
+		upload("bestand.pdf", transferIn("1", String.valueOf(quantity).replace('.', ',') + " Stück", "01.03.2031"));
+		set(postings(Fin.all("Transaction").get(0)).get(0), cost);
+	}
+
+	private void assertExchanged(TLObject in, TLObject out) {
+		for (TLObject document : List.of(in, out)) {
+			assertEquals(error(document), "Parsed", status(document, "parseStatus"));
+		}
+		// The transfer in, and the exchange.
+		assertEquals(2, Fin.all("Transaction").size());
+		assertEquals(0, Gains.of(position(ISIN)).summary(null).costBasis(), CENT);
+		Gains.Position after = Gains.of(position(OTHER));
+		assertEquals(1500, after.summary(null).costBasis(), CENT);
+		assertEquals(0, after.summary(null).realized(), CENT);
+		assertEquals(1, after.lots().lots().size());
+		assertEquals("The day of the first acquisition stays.", "2031-03-01", after.lots().lots().get(0).day().toString());
+		assertEquals(5, Positions.quantity(position(OTHER)), CENT);
+	}
+
+	/** Both sides of an exchange become one transaction, whichever comes first. */
+	public void testExchangeMovesTheCost() {
+		hold(10, 1500);
+		TLObject out = upload("ausgang.pdf", exchangeOut("2", "10,00 Stück", "05.03.2031"));
+		TLObject in = upload("eingang.pdf", exchangeIn("3", "5,00 Stück", "07.03.2031"));
+		assertExchanged(in, out);
+		assertTrue(note(in), note(in).contains("other side of the exchange"));
+
+		// Again: nothing changes.
+		_importer.importDocument(out);
+		_importer.importDocument(in);
+		assertExchanged(in, out);
+
+		// A sale afterwards has the gain since the first acquisition.
+		TLObject exchange = postings(Fin.all("Transaction").get(1)).get(0).tContainer();
+		try (Transaction tx = begin()) {
+			Assignments.undo(List.of(exchange));
+			tx.commit();
+		}
+		assertEquals(3, Fin.all("Transaction").size());
+		assertEquals(0, Gains.of(position(OTHER)).summary(null).costBasis(), CENT);
+	}
+
+	public void testExchangeIncomingFirst() {
+		hold(10, 1500);
+		TLObject in = upload("eingang.pdf", exchangeIn("3", "5,00 Stück", "05.03.2031"));
+		assertEquals("Inconsistent", status(in, "parseStatus"));
+		TLObject out = upload("ausgang.pdf", exchangeOut("2", "10,00 Stück", "05.03.2031"));
+		assertExchanged(in, out);
+	}
+
+	/** Another quantity than the ratio says, or too far away: not the other side. */
+	public void testNoExchange() {
+		hold(10, 1500);
+		upload("ausgang.pdf", exchangeOut("2", "10,00 Stück", "05.03.2031"));
+		TLObject other = upload("eingang.pdf", exchangeIn("3", "6,00 Stück", "05.03.2031"));
+		assertEquals("Inconsistent", status(other, "parseStatus"));
+		TLObject late = upload("spaet.pdf", exchangeIn("4", "5,00 Stück", "25.03.2031"));
+		assertEquals("Inconsistent", status(late, "parseStatus"));
+		assertEquals(4, Fin.all("Transaction").size());
+	}
+
+	/** Without a known cost of the shares given away, the cost of the new ones is still missing. */
+	public void testExchangeWithoutCost() {
+		upload("ausgang.pdf", exchangeOut("2", "10,00 Stück", "05.03.2031"));
+		TLObject in = upload("eingang.pdf", exchangeIn("3", "5,00 Stück", "05.03.2031"));
+		assertEquals("Inconsistent", status(in, "parseStatus"));
+		assertTrue(error(in), error(in).startsWith("Cost missing: 5 of "));
+	}
+
+	/** Only the notice of the shares leaving is there: the other side by its ratio, and the notice later. */
+	public void testCompleteExchange() {
+		hold(10, 1500);
+		TLObject out = upload("ausgang.pdf", exchangeOut("2", "10,00 Stück", "05.03.2031"));
+		TLObject exchange = postings(Fin.all("Transaction").get(1)).get(0).tContainer();
+		assertTrue(Exchanges.refusal(exchange), Exchanges.refusal(exchange).contains("TEST02"));
+		try (Transaction tx = begin()) {
+			TLObject instrument = Fin.create("Instrument");
+			instrument.tUpdateByName("isin", OTHER);
+			instrument.tUpdateByName("wkn", "TEST02");
+			instrument.tUpdateByName("name", "Artificial Balanced Fund");
+			tx.commit();
+		}
+		assertNull(Exchanges.refusal(exchange));
+		try (Transaction tx = begin()) {
+			Exchanges.complete(exchange);
+			tx.commit();
+		}
+		assertEquals(5, Positions.quantity(position(OTHER)), CENT);
+		assertEquals(1500, Gains.of(position(OTHER)).summary(null).costBasis(), CENT);
+		assertNotNull(Exchanges.refusal(exchange));
+
+		TLObject in = upload("eingang.pdf", exchangeIn("3", "5,004 Stück", "07.03.2031"));
+		assertEquals(error(in), "Parsed", status(in, "parseStatus"));
+		assertEquals(5.004, Positions.quantity(position(OTHER)), 0.00001);
+		assertEquals(2, Fin.all("Transaction").size());
+		assertEquals("Parsed", status(out, "parseStatus"));
+	}
+
+	private TLObject snapshotPosition() {
+		return Fin.list(Fin.all("Snapshot").get(0), "positions").iterator().next();
+	}
+
+	/** The cost the bank states goes to the shares that came in without one; their notice is complete then. */
+	public void testStatedCostForSharesWithoutCost() {
+		TLObject in = upload("eingang.pdf", transferIn("1", "10,00 Stück", "04.03.2031"));
+		upload("depotbewertung.csv", valuation("1.000,00", WITH_COST));
+		assertEquals("Inconsistent", status(in, "parseStatus"));
+		TLObject position = snapshotPosition();
+		assertEquals(0, StatedCosts.booked(position), CENT);
+		assertEquals(1500, StatedCosts.difference(position).doubleValue(), CENT);
+		assertNull(StatedCosts.refusal(position));
+
+		assertEquals(1, StatedCosts.take(List.of(position), _importer));
+
+		assertEquals(error(in), "Parsed", status(in, "parseStatus"));
+		assertEquals(1500, Gains.of(position(ISIN)).summary(null).costBasis(), CENT);
+		assertEquals(1, Fin.all("Transaction").size());
+		assertEquals("Balanced", status(Fin.all("Transaction").get(0), "balanceStatus"));
+		assertEquals(0, StatedCosts.take(List.of(position), _importer));
+
+		_importer.importDocument(in);
+		assertEquals(1500, Gains.of(position(ISIN)).summary(null).costBasis(), CENT);
+		assertEquals(2, postings(Fin.all("Transaction").get(0)).size());
+	}
+
+	/** A cost the books have already is corrected by the difference, the facts stay. */
+	public void testStatedCostAsAdjustment() {
+		hold(10, 1200);
+		upload("depotbewertung.csv", valuation("1.000,00", WITH_COST));
+		assertEquals(1, StatedCosts.take(List.of(snapshotPosition()), _importer));
+		assertEquals(1500, Gains.of(position(ISIN)).summary(null).costBasis(), CENT);
+		assertEquals(10, Positions.quantity(position(ISIN)), CENT);
+		assertEquals(0, Gains.of(position(ISIN)).summary(null).realized(), CENT);
+		assertEquals(2, Fin.all("Transaction").size());
+		assertEquals(0, StatedCosts.take(List.of(snapshotPosition()), _importer));
+	}
+
+	/** Another quantity, no stated cost: refused. */
+	public void testStatedCostRefused() {
+		hold(4, 600);
+		upload("depotbewertung.csv", valuation("1.250,00", WITH_COST, WITHOUT_COST));
+		List<TLObject> positions = List.copyOf(Fin.list(Fin.all("Snapshot").get(0), "positions"));
+		assertTrue(StatedCosts.refusal(positions.get(0)), StatedCosts.refusal(positions.get(0)).contains("4"));
+		assertNotNull(StatedCosts.refusal(positions.get(1)));
+		assertEquals(0, StatedCosts.take(positions, _importer));
+		assertEquals(1, Fin.all("Transaction").size());
 	}
 
 	/** A split adds shares without a cost on purpose. */

@@ -242,6 +242,11 @@
 					<property name="wkn" type="tl.core:String"/>
 					<property name="name" type="tl.core:String" mandatory="true"/>
 					<reference name="kind" type="finanzen:InstrumentKind"/>
+					<!--
+						The security this one is a part of, e.g. the share of a rights line a dividend with a
+						choice is paid on: its income, costs and taxes count for that security (Gains).
+					-->
+					<reference name="belongsTo" type="Instrument"/>
 				</attributes>
 			</class>
 

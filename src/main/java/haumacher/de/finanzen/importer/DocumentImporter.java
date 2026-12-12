@@ -472,7 +472,9 @@ public class DocumentImporter {
 	 * {@link #openingBalances(TLObject)} for a result that is already parsed.
 	 */
 	public OpeningBalances.Outcome openingBalances(TLObject document, ParseResult result) {
-		OpeningBalances.Outcome outcome = book(document, new BookingStep(document, result).takeOpeningBalances());
+		BookingStep step = new BookingStep(document, result).takeOpeningBalances();
+		OpeningBalances.Outcome outcome = book(document, step);
+		importExplained(step);
 		return outcome != null ? outcome
 			: OpeningBalances.Outcome.refused("internal error while booking, see the reason of the import.");
 	}
@@ -512,7 +514,18 @@ public class DocumentImporter {
 	 * {@link BookingStep}.
 	 */
 	public void book(TLObject document, ParseResult result) {
-		book(document, new BookingStep(document, result));
+		BookingStep step = new BookingStep(document, result);
+		book(document, step);
+		importExplained(step);
+	}
+
+	/** Imports the documents again whose result the given step completed: their status may have changed. */
+	private void importExplained(BookingStep step) {
+		for (TLObject other : step.explained()) {
+			if (other.tValid()) {
+				importDocument(other);
+			}
+		}
 	}
 
 	/**

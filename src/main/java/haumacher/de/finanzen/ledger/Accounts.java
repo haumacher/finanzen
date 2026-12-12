@@ -235,7 +235,7 @@ public final class Accounts {
 		return locale == null ? Locale.getDefault() : locale;
 	}
 
-	static TLObject parent(TLObject account) {
+	public static TLObject parent(TLObject account) {
 		return (TLObject) account.tValueByName("parent");
 	}
 

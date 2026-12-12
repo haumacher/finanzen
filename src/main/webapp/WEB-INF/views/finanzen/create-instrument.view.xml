@@ -23,6 +23,7 @@
 			<field attribute="isin"/>
 			<field attribute="wkn"/>
 			<field attribute="kind"/>
+			<field attribute="belongsTo"/>
 			<commands>
 				<generic-command name="create"
 					image="css:bi bi-check-lg"

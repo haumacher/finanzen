@@ -192,6 +192,7 @@
 								<field attribute="isin"/>
 								<field attribute="wkn"/>
 								<field attribute="kind"/>
+								<field attribute="belongsTo"/>
 							</form>
 						</panel>
 					</tab>

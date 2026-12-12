@@ -682,6 +682,48 @@ public class TestGains extends AbstractFinanzenTest {
 		assertNull(script("i -> finGainUnrealized($i)", _bond));
 	}
 
+	/** Income on a rights line counts for the share it belongs to. */
+	public void testInstrumentBelongsToAnother() {
+		TLObject position = position(_depot, _share);
+		buy(position, LocalDate.of(2031, 1, 10), 10, 100);
+		TLObject rights = instrument("Test AG Dividendenrecht", "DE000TEST003");
+		book(null, LocalDate.of(2031, 6, 1), named(_dividends, -25, rights));
+		assertEquals(0, Gains.summary(position, null).income(), 0.001);
+		assertEquals(25, Gains.summary(rights, null).income(), 0.001);
+
+		set(rights, "belongsTo", _share);
+		assertEquals(25, Gains.summary(position, null).income(), 0.001);
+		assertEquals(25, Gains.summary(_share, null).income(), 0.001);
+		assertEquals("Counted once.", 0, Gains.summary(rights, null).income(), 0.001);
+
+		// A circle is no endless loop.
+		set(_share, "belongsTo", rights);
+		Gains.summary(position, null);
+		set(_share, "belongsTo", null);
+	}
+
+	/** Shares exchanged and back again: the cost goes both ways. */
+	public void testExchangeThereAndBack() {
+		TLObject share = position(_depot, _share);
+		TLObject bond = position(_depot, _bond);
+		buy(share, LocalDate.of(2031, 1, 10), 10, 100);
+		buy(share, LocalDate.of(2031, 2, 10), 10, 200);
+		book("Transfer", LocalDate.of(2031, 3, 1), p(share, -15, 0), p(bond, 30, 0));
+		// 10 x 100 + 5 x 200.
+		assertEquals(2000, Gains.summary(bond, null).costBasis(), 0.001);
+		assertEquals(1000, Gains.summary(share, null).costBasis(), 0.001);
+		assertEquals(2, Gains.of(bond).lots().lots().size());
+
+		book("Transfer", LocalDate.of(2031, 4, 1), p(bond, -20, 0), p(share, 10, 0));
+		// The first bond lot: 20 of 30 came from the 10 shares at 100.
+		assertEquals(1000, Gains.summary(bond, null).costBasis(), 0.001);
+		assertEquals(2000, Gains.summary(share, null).costBasis(), 0.001);
+		// They are the oldest again.
+		sell(share, LocalDate.of(2031, 5, 1), 10, 150);
+		assertEquals(500, Gains.summary(share, null).realized(), 0.001);
+		assertEquals(1000, Gains.lotsAt(share, LocalDate.of(2031, 3, 15)).costBasis(), 0.001);
+	}
+
 	public static Test suite() {
 		return suite(TestGains.class);
 	}

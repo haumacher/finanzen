@@ -701,6 +701,25 @@ TL-Script `finGain…` bereit).
   das ist auch bei Prozentnotiz und Fremdwährungskurs EUR –, sonst sein Kurs);
   das Kursdatum ist der Stichtag dieses Snapshots. Ohne Bestand oder ohne
   Kurs gibt es keinen (leer, nicht 0).
+- **Umtausch, Fondsfusion** (#24): Die Bank schickt je Seite ein Dokument. Der
+  Import legt beide Seiten in **eine** Buchung (gleiches Depot, höchstens 10
+  Tage auseinander, der Grund der einen Seite nennt WKN oder ISIN der anderen,
+  das genannte Verhältnis passt, genau ein Treffer; `Exchanges`). Das neue
+  Wertpapier übernimmt dann die Lose des alten mit Anschaffungstagen und
+  Einstand - berechnet, nicht gespeichert; ein eingetragener Wert geht vor.
+  Fehlt das Dokument der neuen Stücke, ergänzt „Erhaltene Stücke ergänzen“ im
+  Journal sie nach dem Verhältnis; kommt es später, wird es wiedererkannt.
+  „Zuordnung zurücknehmen“ trennt beide Seiten wieder.
+- **Einstand laut Bank** (#24, `StatedCosts`): Nennt ein Snapshot Einstandswerte
+  (Depotbewertung), stellt der Reiter „Einstand“ im Bestandsabgleich sie dem
+  Einstand der Bücher an diesem Tag gegenüber. Für die gewählten Positionen
+  bucht „Einstand übernehmen“ den Unterschied gegen das Eigenkapitalkonto der
+  Anfangsbestände: als Wert der Stücke, die ohne Einstand eingingen (ihr
+  Dokument ist damit vollständig), sonst als Korrektur ohne Stückzahl am
+  Stichtag. Bei abweichender Stückzahl wird nichts übernommen.
+- **Gehört zu** (`Instrument.belongsTo`, #24): Erträge, Kosten und Steuern eines
+  Wertpapiers, das zu einem anderen gehört (das Recht, auf das eine
+  Wahldividende gezahlt wird), zählen bei diesem.
 - **Sonderfälle**: Anfangsbestand (Buchungsart `Opening`, sein Wert ist der
   Einstand; aus einem Auszug übernommen – „Als Anfangsbestand übernehmen“,
   siehe Import-Pipeline – ist das der Kurswert am Stichtag, Gewinne zählen
@@ -847,6 +866,7 @@ Institution                   Stammdatum der Konten (nicht Teil der Kontenhierar
 
 Instrument                    ISIN-keyed
   isin, wkn, name, kind (Stock | Fund | ETF | Bond | Certificate | Other)
+  belongsTo    Instrument?     das Wertpapier, bei dem dieses zählt (z. B. Aktie zu einem Dividendenrecht)
 
 Document                      Quelldokument oder Beleg
   fileName, uploadedAt, mimeType

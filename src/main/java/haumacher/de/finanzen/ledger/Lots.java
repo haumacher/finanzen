@@ -6,7 +6,9 @@ package haumacher.de.finanzen.ledger;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * The lots of one position by the rule "first in, first out": what was acquired first is disposed of
@@ -20,6 +22,7 @@ import java.util.List;
  * it consumed.</li>
  * <li>{@link #transferOut A transfer out} consumes the oldest lots at their cost: no gain but its own
  * costs.</li>
+ * <li>{@link #inherit An exchange} moves the lots of the shares given away to the ones received.</li>
  * <li>{@link #split A split} changes the quantity of all open lots by one factor; their cost stays,
  * so the cost per unit changes.</li>
  * <li>{@link #adjust An adjustment} changes the cost of the open lots without changing their
@@ -88,6 +91,20 @@ public final class Lots {
 		// Pure data.
 	}
 
+	/**
+	 * What a disposal took from one lot.
+	 *
+	 * @param day
+	 *        The day the lot was acquired.
+	 * @param quantity
+	 *        The quantity taken.
+	 * @param cost
+	 *        Its cost.
+	 */
+	public record Slice(LocalDate day, double quantity, double cost) {
+		// Pure data.
+	}
+
 	private static final class Open {
 		final Object _key;
 
@@ -119,6 +136,8 @@ public final class Lots {
 
 	private final List<Disposal> _disposals = new ArrayList<>();
 
+	private final Map<Object, List<Slice>> _slices = new IdentityHashMap<>();
+
 	private double _uncovered;
 
 	/**
@@ -134,6 +153,40 @@ public final class Lots {
 	}
 
 	/**
+	 * Shares that came in exchange for others take over the lots given away: their days and their
+	 * cost, the quantity scaled to what came in. They take their place by the day of the first
+	 * acquisition.
+	 *
+	 * @param quantity
+	 *        The quantity that came in (positive).
+	 * @param slices
+	 *        What was given away for it, not empty.
+	 * @param costs
+	 *        The costs of the exchange itself, shared by quantity.
+	 */
+	public void inherit(Object key, double quantity, List<Slice> slices, double costs) {
+		double given = slices.stream().mapToDouble(Slice::quantity).sum();
+		for (Slice slice : slices) {
+			double share = slice.quantity() / given;
+			Open lot = new Open(key, slice.day(), quantity * share, slice.cost() + costs * share);
+			int index = 0;
+			while (index < _lots.size() && !after(_lots.get(index)._day, slice.day())) {
+				index++;
+			}
+			_lots.add(index, lot);
+		}
+	}
+
+	private static boolean after(LocalDate day, LocalDate other) {
+		return day != null && other != null && day.isAfter(other);
+	}
+
+	/** What the disposal with the given key took from the lots, empty if it took nothing. */
+	public List<Slice> slices(Object key) {
+		return _slices.getOrDefault(key, List.of());
+	}
+
+	/**
 	 * A sale consumes the oldest lots.
 	 *
 	 * @param quantity
@@ -143,7 +196,7 @@ public final class Lots {
 	 * @return The disposal with its gain.
 	 */
 	public Disposal sell(Object key, LocalDate day, double quantity, double proceeds) {
-		double[] consumed = consume(quantity);
+		double[] consumed = consume(key, quantity);
 		Disposal disposal = new Disposal(key, day, quantity, proceeds, consumed[0], proceeds - consumed[0], consumed[1], false);
 		_disposals.add(disposal);
 		return disposal;
@@ -159,7 +212,7 @@ public final class Lots {
 	 * @return The disposal.
 	 */
 	public Disposal transferOut(Object key, LocalDate day, double quantity, double costs) {
-		double[] consumed = consume(quantity);
+		double[] consumed = consume(key, quantity);
 		Disposal disposal = new Disposal(key, day, quantity, consumed[0], consumed[0], -costs, consumed[1], true);
 		_disposals.add(disposal);
 		return disposal;
@@ -180,7 +233,7 @@ public final class Lots {
 			if (delta > 0) {
 				open(key, day, delta, 0);
 			} else {
-				consume(-delta);
+				consume(key, -delta);
 			}
 			return false;
 		}
@@ -219,7 +272,8 @@ public final class Lots {
 	}
 
 	/** Consumes the oldest lots; returns the cost consumed and the quantity no lot was there for. */
-	private double[] consume(double quantity) {
+	private double[] consume(Object key, double quantity) {
+		List<Slice> slices = _slices.computeIfAbsent(key, x -> new ArrayList<>());
 		double open = quantity;
 		double cost = 0;
 		for (Open lot : _lots) {
@@ -231,12 +285,14 @@ public final class Lots {
 			}
 			if (lot._remaining - open < Positions.QUANTITY_TOLERANCE) {
 				// The rest of the lot, with all of its cost: no remainder of a rounding stays behind.
+				slices.add(new Slice(lot._day, lot._remaining, lot._remainingCost));
 				open -= lot._remaining;
 				cost += lot._remainingCost;
 				lot._remaining = 0;
 				lot._remainingCost = 0;
 			} else {
 				double part = lot._remainingCost * open / lot._remaining;
+				slices.add(new Slice(lot._day, open, part));
 				cost += part;
 				lot._remaining -= open;
 				lot._remainingCost -= part;

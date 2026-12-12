@@ -262,4 +262,54 @@ public class ImportFunctions extends TLScriptFunctions {
 			throw new UncheckedIOException(ex);
 		}
 	}
+
+	/**
+	 * What the shares of a snapshot position cost according to the books, at the end of its day.
+	 *
+	 * @param position
+	 *        The <code>finanzen:SnapshotPosition</code>.
+	 */
+	@SideEffectFree
+	public static double bookedCost(@Mandatory TLObject position) {
+		return StatedCosts.booked(position);
+	}
+
+	/**
+	 * The cost the bank states for a snapshot position minus the one of the books, nothing if the bank
+	 * states none.
+	 *
+	 * @param position
+	 *        The <code>finanzen:SnapshotPosition</code>.
+	 */
+	@SideEffectFree
+	public static Double costDifference(@Mandatory TLObject position) {
+		return StatedCosts.difference(position);
+	}
+
+	/**
+	 * Why the cost the bank states for a snapshot position cannot be taken over, nothing if it can.
+	 *
+	 * @param position
+	 *        The <code>finanzen:SnapshotPosition</code>.
+	 */
+	@SideEffectFree
+	public static String costRefusal(@Mandatory TLObject position) {
+		return StatedCosts.refusal(position);
+	}
+
+	/**
+	 * Takes over what the bank states as cost of the given snapshot positions, see
+	 * {@link StatedCosts}. Commits by itself.
+	 *
+	 * @param positions
+	 *        The <code>finanzen:SnapshotPosition</code>s.
+	 * @return The number of positions whose cost was changed.
+	 */
+	public static double takeCosts(@Mandatory Object positions) {
+		List<TLObject> list = new ArrayList<>();
+		for (Object position : positions instanceof Collection<?> all ? all : List.of(positions)) {
+			list.add((TLObject) position);
+		}
+		return StatedCosts.take(list, new DocumentImporter());
+	}
 }

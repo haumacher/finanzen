@@ -275,4 +275,38 @@ public class AssignFunctions extends TLScriptFunctions {
 		}
 		return result;
 	}
+
+	/**
+	 * Whether a transaction has only the shares leaving in an exchange of securities.
+	 *
+	 * @param transaction
+	 *        The transaction, nothing if none is selected.
+	 */
+	@SideEffectFree
+	public static boolean isExchange(TLObject transaction) {
+		return Exchanges.isExchange(transaction);
+	}
+
+	/**
+	 * Why the incoming side of an exchange of securities cannot be added to a transaction, nothing if
+	 * it can.
+	 *
+	 * @param transaction
+	 *        The transaction of the shares leaving, nothing if none is selected.
+	 */
+	@SideEffectFree
+	public static String exchangeRefusal(TLObject transaction) {
+		return Exchanges.refusal(transaction);
+	}
+
+	/**
+	 * Adds the incoming side of an exchange of securities whose notice is missing. Does not commit.
+	 *
+	 * @param transaction
+	 *        The transaction of the shares leaving.
+	 * @return The new posting.
+	 */
+	public static TLObject completeExchange(@Mandatory TLObject transaction) {
+		return Exchanges.complete(transaction);
+	}
 }

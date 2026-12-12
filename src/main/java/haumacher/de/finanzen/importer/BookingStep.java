@@ -26,9 +26,12 @@ import com.top_logic.model.TLObject;
 import com.top_logic.util.Resources;
 
 import haumacher.de.finanzen.assign.Assignments;
+import haumacher.de.finanzen.assign.Exchanges;
 import haumacher.de.finanzen.importer.BookingTexts.Agreement;
 import haumacher.de.finanzen.ledger.Accounts;
 import haumacher.de.finanzen.ledger.BalanceStatusRule;
+import haumacher.de.finanzen.ledger.Gains;
+import haumacher.de.finanzen.ledger.Lots;
 import haumacher.de.finanzen.ledger.PostingOrder;
 import haumacher.de.finanzen.ledger.PostingSources;
 import haumacher.de.finanzen.parser.result.AccountRef;
@@ -212,6 +215,9 @@ public class BookingStep {
 	/** The postings this run created or recognized as a line of the document. */
 	private final Set<TLObject> _own = Collections.newSetFromMap(new IdentityHashMap<>());
 
+	/** See {@link #explained()}. */
+	private final Set<TLObject> _explained = new LinkedHashSet<>();
+
 	/** The account of each proposed posting. */
 	private final Map<ProposedPosting, TLObject> _accounts = new IdentityHashMap<>();
 
@@ -356,6 +362,7 @@ public class BookingStep {
 		if (_result.transactions().isEmpty() && _result.snapshots().isEmpty()) {
 			note("The document states nothing to book: no movement and no balance.");
 		}
+		exchanges();
 		differences.addAll(withoutCost());
 		// The reconciliations are the safety net of the recognition above: they run after it.
 		for (ProposedSnapshot snapshot : _result.snapshots()) {
@@ -386,6 +393,33 @@ public class BookingStep {
 			+ ". They are marked with the rule; \"Undo assignment\" in the journal takes it back.");
 	}
 
+	/** Puts the other side of an exchange this document states one side of into one transaction with it. */
+	private void exchanges() {
+		for (TLObject posting : new ArrayList<>(_own)) {
+			TLObject partner = Exchanges.partner(posting);
+			if (partner == null) {
+				continue;
+			}
+			Exchanges.merge(posting, partner);
+			note("The other side of the exchange was found: both are one transaction now, the incoming shares take over"
+				+ " the cost of the ones given away. \"Undo assignment\" in the journal separates them.");
+			for (TLObject source : PostingSources.of(partner)) {
+				TLObject document = (TLObject) source.tValueByName("document");
+				if (document != null && document != _document) {
+					_explained.add(document);
+				}
+			}
+		}
+	}
+
+	/**
+	 * The other documents whose result this run completed: their status is computed again by an import
+	 * of their own.
+	 */
+	public Set<TLObject> explained() {
+		return _explained;
+	}
+
 	/**
 	 * Shares that came into a position without a value: the document states a quantity only (a
 	 * transfer into the depot, the incoming side of an exchange). They are booked, so that the
@@ -411,10 +445,15 @@ public class BookingStep {
 				|| (kind != null && "Split".equals(kind.getName()))) {
 				continue;
 			}
+			if (Gains.inherited(posting).stream().mapToDouble(Lots.Slice::cost).sum() >= BalanceStatusRule.TOLERANCE) {
+				// The other side of an exchange brings its cost.
+				continue;
+			}
 			String what = plain(Math.abs(amount)) + " of " + describe(instrument) + " on " + PostingOrder.day(posting);
 			if (amount > 0) {
 				result.add("Cost missing: " + what + " came into the position, the document does not state what they cost."
-					+ " Enter the cost as the value of the posting in the transaction and run the import again;"
+					+ " Take over the cost a valuation of the bank states (Snapshots, tab \"Cost\"), or enter it as the value"
+					+ " of the posting in the transaction and run the import again;"
 					+ " until then gains count them with a cost of 0.");
 			} else if (kind != null && "Transfer".equals(kind.getName())) {
 				note(what + " left the position without a value: the gains take them out at the cost of the oldest lots,"
@@ -997,6 +1036,13 @@ public class BookingStep {
 		}
 		for (ProposedPosting line : ordered) {
 			TLObject account = _accounts.get(line);
+			TLObject expected = Exchanges.expected(account, line.amount().doubleValue(), known(days(line)));
+			if (expected != null && !_own.contains(expected)) {
+				// The quantity was computed from a rounded ratio, the notice states it.
+				expected.tUpdateByName("amount", number(line.amount()));
+				recognized(line, expected);
+				continue;
+			}
 			// The postings an assignment created on the account with the amount of the line.
 			List<TLObject> halves = new ArrayList<>();
 			for (TLObject posting : booked(account).withAmount(line.amount().doubleValue())) {
@@ -1009,12 +1055,7 @@ public class BookingStep {
 				continue;
 			}
 			List<TLObject> postings = PostingOrder.sorted(halves);
-			Set<LocalDate> days = new LinkedHashSet<>();
-			for (LocalDate day : days(line)) {
-				if (day != null) {
-					days.add(day);
-				}
-			}
+			Set<LocalDate> days = known(days(line));
 			long nearest = Long.MAX_VALUE;
 			List<TLObject> candidates = new ArrayList<>();
 			for (TLObject posting : postings) {
@@ -1035,6 +1076,16 @@ public class BookingStep {
 				_transferTies.add(line);
 			}
 		}
+	}
+
+	private static Set<LocalDate> known(LocalDate[] days) {
+		Set<LocalDate> result = new LinkedHashSet<>();
+		for (LocalDate day : days) {
+			if (day != null) {
+				result.add(day);
+			}
+		}
+		return result;
 	}
 
 	private void recognized(ProposedPosting proposed, TLObject posting) {
@@ -1590,7 +1641,7 @@ public class BookingStep {
 	 * category key. The name is only a first label: the account is found again by its identifier of
 	 * kind <code>Category</code>, so the user may rename it.
 	 */
-	private static String categoryName(String category) {
+	static String categoryName(String category) {
 		ResKey key = ResKey.fallback(ResKey.legacy(CATEGORY_NAME_PREFIX + category), ResKey.text(category));
 		return Resources.getInstance().getString(key);
 	}

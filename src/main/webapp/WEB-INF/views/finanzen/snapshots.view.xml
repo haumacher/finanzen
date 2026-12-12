@@ -4,12 +4,15 @@
 	The snapshots: reference balances of an account at a date with their positions - what the
 	balances computed from the postings are checked against. A snapshot is always taken from a
 	document by the import (Snapshot#sourceDocument is mandatory), so this view offers no creation.
+	The tab "Cost" compares what the bank states as cost of the positions with the books.
 -->
 <view>
 	<channels>
 		<channel name="selectedSnapshot"
 			type="finanzen:Snapshot"
 		/>
+		<!-- The positions whose stated cost shall be taken over. -->
+		<channel name="selectedPositions"/>
 	</channels>
 	<adaptive-detail id="main"
 		label="$entry.get(`finanzen:Snapshot#account`).get(`finanzen:Account#name`)"
@@ -68,30 +71,148 @@
 			</panel>
 		</selector>
 		<detail size="50">
-			<panel id="detail-panel">
-				<title>
-					<en>Snapshot</en>
-					<de>Snapshot</de>
-				</title>
-				<form id="form"
-					input="selectedSnapshot"
-					with-inset="true"
-				>
-					<field attribute="account"/>
-					<field attribute="snapshotDate"/>
-					<field attribute="totalValue"/>
-					<field attribute="sourceDocument"/>
-					<composition-table attribute="positions">
-						<columns>
-							<column attribute="instrument"/>
-							<column attribute="quantity"/>
-							<column attribute="price"/>
-							<column attribute="value"/>
-							<column attribute="costValue"/>
-						</columns>
-					</composition-table>
-				</form>
-			</panel>
+			<tab-bar id="detail-tabs"
+				active-tab="details"
+			>
+				<tabs>
+					<tab id="details"
+						route="none"
+					>
+						<label>
+							<en>Snapshot</en>
+							<de>Snapshot</de>
+						</label>
+						<panel id="detail-panel">
+							<title>
+								<en>Snapshot</en>
+								<de>Snapshot</de>
+							</title>
+							<form id="form"
+								input="selectedSnapshot"
+								with-inset="true"
+							>
+								<field attribute="account"/>
+								<field attribute="snapshotDate"/>
+								<field attribute="totalValue"/>
+								<field attribute="sourceDocument"/>
+								<composition-table attribute="positions">
+									<columns>
+										<column attribute="instrument"/>
+										<column attribute="quantity"/>
+										<column attribute="price"/>
+										<column attribute="value"/>
+										<column attribute="costValue"/>
+									</columns>
+								</composition-table>
+							</form>
+						</panel>
+					</tab>
+					<!--
+						What the bank states as cost of the positions (a depot valuation) beside the cost of the
+						books on that day; the user takes over the chosen ones
+						(haumacher.de.finanzen.importer.StatedCosts).
+					-->
+					<tab id="costs"
+						route="none"
+					>
+						<label>
+							<en>Cost</en>
+							<de>Einstand</de>
+						</label>
+						<panel id="costs-panel">
+							<title>
+								<en>Cost according to the bank</en>
+								<de>Einstand laut Bank</de>
+							</title>
+							<commands>
+								<generic-command name="take-costs"
+									image="css:bi bi-check2-square"
+									inputs="selectedPositions"
+									placement="TOOLBAR"
+								>
+									<label>
+										<en>Take over cost</en>
+										<de>Einstand übernehmen</de>
+									</label>
+									<tooltip>
+										<en>Books the difference to the cost the bank states for the selected positions. The quantity stays.</en>
+										<de>Bucht für die ausgewählten Positionen den Unterschied zum Einstand laut Bank. Die Stückzahl bleibt.</de>
+									</tooltip>
+									<executability>
+										<disabled-if expr="if(toSet($selectedPositions).filter(p -&gt; finImportCostRefusal($p) == null).isEmpty(), #('Select positions whose cost differs.'@en, 'Wählen Sie Positionen aus, deren Einstand abweicht.'@de), null)"/>
+									</executability>
+									<access>
+										<create type="finanzen:Transaction"/>
+									</access>
+									<!-- The function commits by itself, so it runs outside of a transaction. -->
+									<execute-script function="finImportTakeCosts($selectedPositions)">
+										<with-result as="count">
+											<notify expr="#('The cost of {0} position(s) was taken over.'@en, 'Der Einstand von {0} Position(en) wurde übernommen.'@de).fill(round($count))"/>
+										</with-result>
+									</execute-script>
+								</generic-command>
+							</commands>
+							<table id="costs-table"
+								inputs="selectedSnapshot"
+								observed-types="finanzen:Snapshot, finanzen:Transaction, finanzen:Posting"
+								selection="selectedPositions"
+								selection-mode="multi"
+								types="finanzen:SnapshotPosition"
+							>
+								<columns>
+									<column attribute="instrument"/>
+									<column
+										attribute="quantity"
+										hide-when-compact="true"
+									/>
+										<computed-column name="booked"
+										type="tl.core:Double"
+									>
+										<label>
+											<en>Books</en>
+											<de>Bücher</de>
+										</label>
+										<tooltip>#('Cost basis of the shares held at the end of that day.'@en, 'Einstand der an diesem Tag gehaltenen Stücke.'@de)</tooltip>
+										<value>finImportBookedCost($row)</value>
+										<annotations>
+											<format>
+												<decimal pattern="#,##0.00"/>
+											</format>
+										</annotations>
+									</computed-column>
+									<column attribute="costValue"/>
+											<computed-column name="difference"
+										type="tl.core:Double"
+									>
+										<label>
+											<en>Difference</en>
+											<de>Differenz</de>
+										</label>
+										<tooltip>#('Bank minus books.'@en, 'Bank minus Bücher.'@de)</tooltip>
+										<value>finImportCostDifference($row)</value>
+										<annotations>
+											<format>
+												<decimal pattern="#,##0.00"/>
+											</format>
+										</annotations>
+									</computed-column>
+									<computed-column name="hint"
+										hide-when-compact="true"
+										type="tl.core:String"
+									>
+										<label>
+											<en>Note</en>
+											<de>Hinweis</de>
+										</label>
+										<value>finImportCostRefusal($row)</value>
+									</computed-column>
+								</columns>
+								<rows>$selectedSnapshot == null ? [] : $selectedSnapshot.get(`finanzen:Snapshot#positions`)</rows>
+							</table>
+						</panel>
+					</tab>
+				</tabs>
+			</tab-bar>
 		</detail>
 	</adaptive-detail>
 </view>

@@ -5,6 +5,7 @@ package haumacher.de.finanzen.ledger;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.Date;
 import java.util.IdentityHashMap;
@@ -42,6 +43,9 @@ import haumacher.de.finanzen.importer.Fin;
  * <li>In a transaction of the kind <code>Transfer</code>, a negative amount is a transfer out: the
  * lots leave at their cost, without a gain (only the costs of the transfer are a loss). The value
  * posted is not looked at.</li>
+ * <li>In such a transaction, an incoming posting of another security without a value takes over the
+ * lots given away, with their days and their cost: an exchange or a merger of funds
+ * ({@link #inherited(TLObject)}). A value entered for it wins.</li>
  * <li>In a transaction of the kind <code>Split</code>, the amount changes the quantity of the open
  * lots by one factor; their cost stays. A value posted with it changes the cost.</li>
  * <li>A posting without amount but with a value changes the cost of the open lots (a repayment of
@@ -70,7 +74,8 @@ import haumacher.de.finanzen.importer.Fin;
  * of the position: negative when paid with a buy, positive when received with a sale - not a part
  * of cost or proceeds.</li>
  * <li><b>Outside of a trade</b> (a dividend, a distribution, a fee for holding the security), a
- * posting belongs to a position if it names the instrument: to the position of that instrument in
+ * posting belongs to a position if it names the instrument, or one that belongs to it
+ * (<code>Instrument.belongsTo</code>, a rights line): to the position of that instrument in
  * the depot its document belongs to (<code>Document.account</code>); without that, to the only
  * position of the instrument there is. With several positions and no document saying which, it
  * belongs to none of them and counts for the instrument only.</li>
@@ -382,14 +387,94 @@ public final class Gains {
 	 *        A <code>finanzen:Account</code> bound to an instrument.
 	 */
 	public static Position of(TLObject position) {
-		Position result = new Position(position);
+		Position result = trades(position, null, null, identitySet());
 		TLObject instrument = (TLObject) position.tValueByName("instrument");
 		if (instrument == null) {
+			return result;
+		}
+		for (TLObject posting : named(instrument)) {
+			if (position(posting) == position) {
+				addNamed(result, posting);
+			}
+		}
+		return result;
+	}
+
+	/**
+	 * The lots of a position as they were at the end of a day.
+	 *
+	 * @param position
+	 *        A <code>finanzen:Account</code> bound to an instrument.
+	 */
+	public static Lots lotsAt(TLObject position, LocalDate day) {
+		return trades(position, day, null, identitySet()).lots();
+	}
+
+	/**
+	 * What the shares of a posting take over from the shares given away for them: in a transaction of
+	 * the kind <code>Transfer</code>, an incoming posting without a value whose counterpart is an
+	 * outgoing posting of another security (an exchange, a merger of funds). A value the user entered
+	 * wins.
+	 *
+	 * @return What was given away, empty if the posting is none of that or the books know no lot of
+	 *         the other security.
+	 */
+	public static List<Lots.Slice> inherited(TLObject posting) {
+		return inherited(posting, identitySet());
+	}
+
+	private static List<Lots.Slice> inherited(TLObject posting, Set<TLObject> visited) {
+		TLObject transaction = posting.tContainer();
+		if (transaction == null || !"Transfer".equals(kind(transaction)) || number(posting, "amount") <= 0
+			|| Math.abs(number(posting, "value")) >= CENT_TOLERANCE) {
+			return List.of();
+		}
+		List<TLObject> given = new ArrayList<>();
+		for (TLObject other : securityPostings(transaction, null)) {
+			if (other == posting) {
+				continue;
+			}
+			if (number(other, "amount") > 0) {
+				// Two securities came in: nobody says which part of the cost is whose.
+				return List.of();
+			}
+			given.add(other);
+		}
+		List<Lots.Slice> result = new ArrayList<>();
+		for (TLObject other : given) {
+			if (visited.add(other)) {
+				TLObject account = (TLObject) other.tValueByName("account");
+				result.addAll(trades(account, null, other, visited).lots().slices(other));
+			}
+		}
+		return result;
+	}
+
+	private static Set<TLObject> identitySet() {
+		return Collections.newSetFromMap(new IdentityHashMap<>());
+	}
+
+	/**
+	 * Computes what the postings on the position account say.
+	 *
+	 * @param until
+	 *        The last day to look at, <code>null</code> for all.
+	 * @param last
+	 *        The last posting to look at, <code>null</code> for all.
+	 * @param visited
+	 *        The outgoing postings whose lots are being computed, against a circle.
+	 */
+	private static Position trades(TLObject position, LocalDate until, TLObject last, Set<TLObject> visited) {
+		Position result = new Position(position);
+		if (position.tValueByName("instrument") == null) {
 			return result;
 		}
 		for (TLObject posting : ordered(position)) {
 			TLObject transaction = posting.tContainer();
 			LocalDate day = PostingOrder.day(posting);
+			if (until != null && day != null && day.isAfter(until)) {
+				break;
+			}
 			double amount = number(posting, "amount");
 			double value = number(posting, "value");
 			double costs = share(transaction, posting, Role.COST);
@@ -412,7 +497,12 @@ public final class Gains {
 					result._lots.adjust(posting, day, value + costs);
 				}
 			} else if (amount > 0) {
-				result._lots.open(posting, day, amount, value + costs);
+				List<Lots.Slice> inherited = inherited(posting, visited);
+				if (inherited.isEmpty()) {
+					result._lots.open(posting, day, amount, value + costs);
+				} else {
+					result._lots.inherit(posting, amount, inherited, costs);
+				}
 			} else if ("Transfer".equals(kind)) {
 				result._lots.transferOut(posting, day, -amount, costs);
 			} else {
@@ -425,10 +515,34 @@ public final class Gains {
 			add(trade ? result._tradeCosts : result._otherCosts, day, costs);
 			add(result._taxes, day, taxes);
 			add(result._income, day, income);
+			if (posting == last) {
+				break;
+			}
 		}
-		for (TLObject posting : named(instrument)) {
-			if (position(posting) == position) {
-				addNamed(result, posting);
+		return result;
+	}
+
+	/**
+	 * The security something is counted for: the one the given one belongs to
+	 * (<code>Instrument.belongsTo</code>, e.g. the share of a rights line), or else itself.
+	 */
+	public static TLObject main(TLObject instrument) {
+		Set<TLObject> seen = identitySet();
+		TLObject current = instrument;
+		while (current != null && seen.add(current) && current.tValueByName("belongsTo") != null) {
+			current = (TLObject) current.tValueByName("belongsTo");
+		}
+		return current;
+	}
+
+	/** The instrument and those that belong to it. */
+	private static List<TLObject> family(TLObject instrument) {
+		List<TLObject> result = new ArrayList<>(List.of(instrument));
+		for (int n = 0; n < result.size(); n++) {
+			for (TLObject other : Fin.referers(result.get(n), "Instrument", "belongsTo")) {
+				if (other.tValid() && !result.contains(other)) {
+					result.add(other);
+				}
 			}
 		}
 		return result;
@@ -476,13 +590,19 @@ public final class Gains {
 	 */
 	private static List<TLObject> named(TLObject instrument) {
 		List<TLObject> result = new ArrayList<>();
-		for (TLObject posting : Fin.referers(instrument, "Posting", "instrument")) {
-			TLObject transaction = posting.tValid() ? posting.tContainer() : null;
-			if (transaction == null || isPosition((TLObject) posting.tValueByName("account"))) {
-				continue;
-			}
-			if (securityPostings(transaction, instrument).isEmpty()) {
-				result.add(posting);
+		if (main(instrument) != instrument) {
+			// Counted for the security it belongs to.
+			return result;
+		}
+		for (TLObject named : family(instrument)) {
+			for (TLObject posting : Fin.referers(named, "Posting", "instrument")) {
+				TLObject transaction = posting.tValid() ? posting.tContainer() : null;
+				if (transaction == null || isPosition((TLObject) posting.tValueByName("account"))) {
+					continue;
+				}
+				if (securityPostings(transaction, named).isEmpty()) {
+					result.add(posting);
+				}
 			}
 		}
 		return result;
@@ -494,7 +614,7 @@ public final class Gains {
 	 * @return The position account, <code>null</code> if the books do not say which one it is.
 	 */
 	public static TLObject position(TLObject posting) {
-		TLObject instrument = (TLObject) posting.tValueByName("instrument");
+		TLObject instrument = main((TLObject) posting.tValueByName("instrument"));
 		if (instrument == null) {
 			return null;
 		}
