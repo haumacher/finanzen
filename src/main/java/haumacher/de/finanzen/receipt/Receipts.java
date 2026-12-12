@@ -681,7 +681,7 @@ public final class Receipts {
 	}
 
 	/** The text of a resource key of the application in the language of the user, with its arguments. */
-	private static String text(String key, String fallback, Object... arguments) {
+	static String text(String key, String fallback, Object... arguments) {
 		String result =
 			Resources.getInstance().getString(ResKey.fallback(ResKey.legacy(PREFIX + key), ResKey.text(fallback)));
 		for (int n = 0; n < arguments.length; n++) {

@@ -20,6 +20,7 @@ import com.top_logic.ai.core.agent.AgentPolicyService;
 import com.top_logic.ai.core.agent.AgentRuntimeService;
 import com.top_logic.ai.core.execution.AgentExecutionStore;
 import com.top_logic.ai.core.message.ContentPart;
+import com.top_logic.ai.core.message.ImageContent;
 import com.top_logic.ai.core.message.Message;
 import com.top_logic.ai.core.message.PdfContent;
 import com.top_logic.ai.core.message.TextContent;
@@ -46,6 +47,7 @@ import haumacher.de.finanzen.importer.DocumentImporter;
 import haumacher.de.finanzen.importer.Fin;
 import haumacher.de.finanzen.ledger.PostingSources;
 import haumacher.de.finanzen.receipt.AiReceiptReader;
+import haumacher.de.finanzen.receipt.ReceiptContent.PdfInput;
 import haumacher.de.finanzen.receipt.ReceiptFacts;
 import haumacher.de.finanzen.receipt.ReceiptReadException;
 import haumacher.de.finanzen.receipt.ReceiptReader.Identifier;
@@ -95,10 +97,24 @@ public class TestAiReceiptReader extends AbstractFinanzenTest {
 		return BinaryDataFactory.createBinaryData(pdf, BinaryData.CONTENT_TYPE_OCTET_STREAM, "rechnung.pdf");
 	}
 
+	/** The default: every model that reads images can read the receipt. */
+	public void testAPdfIsSentAsTextAndImage() throws ReceiptReadException {
+		ScriptedProvider.install(Script.of(Reply.text(ANSWER)));
+
+		new AiReceiptReader().read(invoice(), ACCOUNTS);
+
+		List<ContentPart> content =
+			((UserMessage) single(single(ScriptedProvider.requests()).messages())).content();
+		assertTrue(content.toString(), content.stream().noneMatch(PdfContent.class::isInstance));
+		assertTrue(content.stream().anyMatch(part -> part instanceof TextContent text
+			&& text.text().startsWith("Page 1 of 1, its text:") && text.text().contains("Rechnungsbetrag 432,10 EUR")));
+		assertEquals(1, content.stream().filter(ImageContent.class::isInstance).count());
+	}
+
 	public void testTheReceiptGoesToTheModelAsDocumentWithTheSchema() throws ReceiptReadException {
 		ScriptedProvider.install(Script.of(Reply.text(ANSWER)));
 
-		Reading reading = new AiReceiptReader().read(invoice(), ACCOUNTS);
+		Reading reading = new AiReceiptReader(PdfInput.file).read(invoice(), ACCOUNTS);
 
 		assertEquals(ANSWER, reading.answer());
 		assertTrue(reading.reader(), reading.reader().startsWith(AiReceiptReader.READER_PREFIX));
@@ -118,7 +134,7 @@ public class TestAiReceiptReader extends AbstractFinanzenTest {
 		assertEquals(2, content.size());
 		String text = ((TextContent) content.get(0)).text();
 		assertTrue(text, text.contains("- \"Auto\" (Expense): Kennzeichen = X-QZ 4711"));
-		// The file itself, as a document: no text is extracted for the model.
+		// The file itself, as a document.
 		assertEquals("application/pdf", ((PdfContent) content.get(1)).mediaType());
 	}
 

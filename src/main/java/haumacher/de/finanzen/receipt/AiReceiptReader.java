@@ -12,12 +12,15 @@ import com.top_logic.ai.core.agent.AgentRuntimeService;
 import com.top_logic.ai.core.provider.LLMProviderService;
 import com.top_logic.ai.core.scripting.AIScriptFunctions;
 import com.top_logic.basic.Logger;
+import com.top_logic.basic.config.ApplicationConfig;
 import com.top_logic.basic.io.binary.BinaryData;
+
+import haumacher.de.finanzen.receipt.ReceiptContent.PdfInput;
 
 /**
  * Reads a receipt with the language model of the application: one exchange of the engine's
- * <code>aiChat</code> ({@link AIScriptFunctions#chat}) on the default model, with the file as
- * document attachment and the schema of {@link ReceiptFacts#schema()} as response format.
+ * <code>aiChat</code> ({@link AIScriptFunctions#chat}) on the default model, with the
+ * receipt ({@link ReceiptContent}) and the schema of {@link ReceiptFacts#schema()} as response format.
  *
  * <p>
  * The exchange has no tools: the model reads and answers, it cannot look anything up and cannot
@@ -39,8 +42,9 @@ public class AiReceiptReader implements ReceiptReader {
 
 	private static final String INSTRUCTIONS = """
 		You extract the facts of one receipt (an invoice, a voucher, a bill, a credit note) for a personal \
-		bookkeeping application. The receipt is attached to the user message. You only extract: you book \
-		nothing and you decide nothing about the books.
+		bookkeeping application. The receipt is attached to the user message, as a file or page by page \
+		as text and image. Text and image show the same page: take the characters from the text and the \
+		layout from the image. You only extract: you book nothing and you decide nothing about the books.
 
 		Rules:
 		- State only what the document itself states. Never guess a date, an amount or a number; give null \
@@ -58,6 +62,25 @@ public class AiReceiptReader implements ReceiptReader {
 		give null for the facts.
 		Answer with the JSON object of the response format and nothing else.""";
 
+	private final PdfInput _pdfInput;
+
+	/**
+	 * Creates an {@link AiReceiptReader} with the settings of the application.
+	 */
+	public AiReceiptReader() {
+		this(ApplicationConfig.getInstance().getConfig(ReceiptContent.Config.class).getPdfInput());
+	}
+
+	/**
+	 * Creates an {@link AiReceiptReader}.
+	 *
+	 * @param pdfInput
+	 *        How a PDF is sent to the model.
+	 */
+	public AiReceiptReader(PdfInput pdfInput) {
+		_pdfInput = pdfInput;
+	}
+
 	@Override
 	public Reading read(BinaryData file, List<KnownAccount> accounts) throws ReceiptReadException {
 		if (!LLMProviderService.Module.INSTANCE.isActive() || !AgentRuntimeService.Module.INSTANCE.isActive()) {
@@ -67,7 +90,7 @@ public class AiReceiptReader implements ReceiptReader {
 
 		List<Object> content = new ArrayList<>();
 		content.add(request(accounts));
-		content.add(file);
+		content.addAll(ReceiptContent.parts(file, _pdfInput));
 		List<Object> messages = new ArrayList<>();
 		messages.add(message("system", INSTRUCTIONS));
 		messages.add(message("user", content));

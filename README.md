@@ -547,15 +547,24 @@ Implementiert in `haumacher.de.finanzen.receipt` (`Receipts`,
   `documentType` von Hand gesetzt ist; eines, zu dem mehrere Skripte passen
   (`Failed`, mehrdeutig).
 - **Der Lauf**: ein Austausch mit dem Standardmodell über die Engine-Funktion
-  `aiChat` (`AIScriptFunctions.chat`), die Datei als Dokumentanhang, das
+  `aiChat` (`AIScriptFunctions.chat`), der Beleg als Anhang (siehe unten), das
   Antwortformat ein JSON-Schema (`ReceiptFacts.schema()`), **keine Tools**:
   das Modell kann nichts nachschlagen und nichts ändern. Es läuft als der
   angemeldete Nutzer, wird als dessen Lauf aufgezeichnet und zählt gegen
   dessen Limits. Gesendet werden der Inhalt des Belegs sowie Name, Art und
   eigene Kennungen der Einkommens-/Aufwandskonten und der Konten mit eigener
-  Kennung - keine IBANs, Konto- oder Depotnummern, keine Buchungen. Die
-  Anwendung setzt ein Modell voraus, das Dokumente liest; einen Umweg über
-  Textextraktion gibt es nicht.
+  Kennung - keine IBANs, Konto- oder Depotnummern, keine Buchungen. 
+- **Ein PDF wird seitenweise als Text und Bild gesendet** (`ReceiptContent`;
+  ersetzt „kein Umweg über Textextraktion“): Kein Modell liest das
+  PDF-Format selbst; wer es annimmt, wandelt es genauso um, aber nicht jeder
+  Server tut das. Der Text behält seine Spalten (Beträge stehen
+  untereinander) und liefert die exakten Zeichen, das Bild (110 dpi) Layout
+  und Logos. Eine Seite ohne nennenswerten Text gilt als Scan: Bild mit
+  170 dpi. Text aller Seiten, Bilder der ersten fünf und der letzten Seite
+  sowie aller Scans; mehr als 20 Seiten werden abgelehnt, nie gekürzt.
+  Vorausgesetzt wird damit ein Modell, das Bilder liest. Mit
+  `pdf-input="file"` (`ReceiptContent.Config`) geht die Datei unverändert an
+  einen Dienst, der PDFs selbst umwandelt.
 - **Stop-the-Line**: antwortet das Modell nicht (kein Anbieter, kein
   Schlüssel, das Modell lehnt die Datei ab, Limit erreicht, unbrauchbare
   Antwort, „kein Beleg“), ist das Dokument `Failed` mit den Gründen der
