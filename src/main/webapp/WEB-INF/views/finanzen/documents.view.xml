@@ -190,7 +190,6 @@
 						<access>
 							<create type="finanzen:Transaction"/>
 						</access>
-						<confirm expr="#('Import {0} document(s) again? A document no parser fits is read by the assistant: its content is sent to the configured AI provider.'@en, '{0} Dokument(e) erneut importieren? Ein Dokument, zu dem kein Parser passt, liest der Assistent: Sein Inhalt wird an den konfigurierten KI-Anbieter gesendet.'@de).fill(toSet($selectedDocuments).size())"/>
 						<!-- The import function commits by itself, so it runs outside of a transaction. -->
 						<execute-script function="finImportRunAll($selectedDocuments)">
 							<with-result as="documents">
@@ -519,7 +518,6 @@
 										<disabled-if expr="if($selectedDocument.get(`finanzen:Document#originalFile`) == null, #('The document has no file.'@en, 'Das Dokument hat keine Datei.'@de), null)"/>
 										<disabled-if expr="if($selectedDocument.get(`finanzen:Document#parseStatus`) == `finanzen:ParseStatus#Parsed`, #('The document is booked.'@en, 'Das Dokument ist gebucht.'@de), null)"/>
 									</executability>
-									<confirm expr="#('Mark {0} as a receipt and let the assistant read it? Its content is sent to the configured AI provider. No parser script is tried on it any more; nothing is booked before you accept the proposal.'@en, '{0} als Beleg markieren und vom Assistenten lesen lassen? Sein Inhalt wird an den konfigurierten KI-Anbieter gesendet. Es wird kein Parser-Skript mehr darauf probiert; gebucht wird erst, wenn Sie den Vorschlag annehmen.'@de).fill($selectedDocument.get(`finanzen:Document#fileName`))"/>
 									<access>
 										<operation name="Write"
 											object="$selectedDocument"
@@ -567,7 +565,6 @@
 									<access>
 										<create type="finanzen:ParserScript"/>
 									</access>
-									<confirm expr="#('Have a parser written for {0}? The whole text of the document, with names, account numbers and amounts, is sent to the AI model {1}. It can take some minutes; nothing is booked.'@en, 'Einen Parser für {0} schreiben lassen? Der gesamte Text des Dokuments mit Namen, Kontonummern und Beträgen wird an das KI-Modell {1} gesendet. Das kann einige Minuten dauern; gebucht wird nichts.'@de).fill($selectedDocument.get(`finanzen:Document#fileName`), finDraftModel())"/>
 									<start-job
 										cancelable="true"
 										inputs="selectedDocument"

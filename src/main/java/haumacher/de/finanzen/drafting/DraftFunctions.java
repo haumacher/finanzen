@@ -53,14 +53,6 @@ public class DraftFunctions extends TLScriptFunctions {
 	}
 
 	/**
-	 * The name of the AI model the content of the document is sent to.
-	 */
-	@SideEffectFree
-	public static String model() {
-		return ParserDrafts.modelName();
-	}
-
-	/**
 	 * Approves a draft and imports its sample document.
 	 *
 	 * @param script

@@ -278,8 +278,8 @@ public class ParserDrafts {
 		}
 	}
 
-	/** The name of the model that would be asked. */
-	public static String modelName() {
+	/** The name of the default model of the application. */
+	private static String modelName() {
 		try {
 			return String.valueOf(AgentRuntimeService.getInstance().defaultTarget());
 		} catch (RuntimeException ex) {

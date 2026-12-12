@@ -540,8 +540,7 @@ eines; der Nutzer gibt es frei, und ab dann liest es diese Art von Dokument
 **ohne Sprachmodell**. Implementiert in `haumacher.de.finanzen.drafting`.
 
 - **Entwurf** („Parser erstellen lassen“ am Dokument): Das Standardmodell
-  bekommt den Text des Dokuments mit Positionen (vorher nennt der Dialog das
-  Modell), die Beschreibung der Bausteine (`parsers/README.md`) und kurze
+  bekommt den Text des Dokuments mit Positionen, die Beschreibung der Bausteine (`parsers/README.md`) und kurze
   Beispiele (`parsers/EXAMPLES.md`). Das Skript läuft in der Sandbox; was
   dabei herauskommt, geht zur Korrektur zurück, höchstens acht Runden. Es
   läuft im Hintergrund, mit Fortschritt und Abbruch.
