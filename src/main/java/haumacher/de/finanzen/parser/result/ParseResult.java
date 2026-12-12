@@ -5,6 +5,7 @@ package haumacher.de.finanzen.parser.result;
 
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 
 /**
  * What a parser script extracted from a document.
@@ -42,6 +43,17 @@ public record ParseResult(String documentType, String parserVersion, Map<String,
 	public ParseResult(String documentType, String parserVersion, Map<String, Object> fields,
 			List<ProposedTransaction> transactions, List<ProposedSnapshot> snapshots, List<CheckResult> checks) {
 		this(documentType, parserVersion, fields, transactions, snapshots, checks, null);
+	}
+
+	/**
+	 * This result with the given checks in addition to its own.
+	 */
+	public ParseResult withChecks(List<CheckResult> additional) {
+		if (additional.isEmpty()) {
+			return this;
+		}
+		return new ParseResult(documentType, parserVersion, fields, transactions, snapshots,
+			Stream.concat(checks.stream(), additional.stream()).toList(), account);
 	}
 
 	/**

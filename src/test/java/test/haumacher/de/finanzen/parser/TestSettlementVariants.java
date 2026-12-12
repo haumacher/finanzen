@@ -68,12 +68,12 @@ public class TestSettlementVariants extends BasicTestCase {
 		assertTrue(tx.postings().toString(), tx.balanced());
 		assertEquals(0, BigDecimal.ZERO.compareTo(tx.valueSum()));
 		ProposedPosting security = tx.postings().get(0);
-		assertEquals(new AccountRef.DepotPosition("1234567890", "YY0000TEST25", "TEST02",
+		assertEquals(new AccountRef.DepotPosition("1234567890", "YY0000TEST22", "TEST02",
 			"Artificial Industries Corp. Reg.Shares (Test)/1 YY-,000001"), security.account());
 		assertNumber(quantity, security.amount());
 		assertNumber(securityValue, security.value());
 		ProposedPosting settlement = tx.postings().get(tx.postings().size() - 1);
-		assertEquals(new AccountRef.Iban("DE00123456789012345678"), settlement.account());
+		assertEquals(new AccountRef.Iban("DE43123456789012345678"), settlement.account());
 		assertNumber(cash, settlement.value());
 		assertEquals(LocalDate.of(2032, 11, 13), settlement.valueDate());
 	}

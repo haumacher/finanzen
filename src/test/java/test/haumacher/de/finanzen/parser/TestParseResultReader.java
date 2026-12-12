@@ -61,15 +61,15 @@ public class TestParseResultReader extends TestCase {
 				"kind", "Buy",
 				"description", "Kauf Artificial Global Fund",
 				"postings", list(
-					posting(dict("depot", "1234567890", "isin", "XX0000TEST17", "wkn", "TEST01", "name", "Fund"),
+					posting(dict("depot", "1234567890", "isin", "XX0000TEST16", "wkn", "TEST01", "name", "Fund"),
 						2.5, 100.31),
 					posting(dict("category", "fee", "label", "Rabatt"), -5.31, -5.31),
-					posting(dict("iban", "DE00123456789012345678"), -95, -95)))),
+					posting(dict("iban", "DE43123456789012345678"), -95, -95)))),
 			"snapshots", list(dict(
 				"account", dict("depot", "1234567890"),
 				"snapshotDate", DAY,
 				"totalValue", Double.valueOf(100.31),
-				"positions", list(dict("isin", "XX0000TEST17", "quantity", Double.valueOf(2.5))))),
+				"positions", list(dict("isin", "XX0000TEST16", "quantity", Double.valueOf(2.5))))),
 			"checks", list(
 				dict("name", "first", "passed", Boolean.TRUE, "message", "1 = 1"),
 				dict("name", "second", "passed", Boolean.FALSE)));
@@ -117,18 +117,18 @@ public class TestParseResultReader extends TestCase {
 		assertEquals("Buy", transaction.kind());
 		assertEquals("Kauf Artificial Global Fund", transaction.description());
 		assertEquals(List.of(
-			new ProposedPosting(new AccountRef.DepotPosition("1234567890", "XX0000TEST17", "TEST01", "Fund"),
+			new ProposedPosting(new AccountRef.DepotPosition("1234567890", "XX0000TEST16", "TEST01", "Fund"),
 				new BigDecimal("2.5"), new BigDecimal("100.31"), null),
 			new ProposedPosting(new AccountRef.Category("fee", "Rabatt"), new BigDecimal("-5.31"),
 				new BigDecimal("-5.31"), null),
-			new ProposedPosting(new AccountRef.Iban("DE00123456789012345678"), new BigDecimal("-95.0"),
+			new ProposedPosting(new AccountRef.Iban("DE43123456789012345678"), new BigDecimal("-95.0"),
 				new BigDecimal("-95.0"), null)),
 			transaction.postings());
 		assertEquals(0, transaction.valueSum().signum());
 		assertTrue(transaction.balanced());
 
 		assertEquals(List.of(new ProposedSnapshot(new AccountRef.Depot("1234567890"), DAY, new BigDecimal("100.31"),
-			List.of(new ProposedSnapshotPosition("XX0000TEST17", null, null, new BigDecimal("2.5"), null, null)))),
+			List.of(new ProposedSnapshotPosition("XX0000TEST16", null, null, new BigDecimal("2.5"), null, null)))),
 			result.snapshots());
 
 		assertEquals(List.of(new CheckResult("first", true, "1 = 1"), new CheckResult("second", false, "")),
@@ -264,7 +264,7 @@ public class TestParseResultReader extends TestCase {
 
 		value = valid();
 		this.<Map<String, Object>> at(value, "transactions", 0, "postings", 2).put("account",
-			dict("iban", "DE00123456789012345678", "depot", "1234567890"));
+			dict("iban", "DE43123456789012345678", "depot", "1234567890"));
 		assertMalformed("transactions[0].postings[2].account: unknown entry 'depot', expected one of [iban]", value);
 
 		value = valid();

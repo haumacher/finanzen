@@ -112,7 +112,7 @@ public class TestDocumentParser extends BasicTestCase {
 		assertEquals(LocalDate.of(2031, 3, 5), fields.get("documentDate"));
 		assertEquals("Kauf aus Sparplan", fields.get("orderType"));
 		assertEquals("111222333.001", fields.get("orderNumber"));
-		assertEquals("XX0000TEST17", fields.get("isin"));
+		assertEquals("XX0000TEST16", fields.get("isin"));
 		assertEquals("TEST01", fields.get("wkn"));
 		assertEquals("Artificial Global Fund Reg.Shares A (Test) o.N.", fields.get("securityName"));
 		assertNumber("2.5", fields.get("quantity"));
@@ -125,7 +125,7 @@ public class TestDocumentParser extends BasicTestCase {
 		assertNumber("100.31", fields.get("grossValue"));
 		assertNumber("95", fields.get("netTotal"));
 		assertEquals("Lasten", fields.get("netDirection"));
-		assertEquals("DE00123456789012345678", fields.get("settlementIban"));
+		assertEquals("DE43123456789012345678", fields.get("settlementIban"));
 		assertEquals(LocalDate.of(2031, 3, 6), fields.get("valueDate"));
 		assertEquals("1234567890", fields.get("depotId"));
 		assertEquals(List.of("Erika Mustermann", "Max Mustermann"), fields.get("depotHolders"));
@@ -143,7 +143,7 @@ public class TestDocumentParser extends BasicTestCase {
 		assertEquals(3, postings.size());
 		// The security: amount = shares, value = gross value in EUR, both positive (received).
 		ProposedPosting security = postings.get(0);
-		assertEquals(new AccountRef.DepotPosition("1234567890", "XX0000TEST17", "TEST01",
+		assertEquals(new AccountRef.DepotPosition("1234567890", "XX0000TEST16", "TEST01",
 			"Artificial Global Fund Reg.Shares A (Test) o.N."), security.account());
 		assertNumber("2.5", security.amount());
 		assertNumber("100.31", security.value());
@@ -154,7 +154,7 @@ public class TestDocumentParser extends BasicTestCase {
 		assertNumber("-5.31", discount.value());
 		// The money leaves the settlement account.
 		ProposedPosting cash = postings.get(2);
-		assertEquals(new AccountRef.Iban("DE00123456789012345678"), cash.account());
+		assertEquals(new AccountRef.Iban("DE43123456789012345678"), cash.account());
 		assertNumber("-95", cash.amount());
 		assertNumber("-95", cash.value());
 
@@ -186,7 +186,7 @@ public class TestDocumentParser extends BasicTestCase {
 		assertEquals(LocalDate.of(2032, 11, 12), fields.get("documentDate"));
 		assertEquals("Kauf", fields.get("orderType"));
 		assertEquals("444555666.001", fields.get("orderNumber"));
-		assertEquals("YY0000TEST25", fields.get("isin"));
+		assertEquals("YY0000TEST22", fields.get("isin"));
 		assertEquals("TEST02", fields.get("wkn"));
 		assertEquals("Artificial Industries Corp. Reg.Shares (Test)/1 YY-,000001", fields.get("securityName"));
 		assertNumber("12", fields.get("quantity"));
@@ -199,7 +199,7 @@ public class TestDocumentParser extends BasicTestCase {
 		assertNumber("1242", fields.get("grossValue"));
 		assertNumber("1248.9", fields.get("netTotal"));
 		assertEquals("Lasten", fields.get("netDirection"));
-		assertEquals("DE00123456789012345678", fields.get("settlementIban"));
+		assertEquals("DE43123456789012345678", fields.get("settlementIban"));
 		assertEquals(LocalDate.of(2032, 11, 13), fields.get("valueDate"));
 		assertEquals("1234567890", fields.get("depotId"));
 		assertEquals(List.of("Erika Mustermann", "Max Mustermann"), fields.get("depotHolders"));
@@ -213,7 +213,7 @@ public class TestDocumentParser extends BasicTestCase {
 		assertEquals(LocalDate.of(2032, 11, 11), transaction.executedAt());
 		List<ProposedPosting> postings = transaction.postings();
 		assertEquals(3, postings.size());
-		assertEquals(new AccountRef.DepotPosition("1234567890", "YY0000TEST25", "TEST02",
+		assertEquals(new AccountRef.DepotPosition("1234567890", "YY0000TEST22", "TEST02",
 			"Artificial Industries Corp. Reg.Shares (Test)/1 YY-,000001"), postings.get(0).account());
 		assertNumber("12", postings.get(0).amount());
 		assertNumber("1242", postings.get(0).value());
@@ -221,7 +221,7 @@ public class TestDocumentParser extends BasicTestCase {
 		assertEquals(new AccountRef.Category("fee", "Provision"), postings.get(1).account());
 		assertNumber("6.9", postings.get(1).value());
 		assertEquals("Provision", postings.get(1).memo());
-		assertEquals(new AccountRef.Iban("DE00123456789012345678"), postings.get(2).account());
+		assertEquals(new AccountRef.Iban("DE43123456789012345678"), postings.get(2).account());
 		assertNumber("-1248.9", postings.get(2).amount());
 		assertNumber("-1248.9", postings.get(2).value());
 		assertEquals(0, transaction.valueSum().signum());
@@ -293,7 +293,7 @@ public class TestDocumentParser extends BasicTestCase {
 
 		ex = assertFails(Reason.MALFORMED_RESULT, parserFor("doc -> {\"fields\": {\"n\": 1}, \"checks\": [], "
 			+ "\"transactions\": [{\"executedAt\": finDate('01.02.2031'), \"postings\": ["
-			+ "{\"account\": {\"iban\": 'DE00123456789012345678'}, \"amount\": 1, \"value\": 'one'}]}]}"),
+			+ "{\"account\": {\"iban\": 'DE43123456789012345678'}, \"amount\": 1, \"value\": 'one'}]}]}"),
 			TEST_TYPE, pdf);
 		assertTrue(ex.getMessage(),
 			ex.getMessage().endsWith("transactions[0].postings[0].value: number expected, found text"));

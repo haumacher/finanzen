@@ -52,7 +52,7 @@ public class TestDocumentAccount extends AbstractFinanzenTest {
 	/** One file: a generated PDF carries its creation time, so every generation has other bytes. */
 	private static final byte[] SINGLE_ORDER = ArtificialBuySettlement.SINGLE_ORDER.toPdf();
 
-	private static final String SETTLEMENT_IBAN = "DE00123456789012345678";
+	private static final String SETTLEMENT_IBAN = "DE43123456789012345678";
 
 	private DocumentImporter _importer;
 
@@ -562,7 +562,7 @@ public class TestDocumentAccount extends AbstractFinanzenTest {
 		TLObject document = _importer.upload("order.pdf", "application/pdf", SINGLE_ORDER);
 		assertEquals(2, missing(document).size());
 		// Someone creates the bank account while the dialog is open, with the IBAN as printed.
-		TLObject giro = account("Giro", "Asset", "IBAN", "DE00 1234 5678 9012 3456 78");
+		TLObject giro = account("Giro", "Asset", "IBAN", "DE43 1234 5678 9012 3456 78");
 
 		List<TLObject> created = _importer.createAccounts(document);
 

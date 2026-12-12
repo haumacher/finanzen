@@ -106,12 +106,12 @@ public class TestValueParsers extends TestCase {
 			ValueParsers.isinWkn(" " + ORDER.isin() + "(" + ORDER.wkn() + ") "));
 
 		assertFails(ValueParsers::isinWkn, null, "", PLAN.isin(), "(" + PLAN.wkn() + ")",
-			"XX0000TEST1 (TEST01)", "xx0000test17 (TEST01)", "XX0000TEST17 (TEST)", "XX0000TEST1X (TEST01)");
+			"XX0000TEST1 (TEST01)", "xx0000test16 (TEST01)", "XX0000TEST16 (TEST)", "XX0000TEST1X (TEST01)");
 	}
 
 	public void testIban() {
-		assertEquals("DE00123456789012345678", ValueParsers.iban(PLAN.iban()));
-		assertEquals("DE00123456789012345678", ValueParsers.iban("DE00123456789012345678"));
+		assertEquals("DE43123456789012345678", ValueParsers.iban(PLAN.iban()));
+		assertEquals("DE43123456789012345678", ValueParsers.iban("DE43123456789012345678"));
 		assertEquals("XX11ABCD12345678901", ValueParsers.iban(" XX11 ABCD 1234 5678 901 "));
 
 		assertFails(ValueParsers::iban, null, "", "1234 5678", "DE00 1234", "DEXX 1234 5678 9012 3456 78",

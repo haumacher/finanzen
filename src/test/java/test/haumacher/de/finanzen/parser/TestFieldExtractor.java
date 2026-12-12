@@ -36,7 +36,7 @@ public class TestFieldExtractor extends TestCase {
 		Map<String, String> fields = mainFields(layout);
 
 		assertEquals("Kauf aus Sparplan", fields.get("Wertpapierabrechnung"));
-		assertEquals("XX0000TEST17 (TEST01)", fields.get("ISIN (WKN)"));
+		assertEquals("XX0000TEST16 (TEST01)", fields.get("ISIN (WKN)"));
 		assertEquals("Artificial Global Fund\nReg.Shares A (Test) o.N.", fields.get("Wertpapierbezeichnung"));
 		assertEquals("Stück 2,50000", fields.get("Nominale"));
 		// The longest label wins: "Kurswert" is not the field "Kurs" with the value "wert ...".
@@ -67,7 +67,7 @@ public class TestFieldExtractor extends TestCase {
 		assertEquals("EUR 6,90", fields.get("Provision"));
 		assertFalse(fields.containsKey("Rabatt"));
 		assertFalse(fields.containsKey("Zwischensumme"));
-		assertEquals("DE00 1234 5678 9012 3456 78", fields.get("Abrechnungs-IBAN"));
+		assertEquals("DE43 1234 5678 9012 3456 78", fields.get("Abrechnungs-IBAN"));
 	}
 
 	/**

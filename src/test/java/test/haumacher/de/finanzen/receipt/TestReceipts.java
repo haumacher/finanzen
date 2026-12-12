@@ -56,7 +56,7 @@ import haumacher.de.finanzen.receipt.Receipts;
 @SuppressWarnings("javadoc")
 public class TestReceipts extends AbstractFinanzenTest {
 
-	private static final String GIRO_IBAN = "DE00123456789012345678";
+	private static final String GIRO_IBAN = "DE43123456789012345678";
 
 	/** An invented licence plate, written with other spacing in the invoice. */
 	private static final String PLATE = "X-QZ 4711";

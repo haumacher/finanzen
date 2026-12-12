@@ -80,9 +80,9 @@ public record ArtificialBuySettlement(boolean savingsPlan, String documentDate, 
 	 * The savings plan layout: 2,5 shares at 40,124 = 100,31; discount 5,31; end amount 95,00.
 	 */
 	public static final ArtificialBuySettlement SAVINGS_PLAN = new ArtificialBuySettlement(true, "05.03.2031",
-		"Kauf aus Sparplan", "111222333.001", "XX0000TEST17", "TEST01",
+		"Kauf aus Sparplan", "111222333.001", "XX0000TEST16", "TEST01",
 		List.of("Artificial Global Fund", "Reg.Shares A (Test) o.N."), "2,50000", "40,12400", "Testbörse Ausl.",
-		"04.03.2031", null, "100,31", "- 5,31", "95,00", "DE00 1234 5678 9012 3456 78", "06.03.2031",
+		"04.03.2031", null, "100,31", "- 5,31", "95,00", "DE43 1234 5678 9012 3456 78", "06.03.2031",
 		"1234567890", List.of("Erika Mustermann", "Max Mustermann"),
 		List.of("Wertpapiere zugunsten Musterverwahrung Ausland.",
 			"Der reguläre Ausgabeaufschlag von 5,000% ist im Kurs enthalten."));
@@ -91,9 +91,9 @@ public record ArtificialBuySettlement(boolean savingsPlan, String documentDate, 
 	 * The single order layout: 12 shares at 103,50 = 1.242,00; commission 6,90; end amount 1.248,90.
 	 */
 	public static final ArtificialBuySettlement SINGLE_ORDER = new ArtificialBuySettlement(false, "12.11.2032",
-		"Kauf", "444555666.001", "YY0000TEST25", "TEST02",
+		"Kauf", "444555666.001", "YY0000TEST22", "TEST02",
 		List.of("Artificial Industries Corp.", "Reg.Shares (Test)/1 YY-,000001"), "12,00", "103,50", "Testhandel",
-		"11.11.2032", "um 09:15:42 Uhr", "1.242,00", "6,90", "1.248,90", "DE00 1234 5678 9012 3456 78",
+		"11.11.2032", "um 09:15:42 Uhr", "1.242,00", "6,90", "1.248,90", "DE43 1234 5678 9012 3456 78",
 		"13.11.2032", "1234567890", List.of("Erika Mustermann", "Max Mustermann"),
 		List.of("Wertpapiere zugunsten Mustersammelverwahrung.",
 			"Diese Order wurde mit folgendem Limit / -typ erteilt: 104,00 EUR",
@@ -104,9 +104,9 @@ public record ArtificialBuySettlement(boolean savingsPlan, String documentDate, 
 	 * is consistent with the wrong gross value.
 	 */
 	public static final ArtificialBuySettlement INCONSISTENT = new ArtificialBuySettlement(false, "12.11.2032",
-		"Kauf", "444555666.002", "YY0000TEST25", "TEST02",
+		"Kauf", "444555666.002", "YY0000TEST22", "TEST02",
 		List.of("Artificial Industries Corp.", "Reg.Shares (Test)/1 YY-,000001"), "12,00", "103,50", "Testhandel",
-		"11.11.2032", "um 09:15:42 Uhr", "1.300,00", "6,90", "1.306,90", "DE00 1234 5678 9012 3456 78",
+		"11.11.2032", "um 09:15:42 Uhr", "1.300,00", "6,90", "1.306,90", "DE43 1234 5678 9012 3456 78",
 		"13.11.2032", "1234567890", List.of("Erika Mustermann", "Max Mustermann"),
 		List.of("Wertpapiere zugunsten Mustersammelverwahrung."));
 

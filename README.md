@@ -204,6 +204,12 @@ Wertpapierabrechnung:
 - `Σ value` aller Postings einer Transaction = 0
 - Beim Snapshot-Abgleich: `Σ Postings auf Konto bis Stichtag ≟ Snapshot.totalValue`
 
+Unabhängig vom Skript prüft die Anwendung jedes Ergebnis selbst gegen das
+Dokument (`DocumentChecks`, #25): Jede Zahl, die gebucht oder verglichen wird,
+muss im Dokument stehen oder aus gedruckten Zahlen folgen, ISIN und IBAN haben
+gültige Prüfziffern, Positionen und Salden gehen auf. Ein falsches Skript kann
+diese Prüfung nicht weglassen.
+
 Schlägt einer der Checks fehl, geht das Dokument bzw. die Buchung in eine
 Inbox-Queue, nicht stillschweigend in den Buchungs-Stream. Das gilt
 gleichermaßen für regel- und LLM-basierte Extraktion.

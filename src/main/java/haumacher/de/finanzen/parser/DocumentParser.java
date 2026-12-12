@@ -216,7 +216,9 @@ public class DocumentParser {
 		}
 
 		try {
-			return ParseResultReader.read(documentType, version(script), value);
+			ParseResult result = ParseResultReader.read(documentType, version(script), value);
+			// A failed check of the script stops the document already, and it names the cause better.
+			return result.allChecksPassed() ? result.withChecks(DocumentChecks.failures(text, result)) : result;
 		} catch (MalformedResultException ex) {
 			throw new DocumentParseException(Reason.MALFORMED_RESULT, documentType,
 				"The parser for '" + documentType + "' returned a malformed result: " + ex.getMessage(), ex);

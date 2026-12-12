@@ -53,7 +53,7 @@ public class ArtificialSettlementLayout {
 		return new ArtificialSettlementLayout()
 			.row("Wertpapierabrechnung", orderType, null)
 			.row("Ordernummer", "777888999.001", null)
-			.row("ISIN (WKN)", "YY0000TEST25 (TEST02)", null)
+			.row("ISIN (WKN)", "YY0000TEST22 (TEST02)", null)
 			.row("Wertpapierbezeichnung", "Artificial Industries Corp.", null)
 			.row(null, "Reg.Shares (Test)/1 YY-,000001", null)
 			.row("Nominale", unit, quantity)
@@ -69,7 +69,7 @@ public class ArtificialSettlementLayout {
 	public static ArtificialSettlementLayout income(String title, String quantity) {
 		return new ArtificialSettlementLayout()
 			.row(title, null, null)
-			.row("ISIN (WKN)", "YY0000TEST25 (TEST02)", null)
+			.row("ISIN (WKN)", "YY0000TEST22 (TEST02)", null)
 			.row("Wertpapierbezeichnung", "Artificial Industries Corp.", null)
 			.row(null, "Reg.Shares (Test)/1 YY-,000001", null)
 			.row("Nominale", "Stück", quantity);
@@ -122,7 +122,7 @@ public class ArtificialSettlementLayout {
 
 	/** The end amount and the lines below it, with the given value date. */
 	public ArtificialSettlementLayout end(String label, String number, String valueDay) {
-		return eur(label, number).row("Abrechnungs-IBAN", "DE00 1234 5678 9012 3456 78", null)
+		return eur(label, number).row("Abrechnungs-IBAN", "DE43 1234 5678 9012 3456 78", null)
 			.row("Valuta", valueDay, null);
 	}
 

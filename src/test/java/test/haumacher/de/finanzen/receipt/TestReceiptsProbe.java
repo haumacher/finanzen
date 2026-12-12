@@ -39,7 +39,7 @@ import haumacher.de.finanzen.receipt.Receipts;
 @SuppressWarnings("javadoc")
 public class TestReceiptsProbe extends AbstractFinanzenTest {
 
-	private static final String GIRO_IBAN = "DE00123456789012345678";
+	private static final String GIRO_IBAN = "DE43123456789012345678";
 
 	private static final String FACTS = "{\"date\": \"2031-09-02\", \"total\": 432.10, \"currency\": \"EUR\","
 		+ " \"counterparty\": \"Werkstatt Beispiel GmbH\", \"purpose\": \"Inspektion\","

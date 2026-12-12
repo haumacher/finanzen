@@ -56,7 +56,7 @@ public class TestBuySettlementProbe extends BasicTestCase {
 		y += 13;
 		pdf.text(l, y, "Ordernummer").text(v, y, "777888999.001");
 		y += 17;
-		pdf.text(l, y, "ISIN (WKN)").text(v, y, "ZZ0000TEST33 (TEST03)");
+		pdf.text(l, y, "ISIN (WKN)").text(v, y, "ZZ0000TEST38 (TEST03)");
 		y += 12;
 		pdf.text(l, y, "Wertpapierbezeichnung").text(v, y, "Probe Holding SE");
 		y += 12;
@@ -81,7 +81,7 @@ public class TestBuySettlementProbe extends BasicTestCase {
 		y += 20;
 		pdf.text(l, y, endLabel).text(v, y, "EUR").right(r, y, "1.408,00");
 		y += 20;
-		pdf.text(l, y, "Abrechnungs-IBAN").text(v, y, "DE00 1111 2222 3333 4444 55");
+		pdf.text(l, y, "Abrechnungs-IBAN").text(v, y, "DE67 1111 2222 3333 4444 55");
 		y += 12;
 		pdf.text(l, y, "Valuta").text(v, y, "03.02.2033");
 		y += 17;
@@ -95,10 +95,10 @@ public class TestBuySettlementProbe extends BasicTestCase {
 			shifted(31f, 57f, "Kauf", "Endbetrag zu Ihren Lasten", true).toPdf());
 
 		assertEquals(result.failedChecks().toString(), List.of(), result.failedChecks());
-		assertEquals("ZZ0000TEST33", result.fields().get("isin"));
+		assertEquals("ZZ0000TEST38", result.fields().get("isin"));
 		assertEquals("9876543210", result.fields().get("depotId"));
 		assertEquals("Probe Holding SE Namens-Aktien (Test) o.N. Serie B", result.fields().get("securityName"));
-		assertEquals("DE0011112222333344445" + "5", result.fields().get("settlementIban"));
+		assertEquals("DE6711112222333344445" + "5", result.fields().get("settlementIban"));
 
 		assertEquals(1, result.transactions().size());
 		ProposedTransaction tx = result.transactions().get(0);

@@ -31,7 +31,7 @@ import haumacher.de.finanzen.ledger.PostingSources;
 public abstract class AbstractFinanzenTest extends BasicTestCase {
 
 	/** The IBAN the artificial fixtures print, in its printed groups. */
-	protected static final String IBAN = "DE00 1234 5678 9012 3456 78";
+	protected static final String IBAN = "DE43 1234 5678 9012 3456 78";
 
 	/** The depot number the artificial fixtures print. */
 	protected static final String DEPOT = "1234567890";

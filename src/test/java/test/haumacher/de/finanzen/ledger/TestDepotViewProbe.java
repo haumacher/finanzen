@@ -41,7 +41,7 @@ public class TestDepotViewProbe extends AbstractFinanzenTest {
 		return new ParseResult("TEST:Manual", "sha256:test", fields, List.of(),
 			List.of(new ProposedSnapshot(new AccountRef.Depot(DEPOT), LocalDate.of(2032, 12, 31),
 				new BigDecimal("1260.00"),
-				List.of(new ProposedSnapshotPosition("YY0000TEST25", "TEST02", "Artificial Industries",
+				List.of(new ProposedSnapshotPosition("YY0000TEST22", "TEST02", "Artificial Industries",
 					new BigDecimal(quantity), new BigDecimal("105"), new BigDecimal("1260.00"))))),
 			List.of());
 	}

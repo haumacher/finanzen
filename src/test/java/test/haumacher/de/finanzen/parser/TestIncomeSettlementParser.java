@@ -51,7 +51,7 @@ public class TestIncomeSettlementParser extends BasicTestCase {
 
 	private static final String[] CHECKS = { "amounts in EUR", UNIT_CHECK, SUM_CHECK };
 
-	private static final ProposedPosting.Security SECURITY = new ProposedPosting.Security("YY0000TEST25", "TEST02",
+	private static final ProposedPosting.Security SECURITY = new ProposedPosting.Security("YY0000TEST22", "TEST02",
 		"Artificial Industries Corp. Reg.Shares (Test)/1 YY-,000001");
 
 	/** A dividend of 25 shares at 0,82: 20,50 gross, three taxes, 15,09 paid. */
@@ -89,7 +89,7 @@ public class TestIncomeSettlementParser extends BasicTestCase {
 
 	private static void assertCash(ProposedTransaction tx, String value, LocalDate valueDate) {
 		ProposedPosting cash = tx.postings().get(tx.postings().size() - 1);
-		assertEquals(new AccountRef.Iban("DE00123456789012345678"), cash.account());
+		assertEquals(new AccountRef.Iban("DE43123456789012345678"), cash.account());
 		assertNumber(value, cash.value());
 		assertEquals(valueDate, cash.valueDate());
 		assertNull(cash.instrument());
@@ -117,7 +117,7 @@ public class TestIncomeSettlementParser extends BasicTestCase {
 		assertEquals(LocalDate.of(2033, 5, 8), result.fields().get("exDate"));
 		assertEquals(LocalDate.of(2033, 5, 12), result.fields().get("paymentDate"));
 		assertEquals(LocalDate.of(2032, 11, 12), result.fields().get("documentDate"));
-		assertEquals("YY0000TEST25", result.fields().get("isin"));
+		assertEquals("YY0000TEST22", result.fields().get("isin"));
 		assertEquals(List.of("Erika Mustermann", "Max Mustermann"), result.fields().get("depotHolders"));
 		assertEquals("quantity * income per unit = 20.5 matches gross amount = 20.5 (tolerance 0.012)",
 			result.check(UNIT_CHECK).message());
@@ -129,7 +129,7 @@ public class TestIncomeSettlementParser extends BasicTestCase {
 	 */
 	public void testDistributionWithoutTaxes() throws DocumentParseException {
 		ParseResult result = parse(new ArtificialSettlementLayout()
-			.row("Ertragsgutschrift", null, null).row("ISIN (WKN)", "YY0000TEST25 (TEST02)", null)
+			.row("Ertragsgutschrift", null, null).row("ISIN (WKN)", "YY0000TEST22 (TEST02)", null)
 			.row("Wertpapierbezeichnung", "Artificial Industries Corp.", null)
 			.row(null, "Reg.Shares (Test)/1 YY-,000001", null).row("Nominale", "12,5 Stück", null)
 			.row("Ausschüttung pro Stück", "0,40 EUR", null).eur("Bruttobetrag", "5,00")
@@ -148,7 +148,7 @@ public class TestIncomeSettlementParser extends BasicTestCase {
 
 		// "Ausschüttung" as title, without quantity and income per unit: nothing to compare.
 		result = parse(new ArtificialSettlementLayout()
-			.row("Ausschüttung", null, null).row("ISIN (WKN)", "YY0000TEST25 (TEST02)", null)
+			.row("Ausschüttung", null, null).row("ISIN (WKN)", "YY0000TEST22 (TEST02)", null)
 			.row("Wertpapierbezeichnung", "Artificial Industries Corp.", null)
 			.row(null, "Reg.Shares (Test)/1 YY-,000001", null).eur("Brutto", "7,10")
 			.eur("Kapitalertragsteuer", "- 1,78").end("Endbetrag zu Ihren Gunsten", "5,32").withoutFooter());
@@ -209,7 +209,7 @@ public class TestIncomeSettlementParser extends BasicTestCase {
 	/** The interest of a bond: a nominal value, a rate in percent that is not compared. */
 	public void testInterest() throws DocumentParseException {
 		ParseResult result = parse(new ArtificialSettlementLayout()
-			.row("Zinsgutschrift", null, null).row("ISIN (WKN)", "YY0000TEST25 (TEST02)", null)
+			.row("Zinsgutschrift", null, null).row("ISIN (WKN)", "YY0000TEST22 (TEST02)", null)
 			.row("Wertpapierbezeichnung", "Artificial Industries Corp.", null)
 			.row(null, "Reg.Shares (Test)/1 YY-,000001", null).row("Nominale", "EUR", "2.000,00")
 			.row("Zinssatz", "%", "3,50").eur("Brutto", "70,00").eur("Kapitalertragsteuer", "17,50")

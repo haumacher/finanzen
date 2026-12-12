@@ -223,7 +223,7 @@ public class TestDocumentImporter extends AbstractFinanzenTest {
 		assertEquals(BUY, document.tValueByName("documentType"));
 		assertEquals(DocumentParser.getInstance().parserVersion(BUY), document.tValueByName("parserVersion"));
 		String json = (String) document.tValueByName("extractedJson");
-		assertTrue(json, json.contains("\"isin\": \"YY0000TEST25\""));
+		assertTrue(json, json.contains("\"isin\": \"YY0000TEST22\""));
 		assertTrue(json, json.contains("\"grossValue\": 1242"));
 		assertTrue(json, json.contains("\"executionDate\": \"2032-11-11\""));
 		assertTrue(json, json.contains("\"executionTime\": \"2032-11-11T09:15:42\""));
@@ -260,7 +260,7 @@ public class TestDocumentImporter extends AbstractFinanzenTest {
 		assertEquals("Asset", status(position, "accountType"));
 		TLObject instrument = single(all("Instrument"));
 		assertSame(instrument, position.tValueByName("instrument"));
-		assertEquals("YY0000TEST25", instrument.tValueByName("isin"));
+		assertEquals("YY0000TEST22", instrument.tValueByName("isin"));
 		assertEquals("TEST02", instrument.tValueByName("wkn"));
 		assertEquals("Artificial Industries Corp. Reg.Shares (Test)/1 YY-,000001", instrument.tValueByName("name"));
 		assertEquals(instrument.tValueByName("name"), position.tValueByName("name"));
@@ -315,7 +315,7 @@ public class TestDocumentImporter extends AbstractFinanzenTest {
 		assertEquals(2, all("Instrument").size());
 		TLObject position = (TLObject) postings.get(0).tValueByName("account");
 		assertSame(_depot, position.tValueByName("parent"));
-		assertEquals("XX0000TEST17", ((TLObject) position.tValueByName("instrument")).tValueByName("isin"));
+		assertEquals("XX0000TEST16", ((TLObject) position.tValueByName("instrument")).tValueByName("isin"));
 		assertEquals("Depot, bank account, two positions, one category.", 5, all("Account").size());
 	}
 
@@ -376,8 +376,8 @@ public class TestDocumentImporter extends AbstractFinanzenTest {
 		bankAccount();
 		TLObject document = document("unbalanced");
 		ProposedTransaction transaction = new ProposedTransaction(LocalDate.of(2033, 1, 2), "Buy", "Odd", List.of(
-			posting(new AccountRef.DepotPosition(DEPOT, "ZZ0000TEST33", null, null), "1", "100.00"),
-			posting(new AccountRef.Iban("DE00123456789012345678"), "-99.99", "-99.99")));
+			posting(new AccountRef.DepotPosition(DEPOT, "ZZ0000TEST38", null, null), "1", "100.00"),
+			posting(new AccountRef.Iban("DE43123456789012345678"), "-99.99", "-99.99")));
 
 		_importer.book(document, result(List.of(transaction), List.of()));
 
@@ -393,7 +393,7 @@ public class TestDocumentImporter extends AbstractFinanzenTest {
 
 		assertEquals("Failed", parseStatus(document));
 		assertEquals("Unknown bank account: no account has an identifier of kind IBAN with the value "
-			+ "DE00123456789012345678. Create the account (or add this identifier to the existing account) "
+			+ "DE43123456789012345678. Create the account (or add this identifier to the existing account) "
 			+ "and run the import again.", error(document));
 		assertEquals(0, all("Transaction").size());
 		assertEquals(0, all("Instrument").size());
@@ -427,7 +427,7 @@ public class TestDocumentImporter extends AbstractFinanzenTest {
 
 	public void testAmbiguousIdentifierStopsTheLine() {
 		bankAccount();
-		account("Giro again", "Asset", "IBAN", "de00123456789012345678");
+		account("Giro again", "Asset", "IBAN", "de43123456789012345678");
 
 		TLObject document = upload("order.pdf", SINGLE_ORDER);
 
@@ -619,7 +619,7 @@ public class TestDocumentImporter extends AbstractFinanzenTest {
 		TLObject document = document("holdings");
 
 		_importer.book(document,
-			result(List.of(), List.of(depotSnapshot(LocalDate.of(2032, 11, 11), "YY0000TEST25", "12"))));
+			result(List.of(), List.of(depotSnapshot(LocalDate.of(2032, 11, 11), "YY0000TEST22", "12"))));
 
 		assertParsed(document);
 		TLObject snapshot = single(all("Snapshot"));
@@ -635,7 +635,7 @@ public class TestDocumentImporter extends AbstractFinanzenTest {
 
 		// Re-import replaces the snapshot.
 		_importer.book(document,
-			result(List.of(), List.of(depotSnapshot(LocalDate.of(2032, 11, 11), "YY0000TEST25", "12"))));
+			result(List.of(), List.of(depotSnapshot(LocalDate.of(2032, 11, 11), "YY0000TEST22", "12"))));
 		assertEquals(1, all("Snapshot").size());
 		assertEquals(1, all("SnapshotPosition").size());
 	}
@@ -645,11 +645,11 @@ public class TestDocumentImporter extends AbstractFinanzenTest {
 		TLObject document = document("holdings");
 
 		_importer.book(document,
-			result(List.of(), List.of(depotSnapshot(LocalDate.of(2032, 12, 31), "YY0000TEST25", "13"))));
+			result(List.of(), List.of(depotSnapshot(LocalDate.of(2032, 12, 31), "YY0000TEST22", "13"))));
 
 		assertEquals("Inconsistent", parseStatus(document));
 		assertEquals("Snapshot of 2032-12-31 for \"Depot\": "
-			+ "Artificial Industries Corp. Reg.Shares (Test)/1 YY-,000001 (YY0000TEST25): "
+			+ "Artificial Industries Corp. Reg.Shares (Test)/1 YY-,000001 (YY0000TEST22): "
 			+ "booked quantity 12, snapshot quantity 13.", error(document));
 		assertEquals("The snapshot is reference data and stays.", 1, all("Snapshot").size());
 		assertEquals(List.of(document), query(INBOX_DOCUMENTS));
@@ -661,7 +661,7 @@ public class TestDocumentImporter extends AbstractFinanzenTest {
 		TLObject document = document("holdings");
 
 		_importer.book(document,
-			result(List.of(), List.of(depotSnapshot(LocalDate.of(2032, 11, 10), "YY0000TEST25", "12"))));
+			result(List.of(), List.of(depotSnapshot(LocalDate.of(2032, 11, 10), "YY0000TEST22", "12"))));
 
 		assertEquals("Inconsistent", parseStatus(document));
 		assertTrue(error(document), error(document).endsWith("booked quantity 0, snapshot quantity 12."));
@@ -673,13 +673,13 @@ public class TestDocumentImporter extends AbstractFinanzenTest {
 		TLObject document = document("holdings");
 
 		_importer.book(document,
-			result(List.of(), List.of(depotSnapshot(LocalDate.of(2032, 12, 31), "ZZ0000TEST33", "5"))));
+			result(List.of(), List.of(depotSnapshot(LocalDate.of(2032, 12, 31), "ZZ0000TEST38", "5"))));
 
 		assertEquals("Inconsistent", parseStatus(document));
 		String[] reasons = error(document).split("\n");
 		assertEquals(error(document), 2, reasons.length);
-		assertTrue(reasons[0], reasons[0].endsWith("(ZZ0000TEST33): booked quantity 0, snapshot quantity 5."));
-		assertTrue(reasons[1], reasons[1].endsWith("(YY0000TEST25): booked quantity 12, the snapshot has no such position."));
+		assertTrue(reasons[0], reasons[0].endsWith("(ZZ0000TEST38): booked quantity 0, snapshot quantity 5."));
+		assertTrue(reasons[1], reasons[1].endsWith("(YY0000TEST22): booked quantity 12, the snapshot has no such position."));
 		assertEquals("The instrument of the snapshot position is created.", 2, all("Instrument").size());
 		assertEquals("No position account is created for a snapshot.", 4, all("Account").size());
 	}
@@ -689,10 +689,10 @@ public class TestDocumentImporter extends AbstractFinanzenTest {
 		bankAccount();
 		TLObject document = document("statement");
 		ProposedTransaction buy = new ProposedTransaction(LocalDate.of(2033, 2, 1), "Buy", "Buy", List.of(
-			posting(new AccountRef.DepotPosition(DEPOT, "ZZ0000TEST33", "TEST03", "Artificial Bond"), "7", "700"),
+			posting(new AccountRef.DepotPosition(DEPOT, "ZZ0000TEST38", "TEST03", "Artificial Bond"), "7", "700"),
 			posting(new AccountRef.Iban(IBAN), "-700", "-700")));
 		ParseResult result =
-			result(List.of(buy), List.of(depotSnapshot(LocalDate.of(2033, 2, 1), "ZZ0000TEST33", "7")));
+			result(List.of(buy), List.of(depotSnapshot(LocalDate.of(2033, 2, 1), "ZZ0000TEST38", "7")));
 
 		_importer.book(document, result);
 		assertParsed(document);
@@ -766,7 +766,7 @@ public class TestDocumentImporter extends AbstractFinanzenTest {
 		TLObject position = (TLObject) postings(single(all("Transaction"))).get(0).tValueByName("account");
 
 		TLObject matching = document("detail");
-		_importer.book(matching, result(List.of(), List.of(positionSnapshot("YY0000TEST25", "12"))));
+		_importer.book(matching, result(List.of(), List.of(positionSnapshot("YY0000TEST22", "12"))));
 
 		assertParsed(matching);
 		TLObject snapshot = single(all("Snapshot"));
@@ -778,18 +778,18 @@ public class TestDocumentImporter extends AbstractFinanzenTest {
 		assertNull(snapshotPosition.tValueByName("value"));
 
 		TLObject differing = document("detail 2");
-		_importer.book(differing, result(List.of(), List.of(positionSnapshot("YY0000TEST25", "13.5"))));
+		_importer.book(differing, result(List.of(), List.of(positionSnapshot("YY0000TEST22", "13.5"))));
 		assertEquals("Inconsistent", parseStatus(differing));
 		assertTrue(error(differing),
-			error(differing).endsWith("(YY0000TEST25): booked quantity 12, snapshot quantity 13.5."));
+			error(differing).endsWith("(YY0000TEST22): booked quantity 12, snapshot quantity 13.5."));
 
 		// Another security: instrument and position account are created, the booked 12 shares of
 		// the first security are no difference.
 		TLObject unknown = document("detail 3");
-		_importer.book(unknown, result(List.of(), List.of(positionSnapshot("ZZ0000TEST33", "4"))));
+		_importer.book(unknown, result(List.of(), List.of(positionSnapshot("ZZ0000TEST38", "4"))));
 		assertEquals("Inconsistent", parseStatus(unknown));
 		assertEquals(error(unknown), 1, error(unknown).split("\n").length);
-		assertTrue(error(unknown), error(unknown).endsWith("(ZZ0000TEST33): booked quantity 0, snapshot quantity 4."));
+		assertTrue(error(unknown), error(unknown).endsWith("(ZZ0000TEST38): booked quantity 0, snapshot quantity 4."));
 		assertEquals(2, all("Instrument").size());
 		assertEquals("Depot, bank account, category and two positions.", 5, all("Account").size());
 	}
@@ -801,7 +801,7 @@ public class TestDocumentImporter extends AbstractFinanzenTest {
 		}
 		TLObject document = document("detail");
 
-		_importer.book(document, result(List.of(), List.of(positionSnapshot("YY0000TEST25", "12"))));
+		_importer.book(document, result(List.of(), List.of(positionSnapshot("YY0000TEST22", "12"))));
 
 		assertEquals("Failed", parseStatus(document));
 		assertTrue(error(document), error(document).startsWith("Unknown depot:"));
@@ -817,8 +817,8 @@ public class TestDocumentImporter extends AbstractFinanzenTest {
 		TLObject document = document("annual statement");
 		ProposedSnapshot depot = new ProposedSnapshot(new AccountRef.Depot(DEPOT), LocalDate.of(2032, 12, 31), null,
 			List.of(
-				new ProposedSnapshotPosition("YY0000TEST25", null, null, num("12"), num("105"), num("1260")),
-				new ProposedSnapshotPosition("XX0000TEST17", null, null, num("2.5"), null, null)));
+				new ProposedSnapshotPosition("YY0000TEST22", null, null, num("12"), num("105"), num("1260")),
+				new ProposedSnapshotPosition("XX0000TEST16", null, null, num("2.5"), null, null)));
 
 		_importer.book(document, result(List.of(), List.of(depot)));
 
@@ -834,7 +834,7 @@ public class TestDocumentImporter extends AbstractFinanzenTest {
 		TLObject document = document("holdings");
 
 		_importer.book(document,
-			result(List.of(), List.of(depotSnapshot(LocalDate.of(2032, 12, 31), "YY0000TEST25", "13")),
+			result(List.of(), List.of(depotSnapshot(LocalDate.of(2032, 12, 31), "YY0000TEST22", "13")),
 				new CheckResult("sum of positions = total", false, "1352 differs from 1300")));
 
 		assertEquals("Inconsistent", parseStatus(document));

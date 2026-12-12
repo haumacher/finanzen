@@ -107,8 +107,8 @@ public class TestValueChecks extends TestCase {
 		// A changed digit, swapped digits, another form.
 		for (String invalid : new String[] { "XX000TEST011", "US0378331004", "US0378313005",
 			"US037833100", "US03783310050", "us0378331005", "US 0378331005", "", null,
-			// The ISINs of the fixtures of the buy settlement are syntactically correct only.
-			ArtificialBuySettlement.SAVINGS_PLAN.isin() }) {
+			// Syntactically correct only.
+			"YY0000TEST25" }) {
 			assertFalse(invalid, ValueParsers.isinValid(invalid));
 		}
 	}
@@ -121,8 +121,8 @@ public class TestValueChecks extends TestCase {
 
 		for (String invalid : new String[] { "DE89370400440532013001", "DE98370400440532013000",
 			"DE89370400440523013000", "DE89 3704 0044 0532 0130 00", "de89370400440532013000", "DE89", "", null,
-			// The IBAN of the fixtures of the buy settlement is syntactically correct only.
-			ValueParsers.iban(ArtificialBuySettlement.SAVINGS_PLAN.iban()) }) {
+			// Syntactically correct only.
+			"DE00123456789012345678" }) {
 			assertFalse(invalid, ValueParsers.ibanValid(invalid));
 		}
 	}
