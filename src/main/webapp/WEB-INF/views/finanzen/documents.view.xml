@@ -7,7 +7,7 @@
 	is parsed with the parser script of its document type and booked, or the document shows the
 	reason why not. The same content is never taken twice. "Import / re-parse" runs the import of the
 	selected document again, e.g. after the missing account was created or the document type was set
-	by hand.
+	by hand. The tab "Preview" shows the original file (document-preview.view.xml).
 
 	A document belongs to an account (Document.account): the one it was uploaded into in the view of
 	that account, the one it names, or the one "Assign account" gives it. For a document that failed
@@ -575,6 +575,20 @@
 								</group>
 							</form>
 						</panel>
+					</tab>
+					<tab id="preview"
+						route="none"
+					>
+						<label>
+							<en>Preview</en>
+							<de>Vorschau</de>
+						</label>
+						<view-ref view="finanzen/document-preview.view.xml">
+							<bind
+								channel="document"
+								to="selectedDocument"
+							/>
+						</view-ref>
 					</tab>
 					<tab id="transactions"
 						route="none"

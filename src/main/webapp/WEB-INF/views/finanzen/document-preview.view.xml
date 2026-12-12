@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8" ?>
+
+<!--
+	The original file of a document as it was uploaded: a PDF in the bundled viewer (display only, the
+	file is neither converted nor changed), the picture of a photographed receipt, and a hint for
+	everything else (no document selected, no file, a format without preview such as CSV). The format
+	is decided by the MIME type of the upload, for a PDF also by the file name, because a browser may
+	send a file without a specific type.
+-->
+<view>
+	<channels>
+		<channel name="document"
+			type="finanzen:Document"
+		/>
+		<derived-channel name="file"
+			expr="if($document == null, null, $document.get(`finanzen:Document#originalFile`))"
+			inputs="document"
+		/>
+		<derived-channel name="format"
+			expr="{
+				type = if($document == null, '', $document.get(`finanzen:Document#mimeType`) + '').toLowerCase();
+				name = if($document == null, '', $document.get(`finanzen:Document#fileName`) + '').toLowerCase();
+				if($document == null || $file == null, 'none',
+					if($type.stringStartsWith('application/pdf') || $name.stringEndsWith('.pdf'), 'pdf',
+						if($type.stringStartsWith('image/'), 'image', 'other')));
+			}"
+			inputs="document, file"
+		/>
+	</channels>
+	<switch input="format">
+		<case test="$format == 'pdf'">
+			<pdf input="file"/>
+		</case>
+		<case test="$format == 'image'">
+			<panel id="image-panel">
+				<title>
+					<en>Preview</en>
+					<de>Vorschau</de>
+				</title>
+				<image
+					fit="contain"
+					input="file"
+				/>
+			</panel>
+		</case>
+		<case test="$format == 'other'">
+			<inset>
+				<text tone="secondary">
+					<label>
+						<en>There is no preview for this file format. The file can be downloaded on the tab "Document".</en>
+						<de>Für dieses Dateiformat gibt es keine Vorschau. Die Datei lässt sich im Reiter „Dokument“ herunterladen.</de>
+					</label>
+				</text>
+			</inset>
+		</case>
+		<default>
+			<inset>
+				<text tone="secondary">
+					<label>
+						<en>No document with a file is selected.</en>
+						<de>Es ist kein Dokument mit einer Datei ausgewählt.</de>
+					</label>
+				</text>
+			</inset>
+		</default>
+	</switch>
+</view>
