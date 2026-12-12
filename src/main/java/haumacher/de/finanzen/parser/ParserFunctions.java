@@ -335,6 +335,53 @@ public class ParserFunctions extends TLScriptFunctions {
 	}
 
 	/**
+	 * A table read by the roles of its columns, over all pages: no position and no exact header text
+	 * is needed. The columns are found by the usual texts of their headers; the columns of a table of
+	 * holdings with unknown headers are found by its content (an ISIN per row, and quantity * price =
+	 * value in the same three columns). An ambiguous table is refused.
+	 *
+	 * @param regions
+	 *        The pages of the document (<code>$doc.finPages()</code>), or a list of regions, if the
+	 *        table is to be searched in a part of them.
+	 * @param roles
+	 *        Dictionary from the role of each column to a list of header texts in addition to the
+	 *        usual ones, e.g. <code>{"quantity": [], "security": [], "price": [], "value": []}</code>.
+	 *        Roles: <code>date</code>, <code>text</code>, <code>security</code>,
+	 *        <code>quantity</code>, <code>price</code>, <code>value</code>. The first one starts a
+	 *        row: a line without a cell in it continues the row above, also across a page break.
+	 * @return Dictionary with <code>rows</code> (dictionaries from the role to the text of the cell, its
+	 *         lines separated by a newline; an empty cell has no entry), <code>total</code> (the
+	 *         printed text of the sum of the column <code>value</code> below the table, nothing if
+	 *         none is printed) and <code>byContent</code> (whether the headers were unknown).
+	 */
+	@SideEffectFree
+	public static Map<String, Object> roleTable(@Mandatory List<?> regions, @Mandatory Map<?, ?> roles) {
+		List<PageRegion> parts = new ArrayList<>();
+		for (Object region : regions) {
+			if (region instanceof PageRegion part) {
+				parts.add(part);
+			} else if (region instanceof PageText page) {
+				parts.add(PageRegion.of(page, null, null, null, null));
+			} else {
+				throw new ParseBlockException("A table is searched in pages or regions, found " + region);
+			}
+		}
+		Map<RoleTable.Role, List<String>> columns = new LinkedHashMap<>();
+		for (Map.Entry<?, ?> entry : roles.entrySet()) {
+			RoleTable.Role role;
+			try {
+				role = RoleTable.Role.valueOf(String.valueOf(entry.getKey()));
+			} catch (IllegalArgumentException ex) {
+				throw new ParseBlockException("Unknown role of a column: '" + entry.getKey() + "', expected one of "
+					+ Arrays.toString(RoleTable.Role.values()), ex);
+			}
+			columns.put(role, entry.getValue() == null ? List.of() : labelTexts(entry.getValue()));
+		}
+		RoleTable.Table table = RoleTable.read(parts, columns);
+		return dict("rows", table.rows(), "total", table.total(), "byContent", Boolean.valueOf(table.byContent()));
+	}
+
+	/**
 	 * Merges rows that are parts of one row: a row with a value in the key column starts a row, the
 	 * rows without one below it continue it. For a table read line by line
 	 * ({@link #table(PageRegion, Map, String, String)} without key) from several pages, after the

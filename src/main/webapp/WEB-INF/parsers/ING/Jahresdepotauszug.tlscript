@@ -16,8 +16,10 @@
  * "Gesamtkurswert" with the total value.
  *
  * The script reads the family of this layout: labels are found tolerant of case, spacing and a
- * colon; the columns are taken from the header row of each page; a position that is split by a
- * page break is one position (the lines without quantity at the top of the next page continue it);
+ * colon; the columns are found by their roles, with headers nobody knows by the content
+ * (finRoleTable), and the total without its label as the sum of the positions; a position that is
+ * split by a page break is one position (the lines without quantity at the top of the next page
+ * continue it);
  * the table of a page ends with the closing line, a carry-over or the small print of the footer;
  * a statement may have one position or none (a snapshot without positions and the stated total).
  * A statement that states no number of positions is counted by the positions read. The older
@@ -36,8 +38,6 @@ doc -> {
 		found = $page.finRegion(top: $after == null ? null : $after.finBottom()).finFindLabel([$text]);
 		$found != null ? $found : $page.finAnchor($text, $after)
 	};
-	// The header of the first column: of the older and of the newer printing.
-	tableLabels = ["Depotbestand", "Stücke/Nominale"];
 	fieldOf = fields -> labels -> $labels.map(label -> $fields[$label]).filter(value -> $value != null).firstElement();
 	first = $doc.finPage(0);
 
@@ -47,8 +47,6 @@ doc -> {
 		"Depotauszug"]);
 	title = $otherTitle != null ? $otherTitle : $first.finAnchor("Jahresdepotauszug");
 	holder = $labelOn($first, "Depotinhaber:", null);
-	firstTable = finRequire($first.finRegion(top: $title.finBottom()).finFindLabel($tableLabels),
-		"the header row of the table ('Depotbestand' / 'Stücke/Nominale')");
 	header = $first
 		.finRegion(left: $holder.finLeft() - 5, top: $holder.finTop() - 5, bottom: $title.finTop() - 10)
 		.finText()
@@ -56,55 +54,15 @@ doc -> {
 			"Seite:", "Seite"], ["Depotinhaber:", "Depotinhaber"]);
 	depot = finRequire($fieldOf($header, ["Direkt-Depot Nr.:", "Direkt-Depot Nr."]),
 		"the number of the depot (label 'Direkt-Depot Nr.')");
-	// The first date of the title and the paragraph between it and the table.
-	statementDate = $first
-		.finRegion(top: $title.finTop() - 3, bottom: $firstTable.finTop() - 5)
-		.finText()
-		.finDate();
+	// The first date of the title and the paragraph below it.
+	statementDate = $first.finRegion(top: $title.finTop() - 3).finText().finDate();
 
-	// The lines of the table on all pages. A position starts with a line that has a quantity; the
-	// lines without one continue it, also the first lines of the next page.
-	rows = $doc.finPages().flatMap(page -> {
-		tableHeader = $page.finRegion().finFindLabel($tableLabels);
-		infoHeader = $tableHeader == null
-			? null
-			: $page.finRegion(top: $tableHeader.finTop() - 3, bottom: $tableHeader.finBottom() + 3)
-				.finFindLabel(["Wertpapier-Informationen"]);
-		// Running text that mentions the word is no header row.
-		$infoHeader == null ? [] : {
-			headerRow = $page.finRegion(left: $infoHeader.finRight() + 2,
-				top: $tableHeader.finTop() - 3, bottom: $tableHeader.finBottom() + 3);
-			combinedHeader = $headerRow.finFindLabel(["Kurs/Dev.kurs"]);
-			priceHeader = finRequire($combinedHeader != null ? $combinedHeader : $headerRow.finFindLabel(["Kurs"]),
-				"the header of the price column ('Kurs/Dev.kurs' / 'Kurs')");
-			// The second header line of the newer printing: it belongs to the header, and it is wider.
-			rateHeader = $page
-				.finRegion(left: $infoHeader.finRight() + 2, top: $tableHeader.finBottom(),
-					bottom: $tableHeader.finBottom() + 2 * ($tableHeader.finBottom() - $tableHeader.finTop()))
-				.finFindLabel(["Devisenkurs"]);
-			tableTop = ($rateHeader == null ? $tableHeader : $rateHeader).finBottom() + 2;
-			priceLeft = $rateHeader == null ? $priceHeader.finLeft() : min($rateHeader.finLeft(), $priceHeader.finLeft());
-			// The table ends with the closing line, or with the carry-over on a page that is continued,
-			// or with the small print of the footer.
-			below = $page.finRegion(top: $tableTop);
-			tableEnd = $below.finFindLabel(["Anzahl Posten", "Übertrag Kurswert", "Übertrag", "Gesamtkurswert"]);
-			smallPrint = $below.finFindSmallRun(($tableHeader.finBottom() - $tableHeader.finTop()) * 0.8);
-			bottom = $tableEnd != null
-				? $tableEnd.finTop() - 3
-				: ($smallPrint == null ? $page.finPageHeight() : $smallPrint.finTop() - 1);
-			$page
-				.finRegion(top: $tableTop, bottom: max($bottom, $tableTop + 1))
-				.finTable({
-					"quantity": $tableHeader.finLeft() - 2,
-					"info": $infoHeader.finLeft() - 2,
-					"price": $priceLeft - 25,
-					"value": $priceHeader.finRight() + 5
-				})
-		}
-	}).finMergeRows("quantity").filter(row -> $row["quantity"] != null);
+	// A position starts with a line that has a quantity; the lines without one continue it, also the
+	// first lines of the next page.
+	table = $doc.finPages().finRoleTable({"quantity": [], "security": [], "price": [], "value": []});
 
-	positions = $rows.map(row -> {
-		info = $row.finField("info");
+	positions = $table["rows"].map(row -> {
+		info = $row.finField("security");
 		isinFields = $info.finFields(["ISIN (WKN):", "ISIN (WKN)", "Verwahrart:", "Lagerland:"]);
 		security = regex("^:?\\s*").regexReplace(
 			finRequire($fieldOf($isinFields, ["ISIN (WKN):", "ISIN (WKN)"]), "the ISIN of the position '" + $info + "'"), "")
@@ -135,18 +93,21 @@ doc -> {
 	// The closing line of the table, on the page the table ends on.
 	closingPages = $doc.finPages().filter(page -> $page.finRegion().finFindLabel(["Gesamtkurswert"]) != null);
 	closing = $closingPages.isEmpty() ? $doc.finPage($doc.finPageCount() - 1) : $closingPages.firstElement();
-	totalLabel = $labelOn($closing, "Gesamtkurswert", null);
+	totalLabel = $closing.finRegion().finFindLabel(["Gesamtkurswert"]);
 	countLabel = $closing.finRegion().finFindLabel(["Anzahl Posten"]);
-	totalText = $closing
-		.finRegion(left: $totalLabel.finRight() + 2, top: $totalLabel.finTop() - 3, bottom: $totalLabel.finBottom() + 3)
-		.finText();
+	// With another label, the total is the number below the table that is the sum of the positions.
+	totalText = $totalLabel == null
+		? finRequire($table["total"], "the total value (label 'Gesamtkurswert', or the sum of the positions)")
+		: $closing
+			.finRegion(left: $totalLabel.finRight() + 2, top: $totalLabel.finTop() - 3, bottom: $totalLabel.finBottom() + 3)
+			.finText();
 	// "EUR 1.234,56 EUR": the currency before the amount is the one of the column.
 	total = regex("^\\s*[A-Z]{3}\\s+(?=[0-9+-])").regexReplace($totalText, "").finAmount();
 	// The stated number of positions; a statement that states none is counted by its positions.
-	statedCountText = $countLabel == null ? "" : regex("^\\D*").regexReplace(
+	statedCountText = $countLabel == null ? "" : regex("^\\D*|(?<=\\d)\\D.*$").regexReplace(
 		$closing
 			.finRegion(
-				left: $countLabel.finLeft() - 2, right: $totalLabel.finLeft() - 2,
+				left: $countLabel.finLeft() - 2, right: $totalLabel == null ? null : $totalLabel.finLeft() - 2,
 				top: $countLabel.finTop() - 3, bottom: $countLabel.finBottom() + 3)
 			.finText(), "");
 	statedCount = $statedCountText == "" ? $positions.size() : $statedCountText.finDecimal();

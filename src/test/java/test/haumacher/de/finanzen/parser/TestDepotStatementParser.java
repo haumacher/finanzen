@@ -182,7 +182,7 @@ public class TestDepotStatementParser extends BasicTestCase {
 			.text(66.6f, 283.2f, "Jahresdepotauszug").toPdf();
 		ex = assertFails(Reason.EVALUATION_FAILED, STATEMENT, titleOnly, null);
 		assertTrue(ex.getMessage(), ex.getMessage().endsWith(
-			"Not found: the header row of the table ('Depotbestand' / 'Stücke/Nominale')"));
+			"Not found: the number of the depot (label 'Direkt-Depot Nr.')"));
 	}
 
 	public void testDeterministic() throws DocumentParseException {

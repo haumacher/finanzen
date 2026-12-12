@@ -43,9 +43,6 @@ doc -> {
 	isinLine = $page.finAnchorPrefix("ISIN ", $details);
 	turnovers = $page.finRegion(top: $details.finBottom()).finFindLabel(["Umsätze"]);
 	dateHeader = $turnovers == null ? null : $labelOn("Datum", $turnovers);
-	typeHeader = $turnovers == null ? null : $labelOn("Umsatzart", $turnovers);
-	quantityHeader = $turnovers == null ? null : $labelOn("Stück / Nominale", $turnovers);
-	priceHeader = $turnovers == null ? null : $labelOn("Kurs", $turnovers);
 	footnote = $turnovers == null ? null : $page.finFindAnchorPrefix("*", $dateHeader);
 
 	// Holder and time of the view between the title and the depot line.
@@ -96,24 +93,18 @@ doc -> {
 		: regex("^.*\\(|\\s*%\\s*\\)\\s*$").regexReplace($gainText, "").finDecimal();
 
 	// The turnovers of the position.
-	turnoverRows = $turnovers == null ? [] : $page
-		.finRegion(top: $dateHeader.finBottom() + 3, bottom: $footnote == null ? null : $footnote.finTop() - 3)
-		.finTable({
-			"date": $dateHeader.finLeft() - 5,
-			"type": $typeHeader.finLeft() - 5,
-			"quantity": $quantityHeader.finLeft() - 21,
-			"price": $quantityHeader.finRight() + 5,
-			"total": $priceHeader.finRight() + 5
-		})
+	turnoverRows = $turnovers == null ? [] : [$page
+			.finRegion(top: $turnovers.finBottom(), bottom: $footnote == null ? null : $footnote.finTop() - 3)]
+		.finRoleTable({"date": [], "text": [], "quantity": [], "price": [], "value": []})["rows"]
 		// A line of the table starts with a date; anything else below it is no turnover.
 		.filter(row -> $row["date"] != null && $row["date"].finFindDate() != null)
 		.map(row -> {
 			rowQuantity = $row.finField("quantity").finAmount();
 			rowPrice = $row.finField("price").finAmount();
-			rowTotal = $row.finField("total").finAmount();
+			rowTotal = $row.finField("value").finAmount();
 			{
 				"date": $row.finField("date").finDate(),
-				"type": $row.finField("type"),
+				"type": $row.finField("text"),
 				"quantity": $rowQuantity["amount"],
 				"quantityUnit": $rowQuantity["unit"],
 				"price": $rowPrice["amount"],

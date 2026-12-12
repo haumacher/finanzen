@@ -213,6 +213,18 @@ public class TestDepotLetterParsers extends BasicTestCase {
 		assertFailed(parse(STATEMENT, newerStatement("14.105,55 EUR")), "sum of position values = total value");
 	}
 
+	/** The next printing nobody has seen yet: column headers and label of the total are unknown. */
+	public void testStatementWithUnknownHeaders() throws DocumentParseException {
+		String[] headers = { "Alpha", "Beta", "Gamma", "Delta", "Epsilon" };
+		ParseResult known = parse(STATEMENT, newerStatement("14.005,55 EUR"));
+		ParseResult unknown = parse(STATEMENT, newerStatement("14.005,55 EUR", "Zusammen", headers));
+		assertEquals(List.of(), unknown.failedChecks());
+		assertEquals(known.snapshots(), unknown.snapshots());
+
+		// Without a number that is the sum of the positions there is no total, and no result.
+		assertFails(Reason.EVALUATION_FAILED, STATEMENT, newerStatement("14.105,55 EUR", "Zusammen", headers), null);
+	}
+
 	public void testOlderDividend() throws DocumentParseException {
 		String iban = ParserFunctions.germanIban("12345678", "1234567890");
 		for (String label : List.of("BLZ:", "Bankleitzahl")) {

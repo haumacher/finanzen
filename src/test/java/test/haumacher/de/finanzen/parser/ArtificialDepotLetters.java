@@ -184,25 +184,31 @@ public final class ArtificialDepotLetters {
 	 * rate in a second header line, and the kind of custody below the ISIN.
 	 */
 	public static byte[] newerStatement(String total) {
+		return newerStatement(total, "Gesamtkurswert", "Stücke/Nominale", "Wertpapier-Informationen", "Kurs", "Kurswert",
+			"Devisenkurs");
+	}
+
+	/** The newer printing with other texts: the label of the total, the column headers, the second header line. */
+	public static byte[] newerStatement(String total, String totalLabel, String... headers) {
 		ArtificialPdf pdf = header(new ArtificialPdf(), "1 von 2");
 		pdf.words(66.6f, 283.2f, "Depotauszug per 30.06.2031");
 		pdf.words(66.6f, 319f, "wir übersenden Ihnen hiermit eine Aufstellung der für Sie verwahrten Wertpapiere.");
-		newerHeader(pdf, 383.3f);
+		newerHeader(pdf, 383.3f, headers);
 		newerPosition(pdf, 415.4f, "10", "Artificial Tech Fund", "1.100,555 EUR", "11.005,55 EUR", ISIN);
 		pdf.text(348.9f, 706.7f, "Übertrag Kurswert").right(548.5f, 706.7f, "11.005,55 EUR");
 		header(pdf.newPage(), "2 von 2");
-		newerHeader(pdf, 293.3f);
+		newerHeader(pdf, 293.3f, headers);
 		newerPosition(pdf, 325.2f, "1.200", "Artificial World ETF", "2,5 EUR", "3.000,00 EUR", OTHER);
 		pdf.text(180f, 357.6f, "Verwahrart:").text(247.8f, 357.6f, "Wertpapierrechnung");
 		pdf.text(180f, 368.4f, "Lagerland:").text(247.8f, 368.4f, "Musterland");
-		pdf.words(66.6f, 461f, "Anzahl Posten: 2").text(247.8f, 461f, "Gesamtkurswert").right(548.5f, 461f, total);
+		pdf.words(66.6f, 461f, "Anzahl Posten: 2").text(247.8f, 461f, totalLabel).right(548.5f, 461f, total);
 		pdf.words(66.6f, 534f, "Fehlen Kurse? Dann liegt uns kein offizieller Schlusskurs vor.");
 		return pdf.toPdf();
 	}
 
-	private static void newerHeader(ArtificialPdf pdf, float y) {
-		pdf.text(66.6f, y, "Stücke/Nominale").text(180f, y, "Wertpapier-Informationen");
-		pdf.right(434.9f, y, "Kurs").right(548.3f, y, "Kurswert").right(435f, y + 12.5f, "Devisenkurs");
+	private static void newerHeader(ArtificialPdf pdf, float y, String... headers) {
+		pdf.text(66.6f, y, headers[0]).text(180f, y, headers[1]);
+		pdf.right(434.9f, y, headers[2]).right(548.3f, y, headers[3]).right(435f, y + 12.5f, headers[4]);
 	}
 
 	private static void newerPosition(ArtificialPdf pdf, float y, String quantity, String name, String price, String value,
