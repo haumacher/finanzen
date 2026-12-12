@@ -29,3 +29,16 @@ shipped. After an engine upgrade, go through the entries and drop the ones that 
 - **When fixed:** let the engine convert, remove `ReceiptContent` with its setting `pdf-input`, its
   messages (`finanzen.receipt.tooLong`, `.unreadable`) and `TestReceiptContent`, and adapt the README
   section "Belege über den Assistenten" and `CLAUDE.md`. Compare the results on scans first.
+
+## TL #30843: a client of the MCP endpoint cannot hand a file to a tool
+
+- **Found:** 2026-12-13, TopLogic 8.1.0-alpha2, with the app's own MCP tools.
+- **Effect:** no tool parameter can be a file, and the object tools refuse binary attributes; a tool does
+  not know the host of the request either.
+- **Workaround:** the app has its own upload: the tool `prepare_upload` issues a one-time address
+  (`UploadTickets`, in memory, 15 minutes, 25 MB), `UploadServlet` imports what is sent there,
+  `AgentAddressFilter` supplies the host.
+- **When fixed:** replace `FinanceTools.prepareUpload` by an import tool with a `BinaryData` parameter,
+  remove those three classes, their entries in `web.xml` and `TestUploadTickets`, and adapt the
+  `<instructions>` in the `MCPServerService` configuration, the README section on the MCP endpoint and
+  `CLAUDE.md`.
