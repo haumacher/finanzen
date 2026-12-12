@@ -471,6 +471,17 @@ zu dem kein Skript passt, geht als Beleg an den Assistenten (Abschnitt
   sonst `Balanced`. `Inconsistent` ist eine bewusst gesetzte Markierung; sie
   bleibt, solange die Postings nicht aufgehen, und wird zu `Balanced`, sobald
   sie es tun.
+- **Stücke ohne Einstand**: ein Beleg, der nur eine Stückzahl nennt
+  (`ING:Bestandsveraenderung`: Depotübertrag, Umtausch), wird mit Wert 0
+  gebucht, damit der Bestand stimmt. Für zugehende Stücke bleibt das Dokument
+  `Inconsistent` („Cost missing“), bis der Benutzer den Einstand als Wert des
+  Postings eingetragen und neu importiert hat (der Wert bleibt, das Posting hat
+  einen Zeilenschlüssel); sonst wäre jeder Gewinn daraus zu hoch. Abgehende
+  Stücke verlassen die Position zum Einstand, ohne Gewinn (Hinweis in
+  `importNote`). Ein Split braucht keinen Einstand.
+- **Nichts zu buchen**: Dokumente ohne Buchung und Bestand
+  (`ING:Kostenaufstellung`, `ING:Orderstreichung`) werden erkannt, ihrem Depot
+  zugeordnet und sind `Parsed`; ihre Daten stehen in `extractedJson`.
 - **Als Anfangsbestand übernehmen** (#12, `finImportOpeningBalances`,
   `DocumentImporter.openingBalances`, Arithmetik in `OpeningBalances`): ein
   Befehl an einem Dokument mit Snapshot. Er importiert das Dokument erneut
@@ -482,7 +493,9 @@ zu dem kein Skript passt, geht als Beleg an den Assistenten (Abschnitt
   - *Depot-Snapshot mit Positionen*: je Position eine Buchung; das fehlende
     Positionskonto wird angelegt. Betrag = Stück laut Snapshot − gebuchte
     Stück bis einschließlich Stichtag; Wert = diese Stück × Wert eines Stücks
-    laut Snapshot (Wert der Position / Stück, sonst der Kurs). Der schon
+    laut Snapshot (Wert der Position / Stück, sonst der Kurs). Nennt der
+    Snapshot den Einstandswert (`costValue`, aus `ING:Depotbewertung`), zählt
+    dieser statt des Kurswerts. Der schon
     gebuchte Wert geht nicht ein: Er ist der Einstand früherer Käufe, kein
     Kurswert, und der Benutzer kann ihn korrigiert haben.
   - *Saldo eines Bankkontos*: eine Buchung mit genanntem Saldo − Σ Werte der
@@ -889,6 +902,7 @@ Snapshot                      Stichtagsbestand zur Validierung
 
 SnapshotPosition
   instrument, quantity, price?, value?
+  costValue?                  Einstandswert laut Bank (Depotbewertung)
 ```
 
 Anzeigenamen berechnet das Modell (`<label>`-Annotation, Regeln in
@@ -964,7 +978,7 @@ Drei Designentscheidungen, die das Verhalten prägen:
 | Parser-Bausteine Java | in der App (`haumacher.de.finanzen.parser`): `PageText`, `Region`, Regionen/Spalten, Feld-Extraktor, Wert-Parser; als TL-Script-Funktionen mit Präfix `fin` |
 | Parser ING-Wertpapierabrechnung (Java) | funktioniert für 2 Layout-Varianten (Kauf) |
 | PDF-Kontoauszug und PayPal | `ING:Kontoauszug` (mehrseitig, Überträge, alter/neuer Saldo als zwei Referenzbestände), `PayPal:Aktivitaeten` (Transaktionscode als Zeilenschlüssel, Gebühr als eigenes Posting); dieselbe Buchung aus PDF-Auszug und CSV-Export wird als eine erkannt |
-| Weitere Parser-Skripte | `ING:Bestandsdetails` (Snapshot einer Depotposition), `ING:Jahresdepotauszug` (Snapshot des ganzen Depots, mehrseitig), `ING:Umsatzanzeige` (Giro-CSV, einseitige Buchungen mit Zeilenschlüssel), `PayPal:Aktivitaeten` (Export der PayPal-Aktivitäten als CSV: Konto des Dokuments, Transaktionscode als Zeilenschlüssel, Entgelt als eigenes Posting, Saldo je Zeile, Fremdwährung über die Umrechnungszeilen); Vertrag in `WEB-INF/parsers/README.md` |
+| Weitere Parser-Skripte | `ING:Bestandsveraenderung` (Depotübertrag, Umtausch, Split), `ING:Depotbewertung` (CSV, Snapshot mit Einstandswerten), `ING:Kostenaufstellung` und `ING:Orderstreichung` (nur erkannt, nichts zu buchen), `ING:Bestandsdetails` (Snapshot einer Depotposition), `ING:Jahresdepotauszug` (Snapshot des ganzen Depots, mehrseitig), `ING:Umsatzanzeige` (Giro-CSV, einseitige Buchungen mit Zeilenschlüssel), `PayPal:Aktivitaeten` (Export der PayPal-Aktivitäten als CSV: Konto des Dokuments, Transaktionscode als Zeilenschlüssel, Entgelt als eigenes Posting, Saldo je Zeile, Fremdwährung über die Umrechnungszeilen); Vertrag in `WEB-INF/parsers/README.md` |
 | Plausibilitätsprüfung Parser | Basis-Checks in beiden Parsern |
 | Bilanz-Plausibilität / Snapshot-Abgleich | im Buchungsschritt: Σ `value` = 0 je vorgeschlagener Buchung, Abgleich von Depot-, Positions- und Kontosaldo-Snapshots gegen die Postings bis zum Stichtag; `balanceStatus` berechnet das Modell |
 | Parser als TL-Script über Baustein-Funktionen | ING-Wertpapierabrechnung (Kauf) als Skript `WEB-INF/parsers/ING/Wertpapierabrechnung.tlscript`, beide Layout-Varianten; Ergebnisstruktur und Parse-API vorhanden |

@@ -3,11 +3,12 @@
  * of ING-DiBa - a dividend ("Dividendengutschrift"), a distribution of a fund ("Ertragsgutschrift",
  * "Ertragsabrechnung", "Ausschüttung", ...) or the interest of a bond ("Zinsgutschrift").
  *
- * WRITTEN WITHOUT A SAMPLE: no such document was available. The script is the sibling of
- * Wertpapierabrechnung.tlscript and assumes the layout of that family: the same depot header on
- * the upper right, and a main block of one field per line from the title down to "Valuta". Every
- * assumption is listed here; what a real document prints differently shows as a document that does
- * not fit (naming the label that is missing) or as a failed check, never as a wrong booking.
+ * The script is the sibling of Wertpapierabrechnung.tlscript: the same depot header on the upper
+ * right, and a main block of one field per line from the title down to "Valuta". A dividend without
+ * taxes of the older printing (account number instead of IBAN) was available as sample; taxes,
+ * foreign currency, distributions and interest are ASSUMED from the family. What a real document
+ * prints differently shows as a document that does not fit (naming the label that is missing) or as
+ * a failed check, never as a wrong booking.
  *
  * The script reads the main block by its labels, not by positions:
  *  - The title is the first line of the main block and one of "titles". A title naming a dividend
@@ -38,7 +39,13 @@
  *    gets "originalAmount", "originalCurrency" and "exchangeRate". The end amount must be in EUR.
  *  - The end amount: the line containing "zu Ihren Gunsten" (credited) or "zu Ihren Lasten"
  *    (debited), whatever it starts with ("Endbetrag", "Gesamtbetrag", ...).
- *  - "Abrechnungs-IBAN" and "Valuta" as in a settlement of an order.
+ *  - "Abrechnungs-IBAN" and "Valuta" as in a settlement of an order; the older printing has
+ *    "Abrechnungskonto" with the account number, whose IBAN is computed with the bank code of the
+ *    footer ("BLZ", "Bankleitzahl").
+ *  - A sentence below the main block about a payment from the tax contribution account
+ *    ("Steuerfreie Leistung aus dem steuerlichen Einlagekonto") is the field "taxNote" and part of
+ *    the memo of the income. It stays an income here: for German taxes it reduces the cost of the
+ *    shares instead, which the user decides.
  *
  * Result: one balanced transaction that has no posting on the position of the security (the
  * quantity does not change): the end amount on the settlement account, the gross amount as income
@@ -128,7 +135,7 @@ doc -> {
 	titleText = finRequire($titleLines, "the title at the start of the main block").firstElement();
 	main = $mainText.finFields(concat([
 		"ISIN (WKN)", "ISIN", "Wertpapierbezeichnung", "Nominale", "Zahlungszeitraum", "Ex-Tag", "Ex-Datum", "Zahltag",
-		"Zahlungstag", "Zahlbarkeitstag", "Zwischensumme", "Abrechnungs-IBAN", "Valuta"
+		"Zahlungstag", "Zahlbarkeitstag", "Zwischensumme", "Abrechnungs-IBAN", "Abrechnungskonto", "Valuta"
 	], $perUnitLabels, $grossLabels), ["Wertpapierbezeichnung"]);
 
 	// Values.
@@ -144,7 +151,24 @@ doc -> {
 	payDateText = $fieldOf($main, ["Zahltag", "Zahlungstag", "Zahlbarkeitstag"]);
 	valueDate = $main.finField("Valuta").finDate();
 	payDate = $payDateText == null ? null : $payDateText.finDate();
-	iban = $main.finField("Abrechnungs-IBAN").finIban();
+	// The settlement account: the IBAN, or (before SEPA) the account number, completed with the bank
+	// code of the footer.
+	accountText = $main["Abrechnungs-IBAN"] != null ? $main["Abrechnungs-IBAN"] : $main["Abrechnungskonto"];
+	accountIbans = $accountText == null ? [] : $accountText.finIbans();
+	accountNumber = $accountText == null ? "" : regex("\\D").regexReplace($accountText, "");
+	bankCodeHits = regex("(?:Bankleitzahl|BLZ)\\s*:?\\s*(\\d(?: ?\\d){7})(?! ?\\d)")
+		.regexSearch($pages.map(current -> $current.finRegion().finText()).join("\n"));
+	iban = $main["Abrechnungs-IBAN"] != null || $accountText == null
+		? $main.finField("Abrechnungs-IBAN").finIban()
+		: (!$accountIbans.isEmpty()
+			? $accountIbans.firstElement()
+			: finGermanIban(
+				regex(" ").regexReplace(finRequire($bankCodeHits.regexGroup(1),
+					"the bank code of the settlement account (label 'Bankleitzahl' or 'BLZ')").firstElement(), ""),
+				finRequire($accountNumber, "the number of the settlement account (label 'Abrechnungskonto')")));
+	taxNotes = $pages[$lastPage["index"]].finRegion(top: $lastPage["end"].finBottom() + 2).finText().finLines()
+		.filter(line -> $line.toLowerCase().stringContains("einlagekonto"));
+	taxNote = $taxNotes.isEmpty() ? null : $taxNotes.firstElement();
 
 	// The end amount is credited ("Gunsten") or debited ("Lasten").
 	endLines = $lines.filter(line -> ($line.toLowerCase().stringContains("zu ihren gunsten")
@@ -243,6 +267,7 @@ doc -> {
 			"netDirection": $debit ? "Lasten" : "Gunsten",
 			"settlementIban": $iban,
 			"valueDate": $valueDate,
+			"taxNote": $taxNote,
 			"depotId": $depot,
 			"depotHolders": finRequire($fieldOf($header, ["Depotinhaber:", "Depotinhaber"]), "the holders of the depot").finLines(),
 			"adjustments": $adjustments.map(a -> {"label": $a["label"], "amount": $a["printed"], "currency": $a["currency"]})
@@ -258,7 +283,7 @@ doc -> {
 						"account": {"category": $category, "label": $titleText, "accountType": "Income"},
 						"amount": -$gross,
 						"value": -$gross,
-						"memo": $titleText,
+						"memo": $taxNote == null ? $titleText : $titleText + ": " + $taxNote,
 						"instrument": $instrument,
 						"originalAmount": $foreign ? $originalAmount : null,
 						"originalCurrency": $foreign ? $originalCurrency : null,

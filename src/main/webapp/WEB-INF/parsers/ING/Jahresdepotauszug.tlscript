@@ -20,7 +20,10 @@
  * page break is one position (the lines without quantity at the top of the next page continue it);
  * the table of a page ends with the closing line, a carry-over or the small print of the footer;
  * a statement may have one position or none (a snapshot without positions and the stated total).
- * A statement that states no number of positions is counted by the positions read.
+ * A statement that states no number of positions is counted by the positions read. The older
+ * printing has the exchange rate ("Dev.kurs", foreign units per EUR, 1,00 for EUR) below the price
+ * and the currency once more before the total value; a price in a foreign currency with a rate is
+ * converted to EUR.
  *
  * Result structure and functions: see ../README.md.
  */
@@ -87,7 +90,9 @@ doc -> {
 			finRequire($fieldOf($isinFields, ["ISIN (WKN):", "ISIN (WKN)"]), "the ISIN of the position '" + $info + "'"), "")
 			.finIsinWkn();
 		quantity = $row.finField("quantity").finAmount();
-		price = $row["price"] == null ? null : $row["price"].finAmount();
+		priceLines = $row["price"] == null ? [] : $row["price"].finLines();
+		price = $priceLines.isEmpty() ? null : $priceLines.firstElement().finAmount();
+		rate = $priceLines.size() < 2 ? null : $priceLines[1].finDecimal();
 		value = $row["value"] == null ? null : $row["value"].finAmount();
 		{
 			"isin": $security["isin"],
@@ -97,6 +102,10 @@ doc -> {
 			"quantityUnit": $quantity["unit"],
 			"price": $price == null ? null : $price["amount"],
 			"priceCurrency": $price == null ? null : $price["unit"],
+			"exchangeRate": $rate,
+			"priceInEur": $price == null
+				? null
+				: ($price["unit"] == "EUR" || $rate == null || $rate == 0 ? $price["amount"] : $price["amount"] / $rate),
 			"value": $value == null ? null : $value["amount"],
 			"valueCurrency": $value == null ? null : $value["unit"]
 		}
@@ -107,10 +116,11 @@ doc -> {
 	closing = $closingPages.isEmpty() ? $doc.finPage($doc.finPageCount() - 1) : $closingPages.firstElement();
 	totalLabel = $labelOn($closing, "Gesamtkurswert", null);
 	countLabel = $closing.finRegion().finFindLabel(["Anzahl Posten"]);
-	total = $closing
+	totalText = $closing
 		.finRegion(left: $totalLabel.finRight() + 2, top: $totalLabel.finTop() - 3, bottom: $totalLabel.finBottom() + 3)
-		.finText()
-		.finAmount();
+		.finText();
+	// "EUR 1.234,56 EUR": the currency before the amount is the one of the column.
+	total = regex("^\\s*[A-Z]{3}\\s+(?=[0-9+-])").regexReplace($totalText, "").finAmount();
 	// The stated number of positions; a statement that states none is counted by its positions.
 	statedCountText = $countLabel == null ? "" : regex("^\\D*").regexReplace(
 		$closing
@@ -126,12 +136,13 @@ doc -> {
 		.filter(position -> $position["price"] != null && $position["value"] != null)
 		.map(position -> {
 			"isin": $position["isin"],
-			"difference": round($position["quantity"] * $position["price"] - $position["value"], 2)
+			"difference": round($position["quantity"] * $position["priceInEur"] - $position["value"], 2)
 		})
 		.filter(entry -> $entry["difference"] > 0.01 || $entry["difference"] < -0.01);
 	invalidIsins = $positions.filter(position -> !$position["isin"].finIsinValid());
 	foreign = concat(
-		$positions.map(position -> $position["priceCurrency"]),
+		// A price in another currency is read with its exchange rate.
+		$positions.filter(position -> $position["exchangeRate"] == null).map(position -> $position["priceCurrency"]),
 		$positions.map(position -> $position["valueCurrency"]),
 		$total["unit"]
 	).filter(currency -> $currency != null && $currency != "EUR");
@@ -156,7 +167,7 @@ doc -> {
 					"wkn": $position["wkn"],
 					"name": $position["name"],
 					"quantity": $position["quantity"],
-					"price": $position["price"],
+					"price": $position["priceInEur"],
 					"value": $position["value"]
 				})
 			}

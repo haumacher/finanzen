@@ -23,7 +23,9 @@ import haumacher.de.finanzen.ledger.BalanceStatusRule;
  * <ul>
  * <li><b>Position of a depot</b>: the opening posting has the missing shares as amount and their
  * part of the value the snapshot states for the position as value (missing shares x value /
- * quantity): the market value of that day is the cost basis the gains are counted from. The value
+ * quantity): the market value of that day is the cost basis the gains are counted from. If the
+ * snapshot states what the position cost (<code>costValue</code>, e.g. of a depot valuation), that
+ * cost is taken instead of the market value, in the same proportion. The value
  * booked on the position does not enter: it is the cost of earlier buys, changes with every sale
  * and may have been corrected by the user. A snapshot position stating no value is valued with its
  * price; with neither, nothing can be opened.</li>
@@ -91,7 +93,7 @@ public final class OpeningBalances {
 	 * @param amount
 	 *        The shares to book, <code>null</code> if nothing is booked.
 	 * @param value
-	 *        Their value in EUR: their part of the value the snapshot states for the position.
+	 *        Their value in EUR: their part of the cost or the value the snapshot states for the position.
 	 * @param refusal
 	 *        Why nothing is booked although the quantities differ, <code>null</code> otherwise.
 	 */
@@ -111,7 +113,8 @@ public final class OpeningBalances {
 	 * @param snapshotQuantity
 	 *        The shares the snapshot states.
 	 * @param snapshotValue
-	 *        The value in EUR the snapshot states, <code>null</code> if it states none.
+	 *        The cost of the position in EUR if the snapshot states it, else its value, <code>null</code>
+	 *        if it states neither.
 	 * @param snapshotPrice
 	 *        The price per share the snapshot states, <code>null</code> if it states none.
 	 * @param bookedQuantity

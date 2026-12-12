@@ -1,0 +1,75 @@
+/*
+ * Parser for the document type "ING:Orderstreichung": the confirmation of ING-DiBa that an order was
+ * deleted before it was executed ("Order Streichung - Kauf", file name "Loeschungsmitteilung").
+ *
+ * Nothing moved, so the result has no transaction and no snapshot: the document is filed at its
+ * depot with the data of the order as fields, and nothing is booked.
+ *
+ * Layout: the depot header on the upper right, the title ("Order Streichung - <order type>"), one
+ * field per line ("Bestätigung für Auftragsnr.", "Datum"), the sentence that the order was deleted,
+ * and the order ("ISIN (WKN)", "Wertpapierbezeichnung" on several lines, "Nominale", "Limit",
+ * "Gültig bis", "Handelsplatz"). Everything but number, ISIN and quantity is optional.
+ *
+ * The check "order was deleted" fails if the letter does not say so: a confirmation of something
+ * else (an order that was accepted, changed or partly executed) is no document of this kind.
+ *
+ * Result structure and functions: see ../README.md.
+ */
+doc -> {
+	fieldOf = fields -> labels -> $labels.map(label -> $fields[$label]).filter(value -> $value != null).firstElement();
+	unitAmount = text -> $text == null || $text.trim() == ""
+		? null
+		: (regex("^[+-]?\\s*[0-9]").regexSearch($text.trim()).isEmpty() ? $text.finQuantity() : $text.finAmount());
+
+	page = $doc.finPage(0);
+	title = $page.finRegion().finLabel(["Order Streichung", "Orderstreichung", "Order Löschung", "Orderlöschung"]);
+	holder = $page.finRegion(bottom: $title.finTop()).finLabel(["Depotinhaber"]);
+	header = $page
+		.finRegion(left: $holder.finLeft() - 5, top: $holder.finTop() - 5, bottom: $title.finTop() - 10)
+		.finText()
+		.finFields(["Depotinhaber:", "Depotinhaber", "Direkt-Depot Nr.:", "Direkt-Depot Nr.", "Datum:", "Datum",
+			"Seite:", "Seite"], ["Depotinhaber:", "Depotinhaber"]);
+	depot = finRequire($fieldOf($header, ["Direkt-Depot Nr.:", "Direkt-Depot Nr."]),
+		"the number of the depot (label 'Direkt-Depot Nr.')");
+
+	text = $page.finRegion(top: $title.finTop() - 3).finText();
+	lines = $text.finLines();
+	main = $text.finFields(["Bestätigung für Auftragsnr.", "Datum", "ISIN (WKN)", "Wertpapierbezeichnung", "Nominale",
+		"Limit", "Gültig bis", "Handelsplatz"], ["Wertpapierbezeichnung"]);
+	security = $main.finField("ISIN (WKN)").finIsinWkn();
+	quantity = $unitAmount($main.finField("Nominale"));
+	// A limit may be a word ("billigst").
+	limitText = $main["Limit"];
+	limit = $limitText == null || regex("[0-9]").regexSearch($limitText).isEmpty() ? null : $unitAmount($limitText);
+	sentences = $lines.filter(line -> !regex("gelöscht|gestrichen").regexSearch($line.toLowerCase()).isEmpty());
+	orderDates = $sentences.isEmpty() ? [] : $sentences.firstElement().finDates($header.finField(
+		$header["Datum:"] != null ? "Datum:" : "Datum").finDate());
+
+	{
+		"account": {"depot": $depot},
+		"fields": {
+			"documentDate": finRequire($fieldOf($header, ["Datum:", "Datum"]), "the date of the document (label 'Datum')").finDate(),
+			"title": $lines.firstElement(),
+			"orderNumber": $main.finField("Bestätigung für Auftragsnr."),
+			"deletedAt": $main["Datum"] == null ? null : $main["Datum"].finDate(),
+			"orderedAt": $orderDates.isEmpty() ? null : $orderDates.firstElement(),
+			"isin": $security["isin"],
+			"wkn": $security["wkn"],
+			"securityName": $main["Wertpapierbezeichnung"] == null ? null : $main["Wertpapierbezeichnung"].finLines().join(" "),
+			"quantity": $quantity["amount"],
+			"quantityUnit": $quantity["unit"],
+			"limitText": $limitText,
+			"limit": $limit == null ? null : $limit["amount"],
+			"limitCurrency": $limit == null ? null : $limit["unit"],
+			"validUntil": $main["Gültig bis"] == null ? null : $main["Gültig bis"].finDate(),
+			"tradingVenue": $main["Handelsplatz"],
+			"depotId": $depot,
+			"depotHolders": finRequire($fieldOf($header, ["Depotinhaber:", "Depotinhaber"]), "the holders of the depot").finLines()
+		},
+		"checks": [
+			finCheck("order was deleted", !$sentences.isEmpty(),
+				$sentences.isEmpty() ? "the document does not say that the order was deleted" : $sentences.firstElement()),
+			finCheck("ISIN check digit", $security["isin"].finIsinValid(), "ISIN " + $security["isin"])
+		]
+	}
+}

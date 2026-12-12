@@ -353,6 +353,10 @@ public class BookingStep {
 		if (_opening) {
 			openingBalances();
 		}
+		if (_result.transactions().isEmpty() && _result.snapshots().isEmpty()) {
+			note("The document states nothing to book: no movement and no balance.");
+		}
+		differences.addAll(withoutCost());
 		// The reconciliations are the safety net of the recognition above: they run after it.
 		for (ProposedSnapshot snapshot : _result.snapshots()) {
 			differences.addAll(book(snapshot));
@@ -380,6 +384,49 @@ public class BookingStep {
 		}
 		note(lines + " line(s) were balanced by automatic booking rules: " + String.join(", ", rules)
 			+ ". They are marked with the rule; \"Undo assignment\" in the journal takes it back.");
+	}
+
+	/**
+	 * Shares that came into a position without a value: the document states a quantity only (a
+	 * transfer into the depot, the incoming side of an exchange). They are booked, so that the
+	 * quantity is right, but their lot has a cost of 0 and every gain computed from it is too high.
+	 * That is a difference of the document until the user entered the cost as the value of the
+	 * posting; the posting is recognized by its row key, so the next import keeps that value.
+	 *
+	 * <p>
+	 * A split adds shares without a cost on purpose. For shares leaving without a value, a note says
+	 * what the booked value of the position does not show.
+	 * </p>
+	 */
+	private List<String> withoutCost() {
+		List<String> result = new ArrayList<>();
+		for (TLObject posting : _own) {
+			TLObject account = (TLObject) posting.tValueByName("account");
+			TLObject transaction = posting.tContainer();
+			TLObject instrument = account == null ? null : (TLObject) account.tValueByName("instrument");
+			TLClassifier kind = transaction == null ? null : (TLClassifier) transaction.tValueByName("kind");
+			double amount = amount(posting, "amount");
+			if (instrument == null || Math.abs(amount) <= QUANTITY_TOLERANCE
+				|| Math.abs(amount(posting, "value")) >= BalanceStatusRule.TOLERANCE
+				|| (kind != null && "Split".equals(kind.getName()))) {
+				continue;
+			}
+			String what = plain(Math.abs(amount)) + " of " + describe(instrument) + " on " + PostingOrder.day(posting);
+			if (amount > 0) {
+				result.add("Cost missing: " + what + " came into the position, the document does not state what they cost."
+					+ " Enter the cost as the value of the posting in the transaction and run the import again;"
+					+ " until then gains count them with a cost of 0.");
+			} else if (kind != null && "Transfer".equals(kind.getName())) {
+				note(what + " left the position without a value: the gains take them out at the cost of the oldest lots,"
+					+ " the booked value of the position does not change.");
+			}
+		}
+		return result;
+	}
+
+	private static double amount(TLObject posting, String attribute) {
+		Object value = posting.tValueByName(attribute);
+		return value instanceof Number number ? number.doubleValue() : 0;
 	}
 
 	/** Adds a line to the note of the import. */
@@ -1586,6 +1633,7 @@ public class BookingStep {
 			position.tUpdateByName("quantity", number(proposed.quantity()));
 			position.tUpdateByName("price", number(proposed.price()));
 			position.tUpdateByName("value", number(proposed.value()));
+			position.tUpdateByName("costValue", number(proposed.costValue()));
 			positions.add(position);
 			quantities.merge(instrument, proposed.quantity(), BigDecimal::add);
 		}
@@ -1675,10 +1723,12 @@ public class BookingStep {
 			TLObject instrument = instrument(proposed.isin(), proposed.wkn(), proposed.name());
 			BigDecimal value = proposed.value() != null ? proposed.value()
 				: proposed.price() != null ? proposed.quantity().multiply(proposed.price()) : null;
-			BigDecimal[] sums = stated.computeIfAbsent(instrument, x -> new BigDecimal[] { BigDecimal.ZERO, BigDecimal.ZERO });
+			BigDecimal[] sums = stated.computeIfAbsent(instrument, x -> new BigDecimal[] { BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO });
 			sums[0] = sums[0].add(proposed.quantity());
 			// A row without value and price leaves the value of the whole position unknown.
 			sums[1] = sums[1] == null || value == null ? null : sums[1].add(value);
+			// The cost the bank states, if it states it for all rows of the position.
+			sums[2] = sums[2] == null || proposed.costValue() == null ? null : sums[2].add(proposed.costValue());
 		}
 		for (Map.Entry<TLObject, BigDecimal[]> entry : stated.entrySet()) {
 			TLObject instrument = entry.getKey();
@@ -1689,8 +1739,10 @@ public class BookingStep {
 				quantity += booked(account, "amount", proposal.snapshotDate());
 				value += booked(account, "value", proposal.snapshotDate());
 			}
+			BigDecimal[] sums = entry.getValue();
+			// What the position cost is the better cost basis than what it was worth that day.
 			OpeningBalances.Opening opening =
-				OpeningBalances.position(entry.getValue()[0], entry.getValue()[1], null, quantity, value);
+				OpeningBalances.position(sums[0], sums[2] != null ? sums[2] : sums[1], null, quantity, value);
 			if (opening.refusal() != null) {
 				reasons.add("Snapshot of " + proposal.snapshotDate() + " for " + label(depot) + ", "
 					+ describe(instrument) + ": booked quantity " + plain(quantity) + ", snapshot quantity "

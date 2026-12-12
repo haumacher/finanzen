@@ -221,14 +221,15 @@ public final class ParseResultReader {
 		for (Object entry : optionalList(path + ".positions", map.get("positions"))) {
 			String positionPath = path + ".positions[" + index++ + "]";
 			Map<?, ?> position = map(positionPath, entry);
-			checkKeys(positionPath, position, "isin", "wkn", "name", "quantity", "price", "value");
+			checkKeys(positionPath, position, "isin", "wkn", "name", "quantity", "price", "value", "costValue");
 			positions.add(new ProposedSnapshotPosition(
 				nonEmpty(positionPath + ".isin", position.get("isin")),
 				string(positionPath + ".wkn", position.get("wkn")),
 				string(positionPath + ".name", position.get("name")),
 				number(positionPath + ".quantity", mandatory(positionPath + ".quantity", position.get("quantity"))),
 				number(positionPath + ".price", position.get("price")),
-				number(positionPath + ".value", position.get("value"))));
+				number(positionPath + ".value", position.get("value")),
+				number(positionPath + ".costValue", position.get("costValue"))));
 		}
 		return new ProposedSnapshot(
 			account(path + ".account", mandatory(path + ".account", map.get("account"))),

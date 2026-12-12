@@ -1,0 +1,110 @@
+/*
+ * Parser for the document type "ING:Kostenaufstellung": the yearly cost report of ING-DiBa for a
+ * depot (ex-post costs, MiFID II), several pages.
+ *
+ * The report is information, not a statement of movements: the product costs are deducted by the
+ * issuer inside the price of a fund, what the bank received comes from third parties, and what was
+ * charged (commissions) is in the settlements of the orders already. Booking any of it would count
+ * costs twice. The result therefore has no transaction and no snapshot; the costs per security are
+ * fields.
+ *
+ * Layout: the depot header on the upper right of each page, the title "Information über die
+ * jährlichen Kosten Ihres Direkt-Depots für das Jahr <year>", a letter, the period and the average
+ * value of the depot, the totals ("Wertpapierdienstleistungskosten", "Produktkosten gem. Emittent",
+ * "Aggregierte Kosten gesamt"), then per security its name, "ISIN <isin> (WKN <wkn>)",
+ * "Wertpapierdienstleistungskosten", "Produktkosten", "Gesamtkosten Gattung". The text of all pages
+ * is read line by line; a security is the lines from its ISIN to the next one, across pages.
+ *
+ * Checks: each total is the sum of its parts, and the securities sum up to the totals.
+ *
+ * Result structure and functions: see ../README.md.
+ */
+doc -> {
+	first = $doc.finPage(0);
+	holder = $first.finRegion().finLabel(["Depotinhaber"]);
+	pages = $doc.finPages().map(page -> $page.finRegion().finText().finLines());
+	lines = $pages.flatten();
+	titles = $lines.filter(line -> !regex("^Information über die .*Kosten").regexSearch($line).isEmpty());
+	title = finRequire($titles, "the title of a cost report ('Information über die jährlichen Kosten ...')").firstElement();
+	titleIndex = $lines.elementIndex($title);
+
+	header = $first.finRegion(left: $holder.finLeft() - 5, top: $holder.finTop() - 5, bottom: $holder.finTop() + 90)
+		.finText()
+		.finFields(["Depotinhaber:", "Depotinhaber", "Direkt-Depot Nr.:", "Direkt-Depot Nr.", "Datum:", "Datum",
+			"Seite:", "Seite"], ["Depotinhaber:", "Depotinhaber"]);
+	fieldOf = fields -> labels -> $labels.map(label -> $fields[$label]).filter(value -> $value != null).firstElement();
+	depot = finRequire($fieldOf($header, ["Direkt-Depot Nr.:", "Direkt-Depot Nr."]),
+		"the number of the depot (label 'Direkt-Depot Nr.')");
+
+	// The amount in EUR of the first line starting with the label.
+	amountOf = list -> label -> {
+		hits = $list
+			.filter(line -> $line.toLowerCase().stringStartsWith($label.toLowerCase()))
+			.map(line -> regex("([+-]?[0-9.]+,[0-9]{2}) EUR").regexSearch($line).regexGroup(1))
+			.filter(groups -> !$groups.isEmpty());
+		$hits.isEmpty() ? null : $hits.firstElement().firstElement().finDecimal()
+	};
+	orZero = value -> $value == null ? 0 : $value;
+
+	isinPattern = regex("^ISIN ([A-Z0-9]{12}) \\(WKN ([A-Z0-9]+)\\)");
+	starts = count(0, $lines.size()).filter(index -> !$isinPattern.regexSearch($lines[$index]).isEmpty());
+	head = $lines.subList($titleIndex, $starts.isEmpty() ? $lines.size() : $starts.firstElement());
+	securities = count(0, $starts.size()).map(n -> {
+		start = $starts[$n];
+		block = $lines.subList($start, $n + 1 < $starts.size() ? $starts[$n + 1] : $lines.size());
+		hit = $isinPattern.regexSearch($lines[$start]);
+		{
+			"isin": $hit.regexGroup(1).firstElement(),
+			"wkn": $hit.regexGroup(2).firstElement(),
+			"name": $start == 0 ? null : $lines[$start - 1],
+			"serviceCosts": $amountOf($block, "Wertpapierdienstleistungskosten"),
+			"receivedFromThirdParties": $amountOf($block, "Davon erhielten wir von Dritten"),
+			"productCosts": $amountOf($block, "Produktkosten"),
+			"totalCosts": $amountOf($block, "Gesamtkosten Gattung")
+		}
+	});
+
+	period = $head.filter(line -> $line.stringStartsWith("Berichtszeitraum"));
+	periodDates = finRequire($period, "the period of the report (label 'Berichtszeitraum')").firstElement()
+		.finDates($fieldOf($header, ["Datum:", "Datum"]).finDate());
+	service = finRequire($amountOf($head, "Wertpapierdienstleistungskosten"),
+		"the total of the service costs (label 'Wertpapierdienstleistungskosten')");
+	product = $orZero($amountOf($head, "Produktkosten"));
+	total = finRequire($amountOf($head, "Aggregierte Kosten gesamt"), "the total costs (label 'Aggregierte Kosten gesamt')");
+	sumOf = name -> $securities.isEmpty() ? 0 : round($securities.map(entry -> $orZero($entry[$name])).sum(), 2);
+	unexplained = $securities.filter(entry -> {
+		difference = round($orZero($entry["serviceCosts"]) + $orZero($entry["productCosts"]) - $orZero($entry["totalCosts"]), 2);
+		$difference > 0.01 || $difference < -0.01
+	});
+
+	{
+		"account": {"depot": $depot},
+		"fields": {
+			"documentDate": $fieldOf($header, ["Datum:", "Datum"]).finDate(),
+			"title": $title,
+			"periodFrom": $periodDates.firstElement(),
+			"periodTo": $periodDates.lastElement(),
+			"averageDepotValue": $amountOf($head, "Durchschnittlicher Depotbestand"),
+			"serviceCosts": $service,
+			"productCosts": $product,
+			"totalCosts": $total,
+			"grantsReceived": $amountOf($head, "Zusätzlich erhielten wir Zuwendungen"),
+			"securities": $securities,
+			"depotId": $depot,
+			"depotHolders": finRequire($fieldOf($header, ["Depotinhaber:", "Depotinhaber"]), "the holders of the depot").finLines()
+		},
+		"checks": [
+			finCheckNear("service costs + product costs = total costs",
+				"service costs + product costs", round($service + $product, 2), "total costs", $total, 0.01),
+			finCheck("costs per security add up", $unexplained.isEmpty(),
+				$unexplained.isEmpty()
+					? $securities.size() + " securities"
+					: "service + product costs differ from the total: " + $unexplained.map(entry -> $entry["isin"]).join(", ")),
+			$securities.isEmpty()
+				? finCheck("securities = total costs", true, "no costs per security stated")
+				: finCheckNear("securities = total costs",
+					"sum of the securities", $sumOf("totalCosts"), "total costs", $total,
+					round(0.01 + 0.01 * $securities.size(), 2))
+		]
+	}
+}

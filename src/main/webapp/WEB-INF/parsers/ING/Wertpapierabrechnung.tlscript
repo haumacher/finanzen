@@ -110,7 +110,7 @@ doc -> {
 	main = $mainText.finFields([
 		"Wertpapierabrechnung", "Ordernummer", "ISIN (WKN)", "Wertpapierbezeichnung", "Nominale", "Kurs",
 		"Handelsplatz", "Ausführungstag", "Ausführungstag / -zeit", "Kurswert", "Zwischensumme",
-		"Endbetrag zu Ihren Lasten", "Endbetrag zu Ihren Gunsten", "Abrechnungs-IBAN", "Valuta"
+		"Endbetrag zu Ihren Lasten", "Endbetrag zu Ihren Gunsten", "Abrechnungs-IBAN", "Abrechnungskonto", "Valuta"
 	], ["Wertpapierbezeichnung"]);
 
 	// The notes below the main block, if there are any; down to the footer, if it is the known one.
@@ -152,7 +152,21 @@ doc -> {
 		: $main.finField("Ausführungstag");
 	executionDate = $execution.finDate();
 	valueDate = $main.finField("Valuta").finDate();
-	iban = $main.finField("Abrechnungs-IBAN").finIban();
+	// The settlement account: the IBAN, or (before SEPA) the account number, completed with the bank
+	// code of the footer.
+	accountText = $main["Abrechnungs-IBAN"] != null ? $main["Abrechnungs-IBAN"] : $main["Abrechnungskonto"];
+	accountIbans = $accountText == null ? [] : $accountText.finIbans();
+	accountNumber = $accountText == null ? "" : regex("\\D").regexReplace($accountText, "");
+	bankCodeHits = regex("(?:Bankleitzahl|BLZ)\\s*:?\\s*(\\d(?: ?\\d){7})(?! ?\\d)")
+		.regexSearch($pages.map(current -> $current.finRegion().finText()).join("\n"));
+	iban = $main["Abrechnungs-IBAN"] != null || $accountText == null
+		? $main.finField("Abrechnungs-IBAN").finIban()
+		: (!$accountIbans.isEmpty()
+			? $accountIbans.firstElement()
+			: finGermanIban(
+				regex(" ").regexReplace(finRequire($bankCodeHits.regexGroup(1),
+					"the bank code of the settlement account (label 'Bankleitzahl' or 'BLZ')").firstElement(), ""),
+				finRequire($accountNumber, "the number of the settlement account (label 'Abrechnungskonto')")));
 
 	// The end amount is either debited ("Lasten") or credited ("Gunsten").
 	debit = $main["Endbetrag zu Ihren Lasten"] != null;

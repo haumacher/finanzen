@@ -20,8 +20,18 @@ import java.math.BigDecimal;
  *        The price of a share in EUR, <code>null</code> if the document gives none.
  * @param value
  *        The value of the holding in EUR, <code>null</code> if the document gives none.
+ * @param costValue
+ *        What the holding cost in EUR as the bank states it, <code>null</code> if the document gives
+ *        none.
  */
 public record ProposedSnapshotPosition(String isin, String wkn, String name, BigDecimal quantity, BigDecimal price,
-		BigDecimal value) {
-	// Pure data.
+		BigDecimal value, BigDecimal costValue) {
+
+	/**
+	 * Creates a {@link ProposedSnapshotPosition} of a document that states no cost.
+	 */
+	public ProposedSnapshotPosition(String isin, String wkn, String name, BigDecimal quantity, BigDecimal price,
+			BigDecimal value) {
+		this(isin, wkn, name, quantity, price, value, null);
+	}
 }

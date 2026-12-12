@@ -31,11 +31,15 @@ interaction context (a session thread has one).
 | Document type | Document | Result |
 |---|---|---|
 | `ING:Wertpapierabrechnung` | Settlement of a securities order (PDF, one or more pages): buy or sell, shares or bonds, also in a foreign currency | one balanced transaction |
-| `ING:Ertragsabrechnung` | Settlement of an income of a security (PDF): dividend, distribution, interest. **Written without a real sample** | one balanced transaction without a posting on the position; income and taxes name the security |
+| `ING:Ertragsabrechnung` | Settlement of an income of a security (PDF): dividend, distribution, interest. Only a dividend without taxes was available as sample | one balanced transaction without a posting on the position; income and taxes name the security |
 | `ING:Bestandsdetails` | Detail view of one security of a depot (PDF) | one snapshot of the position of that security |
 | `ING:Jahresdepotauszug` | Annual depot statement (PDF, several pages; any number of positions, also none) | one snapshot of the depot with all positions |
 | `ING:Umsatzanzeige` | Export of a current account (CSV), in two layouts, in any of the usual charsets and separators | one one-sided transaction per line, the balance as snapshot |
 | `ING:Kontoauszug` | Periodic statement of an account (PDF, one or more pages: "Kontoauszug", "Quartals-Kontoauszug", ...) | one one-sided transaction per booking, the old and the new balance as snapshots |
+| `ING:Bestandsveraenderung` | Notice of shares coming into a depot or leaving it without a trade (PDF): transfer, one side of an exchange or fund merger, split | one one-sided transaction with a quantity and the value 0 |
+| `ING:Depotbewertung` | Valuation of a depot (CSV) | one snapshot of the depot with all positions and what they cost |
+| `ING:Kostenaufstellung` | Yearly cost report of a depot (PDF) | fields only, nothing to book |
+| `ING:Orderstreichung` | Confirmation that an order was deleted (PDF) | fields only, nothing to book |
 
 The comment at the head of each script describes the layout it reads and the decisions it takes.
 
@@ -277,9 +281,10 @@ document does, also where it needs no text for its own key.
   reference only - the booking step stores it, the Depots page compares it with the gain of the
   lots; it never changes the status of the document.
 
-`ING:Ertragsabrechnung` (dividend, distribution, interest of a security) is **written without a
-real sample**, as the sibling of `ING:Wertpapierabrechnung`: the same depot header, a main block of
-one field per line from the title down to `Valuta`. Its assumptions:
+`ING:Ertragsabrechnung` (dividend, distribution, interest of a security) is the sibling of
+`ING:Wertpapierabrechnung`: the same depot header, a main block of one field per line from the title
+down to `Valuta`. The only sample was a dividend without taxes in an older printing; everything else
+is assumed:
 
 - **Title**: the first line of the main block, one of the list `titles` of the script
   (`Dividendengutschrift`, `Ertragsgutschrift`, `Ertragsabrechnung`, `Ausschüttung`,
@@ -291,7 +296,12 @@ one field per line from the title down to `Valuta`. Its assumptions:
   Stück` or a nominal value), the income per unit (`Zins-/Dividendensatz`, `Ausschüttung pro
   Stück`, ...), `Ex-Tag`, `Zahltag` (the day of the transaction; else the value date); the gross
   amount (the first line starting with `Brutto...` that ends with an amount); the end amount (the
-  line containing `zu Ihren Gunsten` or `zu Ihren Lasten`); `Abrechnungs-IBAN`, `Valuta`.
+  line containing `zu Ihren Gunsten` or `zu Ihren Lasten`); `Abrechnungs-IBAN`, `Valuta`. Before
+  SEPA the documents print `Abrechnungskonto` with an account number: its IBAN is computed with the
+  bank code of the footer (`BLZ`, `Bankleitzahl`); `ING:Wertpapierabrechnung` does the same.
+- **Tax contribution account**: a sentence below the block naming the `Einlagekonto` is the field
+  `taxNote` and part of the memo of the income. The payment stays an income; that it reduces the
+  acquisition cost for German taxes is not booked.
 - **Every line with an amount** between gross and end amount is a posting, whatever its label:
   taxes (`Kapitalertragsteuer`, `Solidaritätszuschlag`, `Kirchensteuer`, `Quellensteuer`, `KapSt`,
   `QuSt`, ...; the label may contain a rate in percent) on the category `tax`, anything else on
@@ -322,7 +332,20 @@ a colon. The statement reads a position that is split by a page break as one, en
 page at the closing line, a carry-over or the small print of the footer, and may have one position
 or none (a snapshot without positions). The detail view may lack the rows `Altbestand`,
 `Einstandskurs / Einstandswert`, `Gewinn / Verlust`, the table of the turnovers and its footnote.
-A position valued in another currency fails `amounts in EUR`: these documents state no rate.
+A position valued in another currency fails `amounts in EUR`. The older printing of the annual
+statement has the exchange rate below the price (foreign units per EUR): such a price is converted.
+
+`ING:Bestandsveraenderung` states a quantity, never a value. The posting on the position has the value
+0 and the row key `ING:Bestandsveraenderung:<Belegnummer>`, so that the next import finds it again
+and keeps a value the user entered. The booking step reports shares that came in without a cost (see
+"Import-Pipeline" in the README of the repository). The kind is `Transfer` (shares leave at their
+cost, without gain) or, for a split or free shares, `Split`; any other title, e.g. a worthless
+write-off, fails `kind of movement is known`. Each side of an exchange is a document of its own.
+
+`ING:Depotbewertung` reads its table by column names; the currency of an amount is the column behind it.
+`Einstandswert` is the `costValue` of the position, `n.a.` is no value. `ING:Kostenaufstellung` and
+`ING:Orderstreichung` return neither transactions nor snapshots: the costs of the report are contained
+in fund prices and settlements already, and a deleted order moved nothing.
 
 ## What a script is
 
@@ -421,7 +444,8 @@ place, e.g. `transactions[0].postings[1].value: number expected, found text`.
 	"snapshotDate": <date>,                                mandatory
 	"totalValue":   <number>,
 	"positions":    [ { "isin": "...", "wkn": "...", "name": "...",
-	                    "quantity": <number>, "price": <number>, "value": <number> }, ... ]
+	                    "quantity": <number>, "price": <number>, "value": <number>,
+	                    "costValue": <number> }, ... ]         costValue: what the position cost in EUR
 }                                                          per position: isin and quantity mandatory
 
 <check> = { "name": "<name>", "passed": true | false, "message": "<the compared values>" }

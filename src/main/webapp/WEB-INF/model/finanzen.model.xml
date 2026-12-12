@@ -590,13 +590,15 @@
 
 			<class name="SnapshotPosition">
 				<annotations>
-					<main-properties properties="instrument,quantity,price,value"/>
+					<main-properties properties="instrument,quantity,price,value,costValue"/>
 				</annotations>
 				<attributes>
 					<reference name="instrument" type="Instrument" mandatory="true"/>
 					<property name="quantity" type="tl.core:Double" mandatory="true"/>
 					<property name="price" type="tl.core:Double"/>
 					<property name="value" type="tl.core:Double"/>
+					<!-- What the position cost as the bank states it (a depot valuation); the cost basis of an opening balance. -->
+					<property name="costValue" type="tl.core:Double"/>
 				</attributes>
 			</class>
 

@@ -326,7 +326,7 @@
 										<disabled-if expr="if($selectedDocument.referers(`finanzen:Snapshot#sourceDocument`).isEmpty(), #('The document states no balance and no positions: its import produced no snapshot.'@en, 'Das Dokument nennt keinen Stand und keine Positionen: Sein Import hat keinen Snapshot ergeben.'@de), null)"/>
 										<disabled-if expr="if($selectedDocument.get(`finanzen:Document#originalFile`) == null, #('The document has no file.'@en, 'Das Dokument hat keine Datei.'@de), null)"/>
 									</executability>
-									<confirm expr="#('Book what the books lack to the balances of {0} as opening balances, dated on the day of the statement? Bookings missing before that day are no longer noticed, and the cost basis of the securities is their value on that day.'@en, 'Was den Büchern zu den Beständen von {0} fehlt, als Anfangsbestand zum Stichtag buchen? Buchungen, die davor fehlen, fallen dann nicht mehr auf, und der Einstand der Wertpapiere ist ihr Wert an diesem Tag.'@de).fill($selectedDocument.get(`finanzen:Document#fileName`))"/>
+									<confirm expr="#('Book what the books lack to the balances of {0} as opening balances, dated on the day of the statement? Bookings missing before that day are no longer noticed, and the cost basis of the securities is the cost the document states, or else their value on that day.'@en, 'Was den Büchern zu den Beständen von {0} fehlt, als Anfangsbestand zum Stichtag buchen? Buchungen, die davor fehlen, fallen dann nicht mehr auf, und der Einstand der Wertpapiere ist der Einstandswert laut Dokument, sonst ihr Wert an diesem Tag.'@de).fill($selectedDocument.get(`finanzen:Document#fileName`))"/>
 									<access>
 										<operation name="Write"
 											object="$selectedDocument"

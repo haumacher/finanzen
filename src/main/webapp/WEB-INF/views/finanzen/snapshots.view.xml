@@ -87,6 +87,7 @@
 							<column attribute="quantity"/>
 							<column attribute="price"/>
 							<column attribute="value"/>
+							<column attribute="costValue"/>
 						</columns>
 					</composition-table>
 				</form>
