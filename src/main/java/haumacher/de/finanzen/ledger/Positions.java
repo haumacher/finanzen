@@ -7,7 +7,9 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Date;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 import com.top_logic.model.TLObject;
 
@@ -118,6 +120,26 @@ public final class Positions {
 	 */
 	public static double bookedValue(TLObject account) {
 		return round(booked(account, "value", null), 2);
+	}
+
+	/**
+	 * The sum of the values booked on an account and on all accounts below it, in EUR.
+	 */
+	public static double totalValue(TLObject account) {
+		return totalValue(account, new HashSet<>());
+	}
+
+	private static double totalValue(TLObject account, Set<TLObject> seen) {
+		if (!seen.add(account)) {
+			return 0;
+		}
+		double sum = bookedValue(account);
+		for (TLObject child : Fin.referers(account, "Account", "parent")) {
+			if (child.tValid()) {
+				sum += totalValue(child, seen);
+			}
+		}
+		return sum;
 	}
 
 	/**

@@ -144,9 +144,8 @@ Keep passing probes as permanent tests (`Test<Feature>Probe`, under `src/test/ja
 - **Hygiene failures look like feature failures.** `test.TestAll` runs the engine's conformance
   checks (switched on in `src/test/webapp/WEB-INF/conf/finanzen.test.config.xml`): the copyright
   comment, normalized layouts, JSP content. Fix the hygiene, then judge the feature.
-- **A known build message.** `Resource check: Not normalized` for the two model bundles is
-  haumacher/finanzen#1 (open): the build still succeeds, the bundles are hand-structured on
-  purpose until that issue is decided. Do not run `tl:normalize` on them in passing.
+- **Message bundles.** `Resource check: Not normalized` means a model bundle was edited without
+  `mvn tl:normalize`: run it (it sorts the entries).
 - **Stale classes after an engine upgrade or a merge.** The incremental compile does not
   recompile a class whose dependency changed its signature; a `NoSuchMethodError` in a test is
   this trap. The gate after a version change or a merge is `mvn clean install -DskipTests=false`.
@@ -172,7 +171,7 @@ mvn -B install -DskipTests=false 2>&1 | grep -E "^\[ERROR\]|Tests run:|BUILD (SU
 git status --short        # only the files of this change; nothing from fixtures/, tmp/, .playwright-mcp/
 ```
 
-All green or no commit (the two `Not normalized` lines of #1 are the known exception). If the
+All green or no commit. If the
 model changed, also start the app once on the developer database (§7): the model upgrade at
 startup is part of the proof. Never trust a green result from a tree with foreign uncommitted
 edits; check `git status` first.

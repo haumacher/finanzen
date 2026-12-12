@@ -430,6 +430,10 @@
 					-->
 					<property name="amount" type="tl.core:Double" mandatory="true">
 						<annotations>
+							<!-- Shares of a security, or EUR. -->
+							<format>
+								<decimal pattern="#,##0.00###"/>
+							</format>
 							<value-listeners>
 								<script>
 									<operation><![CDATA[posting -> newValue -> oldValue -> attribute -> if ($posting.get(`finanzen:Posting#account`).get(`finanzen:Account#instrument`) == null && ($posting.get(`finanzen:Posting#value`) == null || $posting.get(`finanzen:Posting#value`) == $oldValue), $posting.set(`finanzen:Posting#value`, $newValue))]]></operation>
@@ -637,8 +641,20 @@
 				</annotations>
 				<attributes>
 					<reference name="instrument" type="Instrument" mandatory="true"/>
-					<property name="quantity" type="tl.core:Double" mandatory="true"/>
-					<property name="price" type="tl.core:Double"/>
+					<property name="quantity" type="tl.core:Double" mandatory="true">
+						<annotations>
+							<format>
+								<decimal pattern="#,##0.#####"/>
+							</format>
+						</annotations>
+					</property>
+					<property name="price" type="tl.core:Double">
+						<annotations>
+							<format>
+								<decimal pattern="#,##0.00###"/>
+							</format>
+						</annotations>
+					</property>
 					<property name="value" type="tl.core:Double"/>
 					<!-- What the position cost as the bank states it (a depot valuation); the cost basis of an opening balance. -->
 					<property name="costValue" type="tl.core:Double"/>

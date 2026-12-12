@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8" ?>
+
+<!--
+	The development menu of the app bar is for administrators only: an overlay adding this rule to
+	each of its entries. The menu shows no trigger while none of them is available.
+-->
+<view xmlns:config="http://www.top-logic.com/ns/config/6.0">
+	<group config:ref="page">
+		<open-designer name="designer">
+			<executability>
+				<visible-if expr="currentUser().get(`tl.accounts:Person#admin`)"/>
+			</executability>
+		</open-designer>
+		<generic-command name="inspect">
+			<executability>
+				<visible-if expr="currentUser().get(`tl.accounts:Person#admin`)"/>
+			</executability>
+		</generic-command>
+	</group>
+	<group config:ref="automation">
+		<generic-command name="record">
+			<executability>
+				<visible-if expr="currentUser().get(`tl.accounts:Person#admin`)"/>
+			</executability>
+		</generic-command>
+	</group>
+	<group config:ref="reference">
+		<generic-command name="docs">
+			<executability>
+				<visible-if expr="currentUser().get(`tl.accounts:Person#admin`)"/>
+			</executability>
+		</generic-command>
+	</group>
+</view>

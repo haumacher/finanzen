@@ -166,855 +166,869 @@
 			</panel>
 		</selector>
 		<detail size="68">
-			<tab-bar id="detail-tabs"
-				active-tab="positions"
-			>
-				<tabs>
-					<tab id="positions"
-						route="none"
+			<switch input="selectedDepot">
+				<case test="$selectedDepot != null">
+					<tab-bar id="detail-tabs"
+						active-tab="positions"
 					>
-						<label>
-							<en>Positions</en>
-							<de>Positionen</de>
-						</label>
-						<panel id="positions-panel">
-							<title>
-								<en>Positions</en>
-								<de>Positionen</de>
-							</title>
-							<commands>
-								<generic-command name="show-instrument"
-									image="css:bi bi-graph-up"
-									inputs="selectedPosition"
-									placement="TOOLBAR"
-								>
-									<label>
-										<en>Show instrument</en>
-										<de>Wertpapier anzeigen</de>
-									</label>
-									<executability>
-										<null-input-disabled/>
-									</executability>
-									<show-view view="finanzen/instruments.view.xml">
-										<bind
-											channel="selectedInstrument"
-											expr="$selectedPosition.get(`finanzen:Account#instrument`)"
-										/>
-									</show-view>
-								</generic-command>
-							</commands>
-							<fields
-								max-columns="3"
-								with-inset="true"
+						<tabs>
+							<tab id="positions"
+								route="none"
 							>
-								<value-input
-									readonly="true"
-									type="tl.core:Double"
-									value="bookedValue"
-								>
-									<label>
-										<en>Booked value (EUR)</en>
-										<de>Buchwert (EUR)</de>
-									</label>
-									<annotations>
-										<format>
-											<decimal pattern="#,##0.00"/>
-										</format>
-									</annotations>
-								</value-input>
-								<value-input
-									readonly="true"
-									type="tl.core:Double"
-									value="depotSnapshotValue"
-								>
-									<label>
-										<en>Snapshot value (EUR)</en>
-										<de>Wert laut Snapshot (EUR)</de>
-									</label>
-									<annotations>
-										<format>
-											<decimal pattern="#,##0.00"/>
-										</format>
-									</annotations>
-								</value-input>
-								<value-input
-									readonly="true"
-									type="tl.core:Date"
-									value="depotSnapshotDate"
-								>
-									<label>
-										<en>Snapshot date</en>
-										<de>Stichtag des Snapshots</de>
-									</label>
-								</value-input>
-								<value-input
-									type="tl.core:Boolean"
-									value="showAll"
-								>
-									<label>
-										<en>Also closed positions</en>
-										<de>Auch aufgelöste Positionen</de>
-									</label>
-								</value-input>
-								<value-input
-									clearable="true"
-									inputs="selectedDepot"
-									options="finGainYears($selectedDepot)"
-									type="tl.core:String"
-									value="year"
-								>
-									<label>
-										<en>Year (empty: all)</en>
-										<de>Jahr (leer: alle)</de>
-									</label>
-								</value-input>
-								<value-input
-									readonly="true"
-									type="tl.core:Double"
-									value="totalCostBasis"
-								>
-									<label>
-										<en>Cost basis (EUR)</en>
-										<de>Einstand (EUR)</de>
-									</label>
-									<annotations>
-										<format>
-											<decimal pattern="#,##0.00"/>
-										</format>
-									</annotations>
-								</value-input>
-								<value-input
-									readonly="true"
-									type="tl.core:Double"
-									value="totalRealized"
-								>
-									<label>
-										<en>Realized gain (EUR)</en>
-										<de>Realisierter Gewinn (EUR)</de>
-									</label>
-									<annotations>
-										<format>
-											<decimal pattern="#,##0.00"/>
-										</format>
-									</annotations>
-								</value-input>
-								<value-input
-									readonly="true"
-									type="tl.core:Double"
-									value="totalUnrealized"
-								>
-									<label>
-										<en>Unrealized gain (EUR)</en>
-										<de>Unrealisierter Gewinn (EUR)</de>
-									</label>
-									<annotations>
-										<format>
-											<decimal pattern="#,##0.00"/>
-										</format>
-									</annotations>
-								</value-input>
-								<value-input
-									readonly="true"
-									type="tl.core:Double"
-									value="totalIncome"
-								>
-									<label>
-										<en>Income (EUR)</en>
-										<de>Erträge (EUR)</de>
-									</label>
-									<annotations>
-										<format>
-											<decimal pattern="#,##0.00"/>
-										</format>
-									</annotations>
-								</value-input>
-								<value-input
-									readonly="true"
-									type="tl.core:Double"
-									value="totalCosts"
-								>
-									<label>
-										<en>Costs (EUR)</en>
-										<de>Kosten (EUR)</de>
-									</label>
-									<annotations>
-										<format>
-											<decimal pattern="#,##0.00"/>
-										</format>
-									</annotations>
-								</value-input>
-								<value-input
-									readonly="true"
-									type="tl.core:Double"
-									value="totalTaxes"
-								>
-									<label>
-										<en>Taxes (EUR)</en>
-										<de>Steuern (EUR)</de>
-									</label>
-									<annotations>
-										<format>
-											<decimal pattern="#,##0.00"/>
-										</format>
-									</annotations>
-								</value-input>
-								<value-input
-									readonly="true"
-									type="tl.core:Double"
-									value="totalResult"
-								>
-									<label>
-										<en>Result before taxes (EUR)</en>
-										<de>Ergebnis vor Steuern (EUR)</de>
-									</label>
-									<annotations>
-										<format>
-											<decimal pattern="#,##0.00"/>
-										</format>
-									</annotations>
-								</value-input>
-							</fields>
-							<table id="positions-table"
-								inputs="selectedDepot, showAll"
-								observed-types="finanzen:Account, finanzen:Posting, finanzen:Transaction, finanzen:Snapshot, finanzen:SnapshotPosition, finanzen:Instrument"
-								selection="selectedPosition"
-								types="finanzen:Account"
+								<label>
+									<en>Positions</en>
+									<de>Positionen</de>
+								</label>
+								<panel id="positions-panel">
+									<title>
+										<en>Positions</en>
+										<de>Positionen</de>
+									</title>
+									<commands>
+										<generic-command name="show-instrument"
+											image="css:bi bi-graph-up"
+											inputs="selectedPosition"
+											placement="TOOLBAR"
+										>
+											<label>
+												<en>Show instrument</en>
+												<de>Wertpapier anzeigen</de>
+											</label>
+											<executability>
+												<null-input-disabled/>
+											</executability>
+											<show-view view="finanzen/instruments.view.xml">
+												<bind
+													channel="selectedInstrument"
+													expr="$selectedPosition.get(`finanzen:Account#instrument`)"
+												/>
+											</show-view>
+										</generic-command>
+									</commands>
+									<fields
+										max-columns="3"
+										with-inset="true"
+									>
+										<value-input
+											readonly="true"
+											type="tl.core:Double"
+											value="bookedValue"
+										>
+											<label>
+												<en>Booked value (EUR)</en>
+												<de>Buchwert (EUR)</de>
+											</label>
+											<annotations>
+												<format>
+													<decimal pattern="#,##0.00"/>
+												</format>
+											</annotations>
+										</value-input>
+										<value-input
+											readonly="true"
+											type="tl.core:Double"
+											value="depotSnapshotValue"
+										>
+											<label>
+												<en>Snapshot value (EUR)</en>
+												<de>Wert laut Snapshot (EUR)</de>
+											</label>
+											<annotations>
+												<format>
+													<decimal pattern="#,##0.00"/>
+												</format>
+											</annotations>
+										</value-input>
+										<value-input
+											readonly="true"
+											type="tl.core:Date"
+											value="depotSnapshotDate"
+										>
+											<label>
+												<en>Snapshot date</en>
+												<de>Stichtag des Snapshots</de>
+											</label>
+										</value-input>
+										<value-input
+											type="tl.core:Boolean"
+											value="showAll"
+										>
+											<label>
+												<en>Also closed positions</en>
+												<de>Auch aufgelöste Positionen</de>
+											</label>
+										</value-input>
+										<value-input
+											clearable="true"
+											inputs="selectedDepot"
+											options="finGainYears($selectedDepot)"
+											type="tl.core:String"
+											value="year"
+										>
+											<label>
+												<en>Year (empty: all)</en>
+												<de>Jahr (leer: alle)</de>
+											</label>
+										</value-input>
+										<value-input
+											readonly="true"
+											type="tl.core:Double"
+											value="totalCostBasis"
+										>
+											<label>
+												<en>Cost basis (EUR)</en>
+												<de>Einstand (EUR)</de>
+											</label>
+											<annotations>
+												<format>
+													<decimal pattern="#,##0.00"/>
+												</format>
+											</annotations>
+										</value-input>
+										<value-input
+											readonly="true"
+											type="tl.core:Double"
+											value="totalRealized"
+										>
+											<label>
+												<en>Realized gain (EUR)</en>
+												<de>Realisierter Gewinn (EUR)</de>
+											</label>
+											<annotations>
+												<format>
+													<decimal pattern="#,##0.00"/>
+												</format>
+											</annotations>
+										</value-input>
+										<value-input
+											readonly="true"
+											type="tl.core:Double"
+											value="totalUnrealized"
+										>
+											<label>
+												<en>Unrealized gain (EUR)</en>
+												<de>Unrealisierter Gewinn (EUR)</de>
+											</label>
+											<annotations>
+												<format>
+													<decimal pattern="#,##0.00"/>
+												</format>
+											</annotations>
+										</value-input>
+										<value-input
+											readonly="true"
+											type="tl.core:Double"
+											value="totalIncome"
+										>
+											<label>
+												<en>Income (EUR)</en>
+												<de>Erträge (EUR)</de>
+											</label>
+											<annotations>
+												<format>
+													<decimal pattern="#,##0.00"/>
+												</format>
+											</annotations>
+										</value-input>
+										<value-input
+											readonly="true"
+											type="tl.core:Double"
+											value="totalCosts"
+										>
+											<label>
+												<en>Costs (EUR)</en>
+												<de>Kosten (EUR)</de>
+											</label>
+											<annotations>
+												<format>
+													<decimal pattern="#,##0.00"/>
+												</format>
+											</annotations>
+										</value-input>
+										<value-input
+											readonly="true"
+											type="tl.core:Double"
+											value="totalTaxes"
+										>
+											<label>
+												<en>Taxes (EUR)</en>
+												<de>Steuern (EUR)</de>
+											</label>
+											<annotations>
+												<format>
+													<decimal pattern="#,##0.00"/>
+												</format>
+											</annotations>
+										</value-input>
+										<value-input
+											readonly="true"
+											type="tl.core:Double"
+											value="totalResult"
+										>
+											<label>
+												<en>Result before taxes (EUR)</en>
+												<de>Ergebnis vor Steuern (EUR)</de>
+											</label>
+											<annotations>
+												<format>
+													<decimal pattern="#,##0.00"/>
+												</format>
+											</annotations>
+										</value-input>
+									</fields>
+									<table id="positions-table"
+										inputs="selectedDepot, showAll"
+										observed-types="finanzen:Account, finanzen:Posting, finanzen:Transaction, finanzen:Snapshot, finanzen:SnapshotPosition, finanzen:Instrument"
+										selection="selectedPosition"
+										types="finanzen:Account"
+									>
+										<columns>
+											<column
+												attribute="instrument"
+												sort="ASC"
+											/>
+											<computed-column name="isin"
+												hide-when-compact="true"
+												type="tl.core:String"
+											>
+												<label>
+													<en>ISIN</en>
+													<de>ISIN</de>
+												</label>
+												<value>$row.get(`finanzen:Account#instrument`).get(`finanzen:Instrument#isin`)</value>
+											</computed-column>
+											<computed-column name="quantity"
+												type="tl.core:Double"
+												width="90"
+											>
+												<label>
+													<en>Quantity</en>
+													<de>Stück</de>
+												</label>
+												<tooltip>#('Sum of the amounts of all postings on the position.'@en, 'Summe der Beträge aller Postings auf der Position.'@de)</tooltip>
+												<value>finLedgerQuantity($row)</value>
+												<annotations>
+													<format>
+														<decimal pattern="#,##0.#####"/>
+													</format>
+												</annotations>
+											</computed-column>
+											<computed-column name="bookedValue"
+												hide-when-compact="true"
+												type="tl.core:Double"
+												visible="false"
+											>
+												<label>
+													<en>Booked value</en>
+													<de>Buchwert</de>
+												</label>
+												<tooltip>#('Sum of the values (EUR) of all postings on the position: what was paid and received for it, not a market value.'@en, 'Summe der Werte (EUR) aller Postings auf der Position: was dafür bezahlt und erlöst wurde, kein Kurswert.'@de)</tooltip>
+												<value>finLedgerBookedValue($row)</value>
+												<annotations>
+													<format>
+														<decimal pattern="#,##0.00"/>
+													</format>
+												</annotations>
+											</computed-column>
+											<computed-column name="snapshotDate"
+												hide-when-compact="true"
+												type="tl.core:Date"
+											>
+												<label>
+													<en>Snapshot date</en>
+													<de>Stichtag</de>
+												</label>
+												<tooltip>#('Day of the reference snapshot: the newest snapshot of the whole depot or of the position itself.'@en, 'Stichtag des Referenz-Snapshots: der neueste Snapshot des ganzen Depots oder der Position selbst.'@de)</tooltip>
+												<value>finLedgerReferenceSnapshot($row).get(`finanzen:Snapshot#snapshotDate`)</value>
+											</computed-column>
+											<computed-column name="snapshotQuantity"
+												hide-when-compact="true"
+												type="tl.core:Double"
+											>
+												<label>
+													<en>Snapshot quantity</en>
+													<de>Stück laut Snapshot</de>
+												</label>
+												<tooltip>#('Quantity the reference snapshot states; 0 if a snapshot of the whole depot does not list the instrument.'@en, 'Stückzahl laut Referenz-Snapshot; 0, wenn ein Snapshot des ganzen Depots das Wertpapier nicht aufführt.'@de)</tooltip>
+												<value>finLedgerSnapshotQuantity($row)</value>
+												<annotations>
+													<format>
+														<decimal pattern="#,##0.#####"/>
+													</format>
+												</annotations>
+											</computed-column>
+											<computed-column name="difference"
+												cell-role="if($value == null || $value == 0, null, 'warning')"
+												type="tl.core:Double"
+												width="90"
+											>
+												<label>
+													<en>Difference</en>
+													<de>Differenz</de>
+												</label>
+												<tooltip>#('Quantity booked up to and including the snapshot date minus the snapshot quantity; 0 means the books explain the snapshot.'@en, 'Bis einschließlich Stichtag gebuchte Stückzahl minus Stückzahl laut Snapshot; 0 heißt, die Buchungen erklären den Snapshot.'@de)</tooltip>
+												<value>finLedgerDifference($row)</value>
+												<annotations>
+													<format>
+														<decimal pattern="#,##0.#####"/>
+													</format>
+												</annotations>
+											</computed-column>
+											<computed-column name="snapshotPrice"
+												hide-when-compact="true"
+												type="tl.core:Double"
+											>
+												<label>
+													<en>Snapshot price</en>
+													<de>Kurs laut Snapshot</de>
+												</label>
+												<value>finLedgerSnapshotPrice($row)</value>
+												<annotations>
+													<format>
+														<decimal pattern="#,##0.00##"/>
+													</format>
+												</annotations>
+											</computed-column>
+											<computed-column name="snapshotValue"
+												hide-when-compact="true"
+												type="tl.core:Double"
+												visible="false"
+											>
+												<label>
+													<en>Snapshot value</en>
+													<de>Wert laut Snapshot</de>
+												</label>
+												<value>finLedgerSnapshotValue($row)</value>
+												<annotations>
+													<format>
+														<decimal pattern="#,##0.00"/>
+													</format>
+												</annotations>
+											</computed-column>
+											<computed-column name="costBasis"
+												hide-when-compact="true"
+												type="tl.core:Double"
+											>
+												<label>
+													<en>Cost basis</en>
+													<de>Einstand</de>
+												</label>
+												<tooltip>#('Cost of the shares held: the lots that are not sold yet (first in, first out), including the costs of their purchase.'@en, 'Einstandswert des Bestands: die noch nicht verkauften Kauf-Lose (FIFO), einschließlich der Kaufkosten.'@de)</tooltip>
+												<value>finGainCostBasis($row)</value>
+												<annotations>
+													<format>
+														<decimal pattern="#,##0.00"/>
+													</format>
+												</annotations>
+											</computed-column>
+											<computed-column name="realized"
+												hide-when-compact="true"
+												inputs="year"
+												type="tl.core:Double"
+												visible="false"
+											>
+												<label>
+													<en>Realized</en>
+													<de>Realisiert</de>
+												</label>
+												<tooltip>#('Gain of the sales in the period: proceeds after the costs of the sale minus the cost of the lots sold, first in, first out.'@en, 'Gewinn der Verkäufe im Zeitraum: Erlös nach Verkaufskosten minus Einstand der verkauften Lose (FIFO).'@de)</tooltip>
+												<value>finGainRealized($row, $year)</value>
+												<annotations>
+													<format>
+														<decimal pattern="#,##0.00"/>
+													</format>
+												</annotations>
+											</computed-column>
+											<computed-column name="unrealized"
+												cell-role="if($value == null || $value == 0, null, if($value &lt; 0, 'error', 'success'))"
+												hide-when-compact="true"
+												type="tl.core:Double"
+											>
+												<label>
+													<en>Unrealized</en>
+													<de>Unrealisiert</de>
+												</label>
+												<tooltip>#('Market value minus cost basis. Market value: the shares held at the value of one share in the reference snapshot (see the column Price date). Empty without shares or price.'@en, 'Kurswert minus Einstand. Kurswert: der Bestand zum Wert eines Stücks im Referenz-Snapshot (siehe Spalte Kursdatum). Leer ohne Bestand oder ohne Kurs.'@de)</tooltip>
+												<value>finGainUnrealized($row)</value>
+												<annotations>
+													<format>
+														<decimal pattern="#,##0.00"/>
+													</format>
+												</annotations>
+											</computed-column>
+											<computed-column name="priceDate"
+												hide-when-compact="true"
+												type="tl.core:Date"
+												visible="false"
+											>
+												<label>
+													<en>Price date</en>
+													<de>Kursdatum</de>
+												</label>
+												<tooltip>#('Day of the price the unrealized gain is computed with: the day of the reference snapshot.'@en, 'Tag des Kurses, mit dem der unrealisierte Gewinn gerechnet ist: der Stichtag des Referenz-Snapshots.'@de)</tooltip>
+												<value>finGainPriceDate($row)</value>
+											</computed-column>
+											<computed-column name="income"
+												hide-when-compact="true"
+												inputs="year"
+												type="tl.core:Double"
+												visible="false"
+											>
+												<label>
+													<en>Income</en>
+													<de>Erträge</de>
+												</label>
+												<tooltip>#('Dividends, distributions and interest of the position in the period; accrued interest of a bond counts here, negative when paid with a buy.'@en, 'Dividenden, Ausschüttungen und Zinsen der Position im Zeitraum; Stückzinsen einer Anleihe zählen hier, negativ beim Kauf.'@de)</tooltip>
+												<value>finGainIncome($row, $year)</value>
+												<annotations>
+													<format>
+														<decimal pattern="#,##0.00"/>
+													</format>
+												</annotations>
+											</computed-column>
+											<computed-column name="costs"
+												hide-when-compact="true"
+												inputs="year"
+												type="tl.core:Double"
+												visible="false"
+											>
+												<label>
+													<en>Costs</en>
+													<de>Kosten</de>
+												</label>
+												<tooltip>#('Fees in the period. Those of buys and sales are contained in cost basis and realized gain already; only other costs reduce the result.'@en, 'Gebühren im Zeitraum. Die von Käufen und Verkäufen stecken schon in Einstand und realisiertem Gewinn; nur sonstige Kosten mindern das Ergebnis.'@de)</tooltip>
+												<value>finGainCosts($row, $year)</value>
+												<annotations>
+													<format>
+														<decimal pattern="#,##0.00"/>
+													</format>
+												</annotations>
+											</computed-column>
+											<computed-column name="taxes"
+												hide-when-compact="true"
+												inputs="year"
+												type="tl.core:Double"
+												visible="false"
+											>
+												<label>
+													<en>Taxes</en>
+													<de>Steuern</de>
+												</label>
+												<tooltip>#('Taxes in the period. They are part of neither cost basis nor proceeds.'@en, 'Steuern im Zeitraum. Sie gehören weder zum Einstand noch zum Erlös.'@de)</tooltip>
+												<value>finGainTaxes($row, $year)</value>
+												<annotations>
+													<format>
+														<decimal pattern="#,##0.00"/>
+													</format>
+												</annotations>
+											</computed-column>
+											<computed-column name="result"
+												cell-role="if($value == null || $value == 0, null, if($value &lt; 0, 'error', 'success'))"
+												inputs="year"
+												type="tl.core:Double"
+											>
+												<label>
+													<en>Result</en>
+													<de>Ergebnis</de>
+												</label>
+												<tooltip>#('Before taxes: realized gain plus income minus the costs outside of trades; for all time plus the unrealized gain (a single year has none of its own).'@en, 'Vor Steuern: realisierter Gewinn plus Erträge minus Kosten außerhalb von Käufen und Verkäufen; über die ganze Zeit zuzüglich des unrealisierten Gewinns (ein einzelnes Jahr hat keinen eigenen).'@de)</tooltip>
+												<value>finGainResult($row, $year)</value>
+												<annotations>
+													<format>
+														<decimal pattern="#,##0.00"/>
+													</format>
+												</annotations>
+											</computed-column>
+											<computed-column name="resultAfterTaxes"
+												hide-when-compact="true"
+												inputs="year"
+												type="tl.core:Double"
+												visible="false"
+											>
+												<label>
+													<en>Result after taxes</en>
+													<de>Ergebnis nach Steuern</de>
+												</label>
+												<tooltip>#('The result minus the taxes of the period.'@en, 'Das Ergebnis abzüglich der Steuern des Zeitraums.'@de)</tooltip>
+												<value>finGainResultAfterTaxes($row, $year)</value>
+												<annotations>
+													<format>
+														<decimal pattern="#,##0.00"/>
+													</format>
+												</annotations>
+											</computed-column>
+											<computed-column name="statedDifference"
+												cell-role="if($value == null || $value == 0, null, 'warning')"
+												hide-when-compact="true"
+												inputs="year"
+												type="tl.core:Double"
+											>
+												<label>
+													<en>Difference to the gain stated by the bank</en>
+													<de>Abweichung zum Gewinn laut Bank</de>
+												</label>
+												<tooltip>#('Realized gain minus the gain the settlements of the sales state. Empty if no settlement states one. Not 0: an earlier buy is missing in the books or the cost of an opening balance is wrong.'@en, 'Realisierter Gewinn minus dem Gewinn, den die Verkaufsabrechnungen nennen. Leer, wenn keine Abrechnung einen nennt. Nicht 0: ein früherer Kauf fehlt in den Büchern oder der Einstand eines Anfangsbestands stimmt nicht.'@de)</tooltip>
+												<value>finGainStatedDifference($row, $year)</value>
+												<annotations>
+													<format>
+														<decimal pattern="#,##0.00"/>
+													</format>
+												</annotations>
+											</computed-column>
+											<computed-column name="uncovered"
+												cell-role="if($value == null, null, 'warning')"
+												exists-if="$hasUncovered"
+												hide-when-compact="true"
+												inputs="hasUncovered"
+												type="tl.core:Double"
+											>
+												<label>
+													<en>Sold without holding</en>
+													<de>Verkauft ohne Bestand</de>
+												</label>
+												<tooltip>#('Shares that were sold or transferred out although the books did not hold them: a buy, an opening balance or a transfer in is missing. Their cost is counted as zero.'@en, 'Stücke, die verkauft oder ausgebucht wurden, obwohl die Bücher sie nicht im Bestand hatten: ein Kauf, ein Anfangsbestand oder ein Depotübertrag fehlt. Ihr Einstand zählt als null.'@de)</tooltip>
+												<value>finGainUncovered($row)</value>
+												<annotations>
+													<format>
+														<decimal pattern="#,##0.#####"/>
+													</format>
+												</annotations>
+											</computed-column>
+										</columns>
+										<rows>if($selectedDepot == null, [], finLedgerPositions($selectedDepot, $showAll == true))</rows>
+										<on-activate class="com.top_logic.layout.view.command.GenericViewCommand"
+											image="css:bi bi-box-arrow-up-right"
+										>
+											<label>
+												<en>Show ledger of the position</en>
+												<de>Kontoblatt der Position anzeigen</de>
+											</label>
+											<show-view view="finanzen/accounts.view.xml">
+												<bind channel="selectedAccount"/>
+											</show-view>
+										</on-activate>
+									</table>
+								</panel>
+							</tab>
+							<tab id="lots"
+								route="none"
 							>
-								<columns>
-									<column
-										attribute="instrument"
-										sort="ASC"
+								<label>
+									<en>Lots</en>
+									<de>Lose</de>
+								</label>
+								<panel id="lots-panel">
+									<title>
+										<en>Lots of the selected position</en>
+										<de>Kauf-Lose der gewählten Position</de>
+									</title>
+									<fields
+										max-columns="1"
+										with-inset="true"
+									>
+										<value-input
+											readonly="true"
+											type="finanzen:Account"
+											value="selectedPosition"
+										>
+											<label>
+												<en>Position (select it in the tab Positions)</en>
+												<de>Position (Auswahl im Reiter Positionen)</de>
+											</label>
+										</value-input>
+									</fields>
+									<table id="lots-table"
+										inputs="selectedPosition"
+										observed-types="finanzen:Posting, finanzen:Transaction, finanzen:Account"
+									>
+										<columns>
+											<computed-column name="day"
+												sort="ASC"
+												type="tl.core:Date"
+											>
+												<label>
+													<en>Date</en>
+													<de>Datum</de>
+												</label>
+												<value>$row['day']</value>
+											</computed-column>
+											<computed-column name="quantity"
+												hide-when-compact="true"
+												type="tl.core:Double"
+											>
+												<label>
+													<en>Bought</en>
+													<de>Gekauft</de>
+												</label>
+												<tooltip>#('Quantity the lot was opened with (buy, opening balance, transfer in), in the units of today: a later split is applied.'@en, 'Stückzahl, mit der das Los eröffnet wurde (Kauf, Anfangsbestand, Depotübertrag), in heutigen Stücken: ein späterer Split ist eingerechnet.'@de)</tooltip>
+												<value>$row['quantity']</value>
+												<annotations>
+													<format>
+														<decimal pattern="#,##0.#####"/>
+													</format>
+												</annotations>
+											</computed-column>
+											<computed-column name="remaining"
+												type="tl.core:Double"
+											>
+												<label>
+													<en>Remaining</en>
+													<de>Rest</de>
+												</label>
+												<tooltip>#('What is not sold yet. Sales take the oldest lots first.'@en, 'Was noch nicht verkauft ist. Verkäufe nehmen die ältesten Lose zuerst.'@de)</tooltip>
+												<value>$row['remaining']</value>
+												<annotations>
+													<format>
+														<decimal pattern="#,##0.#####"/>
+													</format>
+												</annotations>
+											</computed-column>
+											<computed-column name="cost"
+												hide-when-compact="true"
+												type="tl.core:Double"
+											>
+												<label>
+													<en>Cost</en>
+													<de>Einstand</de>
+												</label>
+												<tooltip>#('Cost of the quantity bought, including the costs of the purchase.'@en, 'Einstand der gekauften Stückzahl einschließlich der Kaufkosten.'@de)</tooltip>
+												<value>$row['cost']</value>
+												<annotations>
+													<format>
+														<decimal pattern="#,##0.00"/>
+													</format>
+												</annotations>
+											</computed-column>
+											<computed-column name="remainingCost"
+												type="tl.core:Double"
+											>
+												<label>
+													<en>Cost of the rest</en>
+													<de>Einstand Rest</de>
+												</label>
+												<value>$row['remainingCost']</value>
+												<annotations>
+													<format>
+														<decimal pattern="#,##0.00"/>
+													</format>
+												</annotations>
+											</computed-column>
+											<computed-column name="unitCost"
+												hide-when-compact="true"
+												type="tl.core:Double"
+											>
+												<label>
+													<en>Cost per unit</en>
+													<de>Einstand je Stück</de>
+												</label>
+												<value>$row['unitCost']</value>
+												<annotations>
+													<format>
+														<decimal pattern="#,##0.00##"/>
+													</format>
+												</annotations>
+											</computed-column>
+										</columns>
+										<rows>finGainLots($selectedPosition)</rows>
+									</table>
+								</panel>
+							</tab>
+							<tab id="sales"
+								route="none"
+							>
+								<label>
+									<en>Sales</en>
+									<de>Verkäufe</de>
+								</label>
+								<panel id="sales-panel">
+									<title>
+										<en>Sales of the selected position in the period</en>
+										<de>Verkäufe der gewählten Position im Zeitraum</de>
+									</title>
+									<fields
+										max-columns="1"
+										with-inset="true"
+									>
+										<value-input
+											readonly="true"
+											type="finanzen:Account"
+											value="selectedPosition"
+										>
+											<label>
+												<en>Position (select it in the tab Positions)</en>
+												<de>Position (Auswahl im Reiter Positionen)</de>
+											</label>
+										</value-input>
+									</fields>
+									<table id="sales-table"
+										inputs="selectedPosition, year"
+										observed-types="finanzen:Posting, finanzen:Transaction, finanzen:Account"
+									>
+										<columns>
+											<computed-column name="day"
+												sort="ASC"
+												type="tl.core:Date"
+											>
+												<label>
+													<en>Date</en>
+													<de>Datum</de>
+												</label>
+												<value>$row['day']</value>
+											</computed-column>
+											<computed-column name="quantity"
+												type="tl.core:Double"
+											>
+												<label>
+													<en>Quantity</en>
+													<de>Stück</de>
+												</label>
+												<value>$row['quantity']</value>
+												<annotations>
+													<format>
+														<decimal pattern="#,##0.#####"/>
+													</format>
+												</annotations>
+											</computed-column>
+											<computed-column name="proceeds"
+												hide-when-compact="true"
+												type="tl.core:Double"
+											>
+												<label>
+													<en>Proceeds</en>
+													<de>Erlös</de>
+												</label>
+												<tooltip>#('What the sale brought after its own costs; for a transfer out the cost of what left.'@en, 'Erlös des Verkaufs nach seinen Kosten; bei einem Depotübertrag der Einstand des Abgangs.'@de)</tooltip>
+												<value>$row['proceeds']</value>
+												<annotations>
+													<format>
+														<decimal pattern="#,##0.00"/>
+													</format>
+												</annotations>
+											</computed-column>
+											<computed-column name="cost"
+												hide-when-compact="true"
+												type="tl.core:Double"
+											>
+												<label>
+													<en>Cost</en>
+													<de>Einstand</de>
+												</label>
+												<tooltip>#('Cost of the lots the sale consumed, the oldest first.'@en, 'Einstand der Lose, die der Verkauf verbraucht hat, die ältesten zuerst.'@de)</tooltip>
+												<value>$row['cost']</value>
+												<annotations>
+													<format>
+														<decimal pattern="#,##0.00"/>
+													</format>
+												</annotations>
+											</computed-column>
+											<computed-column name="gain"
+												cell-role="if($value == null || $value == 0, null, if($value &lt; 0, 'error', 'success'))"
+												type="tl.core:Double"
+											>
+												<label>
+													<en>Gain</en>
+													<de>Gewinn</de>
+												</label>
+												<value>$row['gain']</value>
+												<annotations>
+													<format>
+														<decimal pattern="#,##0.00"/>
+													</format>
+												</annotations>
+											</computed-column>
+											<computed-column name="transfer"
+												hide-when-compact="true"
+												type="tl.core:Boolean"
+											>
+												<label>
+													<en>Transfer out</en>
+													<de>Depotübertrag</de>
+												</label>
+												<tooltip>#('The shares were transferred out, not sold: they leave at their cost, without a gain.'@en, 'Die Stücke wurden übertragen, nicht verkauft: sie gehen zum Einstand ab, ohne Gewinn.'@de)</tooltip>
+												<value>$row['transfer']</value>
+											</computed-column>
+											<computed-column name="statedGain"
+												hide-when-compact="true"
+												type="tl.core:Double"
+											>
+												<label>
+													<en>Gain stated by the bank</en>
+													<de>Gewinn laut Bank</de>
+												</label>
+												<value>$row['statedGain']</value>
+												<annotations>
+													<format>
+														<decimal pattern="#,##0.00"/>
+													</format>
+												</annotations>
+											</computed-column>
+											<computed-column name="statedDifference"
+												cell-role="if($value == null || $value == 0, null, 'warning')"
+												hide-when-compact="true"
+												type="tl.core:Double"
+											>
+												<label>
+													<en>Difference</en>
+													<de>Abweichung</de>
+												</label>
+												<tooltip>#('Gain minus the gain stated by the bank.'@en, 'Gewinn minus Gewinn laut Bank.'@de)</tooltip>
+												<value>$row['statedDifference']</value>
+												<annotations>
+													<format>
+														<decimal pattern="#,##0.00"/>
+													</format>
+												</annotations>
+											</computed-column>
+											<computed-column name="uncovered"
+												cell-role="if($value == null, null, 'warning')"
+												hide-when-compact="true"
+												type="tl.core:Double"
+											>
+												<label>
+													<en>Sold without holding</en>
+													<de>Ohne Bestand</de>
+												</label>
+												<tooltip>#('Part of the quantity the books did not hold; its cost is counted as zero.'@en, 'Teil der Stückzahl, den die Bücher nicht im Bestand hatten; sein Einstand zählt als null.'@de)</tooltip>
+												<value>$row['uncovered']</value>
+												<annotations>
+													<format>
+														<decimal pattern="#,##0.#####"/>
+													</format>
+												</annotations>
+											</computed-column>
+										</columns>
+										<rows>finGainSales($selectedPosition, $year)</rows>
+									</table>
+								</panel>
+							</tab>
+							<tab id="documents"
+								route="none"
+							>
+								<label>
+									<en>Documents</en>
+									<de>Dokumente</de>
+								</label>
+								<view-ref view="finanzen/account-documents.view.xml">
+									<bind
+										channel="account"
+										to="selectedDepot"
 									/>
-									<computed-column name="isin"
-										hide-when-compact="true"
-										type="tl.core:String"
-									>
-										<label>
-											<en>ISIN</en>
-											<de>ISIN</de>
-										</label>
-										<value>$row.get(`finanzen:Account#instrument`).get(`finanzen:Instrument#isin`)</value>
-									</computed-column>
-									<computed-column name="quantity"
-										type="tl.core:Double"
-										width="90"
-									>
-										<label>
-											<en>Quantity</en>
-											<de>Stück</de>
-										</label>
-										<tooltip>#('Sum of the amounts of all postings on the position.'@en, 'Summe der Beträge aller Postings auf der Position.'@de)</tooltip>
-										<value>finLedgerQuantity($row)</value>
-										<annotations>
-											<format>
-												<decimal pattern="#,##0.#####"/>
-											</format>
-										</annotations>
-									</computed-column>
-									<computed-column name="bookedValue"
-										hide-when-compact="true"
-										type="tl.core:Double"
-										visible="false"
-									>
-										<label>
-											<en>Booked value</en>
-											<de>Buchwert</de>
-										</label>
-										<tooltip>#('Sum of the values (EUR) of all postings on the position: what was paid and received for it, not a market value.'@en, 'Summe der Werte (EUR) aller Postings auf der Position: was dafür bezahlt und erlöst wurde, kein Kurswert.'@de)</tooltip>
-										<value>finLedgerBookedValue($row)</value>
-										<annotations>
-											<format>
-												<decimal pattern="#,##0.00"/>
-											</format>
-										</annotations>
-									</computed-column>
-									<computed-column name="snapshotDate"
-										hide-when-compact="true"
-										type="tl.core:Date"
-									>
-										<label>
-											<en>Snapshot date</en>
-											<de>Stichtag</de>
-										</label>
-										<tooltip>#('Day of the reference snapshot: the newest snapshot of the whole depot or of the position itself.'@en, 'Stichtag des Referenz-Snapshots: der neueste Snapshot des ganzen Depots oder der Position selbst.'@de)</tooltip>
-										<value>finLedgerReferenceSnapshot($row).get(`finanzen:Snapshot#snapshotDate`)</value>
-									</computed-column>
-									<computed-column name="snapshotQuantity"
-										hide-when-compact="true"
-										type="tl.core:Double"
-									>
-										<label>
-											<en>Snapshot quantity</en>
-											<de>Stück laut Snapshot</de>
-										</label>
-										<tooltip>#('Quantity the reference snapshot states; 0 if a snapshot of the whole depot does not list the instrument.'@en, 'Stückzahl laut Referenz-Snapshot; 0, wenn ein Snapshot des ganzen Depots das Wertpapier nicht aufführt.'@de)</tooltip>
-										<value>finLedgerSnapshotQuantity($row)</value>
-										<annotations>
-											<format>
-												<decimal pattern="#,##0.#####"/>
-											</format>
-										</annotations>
-									</computed-column>
-									<computed-column name="difference"
-										cell-role="if($value == null || $value == 0, null, 'warning')"
-										type="tl.core:Double"
-										width="90"
-									>
-										<label>
-											<en>Difference</en>
-											<de>Differenz</de>
-										</label>
-										<tooltip>#('Quantity booked up to and including the snapshot date minus the snapshot quantity; 0 means the books explain the snapshot.'@en, 'Bis einschließlich Stichtag gebuchte Stückzahl minus Stückzahl laut Snapshot; 0 heißt, die Buchungen erklären den Snapshot.'@de)</tooltip>
-										<value>finLedgerDifference($row)</value>
-										<annotations>
-											<format>
-												<decimal pattern="#,##0.#####"/>
-											</format>
-										</annotations>
-									</computed-column>
-									<computed-column name="snapshotPrice"
-										hide-when-compact="true"
-										type="tl.core:Double"
-									>
-										<label>
-											<en>Snapshot price</en>
-											<de>Kurs laut Snapshot</de>
-										</label>
-										<value>finLedgerSnapshotPrice($row)</value>
-										<annotations>
-											<format>
-												<decimal pattern="#,##0.00##"/>
-											</format>
-										</annotations>
-									</computed-column>
-									<computed-column name="snapshotValue"
-										hide-when-compact="true"
-										type="tl.core:Double"
-										visible="false"
-									>
-										<label>
-											<en>Snapshot value</en>
-											<de>Wert laut Snapshot</de>
-										</label>
-										<value>finLedgerSnapshotValue($row)</value>
-										<annotations>
-											<format>
-												<decimal pattern="#,##0.00"/>
-											</format>
-										</annotations>
-									</computed-column>
-									<computed-column name="costBasis"
-										hide-when-compact="true"
-										type="tl.core:Double"
-									>
-										<label>
-											<en>Cost basis</en>
-											<de>Einstand</de>
-										</label>
-										<tooltip>#('Cost of the shares held: the lots that are not sold yet (first in, first out), including the costs of their purchase.'@en, 'Einstandswert des Bestands: die noch nicht verkauften Kauf-Lose (FIFO), einschließlich der Kaufkosten.'@de)</tooltip>
-										<value>finGainCostBasis($row)</value>
-										<annotations>
-											<format>
-												<decimal pattern="#,##0.00"/>
-											</format>
-										</annotations>
-									</computed-column>
-									<computed-column name="realized"
-										hide-when-compact="true"
-										inputs="year"
-										type="tl.core:Double"
-										visible="false"
-									>
-										<label>
-											<en>Realized</en>
-											<de>Realisiert</de>
-										</label>
-										<tooltip>#('Gain of the sales in the period: proceeds after the costs of the sale minus the cost of the lots sold, first in, first out.'@en, 'Gewinn der Verkäufe im Zeitraum: Erlös nach Verkaufskosten minus Einstand der verkauften Lose (FIFO).'@de)</tooltip>
-										<value>finGainRealized($row, $year)</value>
-										<annotations>
-											<format>
-												<decimal pattern="#,##0.00"/>
-											</format>
-										</annotations>
-									</computed-column>
-									<computed-column name="unrealized"
-										cell-role="if($value == null || $value == 0, null, if($value &lt; 0, 'error', 'success'))"
-										hide-when-compact="true"
-										type="tl.core:Double"
-									>
-										<label>
-											<en>Unrealized</en>
-											<de>Unrealisiert</de>
-										</label>
-										<tooltip>#('Market value minus cost basis. Market value: the shares held at the value of one share in the reference snapshot (see the column Price date). Empty without shares or price.'@en, 'Kurswert minus Einstand. Kurswert: der Bestand zum Wert eines Stücks im Referenz-Snapshot (siehe Spalte Kursdatum). Leer ohne Bestand oder ohne Kurs.'@de)</tooltip>
-										<value>finGainUnrealized($row)</value>
-										<annotations>
-											<format>
-												<decimal pattern="#,##0.00"/>
-											</format>
-										</annotations>
-									</computed-column>
-									<computed-column name="priceDate"
-										hide-when-compact="true"
-										type="tl.core:Date"
-										visible="false"
-									>
-										<label>
-											<en>Price date</en>
-											<de>Kursdatum</de>
-										</label>
-										<tooltip>#('Day of the price the unrealized gain is computed with: the day of the reference snapshot.'@en, 'Tag des Kurses, mit dem der unrealisierte Gewinn gerechnet ist: der Stichtag des Referenz-Snapshots.'@de)</tooltip>
-										<value>finGainPriceDate($row)</value>
-									</computed-column>
-									<computed-column name="income"
-										hide-when-compact="true"
-										inputs="year"
-										type="tl.core:Double"
-										visible="false"
-									>
-										<label>
-											<en>Income</en>
-											<de>Erträge</de>
-										</label>
-										<tooltip>#('Dividends, distributions and interest of the position in the period; accrued interest of a bond counts here, negative when paid with a buy.'@en, 'Dividenden, Ausschüttungen und Zinsen der Position im Zeitraum; Stückzinsen einer Anleihe zählen hier, negativ beim Kauf.'@de)</tooltip>
-										<value>finGainIncome($row, $year)</value>
-										<annotations>
-											<format>
-												<decimal pattern="#,##0.00"/>
-											</format>
-										</annotations>
-									</computed-column>
-									<computed-column name="costs"
-										hide-when-compact="true"
-										inputs="year"
-										type="tl.core:Double"
-										visible="false"
-									>
-										<label>
-											<en>Costs</en>
-											<de>Kosten</de>
-										</label>
-										<tooltip>#('Fees in the period. Those of buys and sales are contained in cost basis and realized gain already; only other costs reduce the result.'@en, 'Gebühren im Zeitraum. Die von Käufen und Verkäufen stecken schon in Einstand und realisiertem Gewinn; nur sonstige Kosten mindern das Ergebnis.'@de)</tooltip>
-										<value>finGainCosts($row, $year)</value>
-										<annotations>
-											<format>
-												<decimal pattern="#,##0.00"/>
-											</format>
-										</annotations>
-									</computed-column>
-									<computed-column name="taxes"
-										hide-when-compact="true"
-										inputs="year"
-										type="tl.core:Double"
-										visible="false"
-									>
-										<label>
-											<en>Taxes</en>
-											<de>Steuern</de>
-										</label>
-										<tooltip>#('Taxes in the period. They are part of neither cost basis nor proceeds.'@en, 'Steuern im Zeitraum. Sie gehören weder zum Einstand noch zum Erlös.'@de)</tooltip>
-										<value>finGainTaxes($row, $year)</value>
-										<annotations>
-											<format>
-												<decimal pattern="#,##0.00"/>
-											</format>
-										</annotations>
-									</computed-column>
-									<computed-column name="result"
-										cell-role="if($value == null || $value == 0, null, if($value &lt; 0, 'error', 'success'))"
-										inputs="year"
-										type="tl.core:Double"
-									>
-										<label>
-											<en>Result</en>
-											<de>Ergebnis</de>
-										</label>
-										<tooltip>#('Before taxes: realized gain plus income minus the costs outside of trades; for all time plus the unrealized gain (a single year has none of its own).'@en, 'Vor Steuern: realisierter Gewinn plus Erträge minus Kosten außerhalb von Käufen und Verkäufen; über die ganze Zeit zuzüglich des unrealisierten Gewinns (ein einzelnes Jahr hat keinen eigenen).'@de)</tooltip>
-										<value>finGainResult($row, $year)</value>
-										<annotations>
-											<format>
-												<decimal pattern="#,##0.00"/>
-											</format>
-										</annotations>
-									</computed-column>
-									<computed-column name="resultAfterTaxes"
-										hide-when-compact="true"
-										inputs="year"
-										type="tl.core:Double"
-										visible="false"
-									>
-										<label>
-											<en>Result after taxes</en>
-											<de>Ergebnis nach Steuern</de>
-										</label>
-										<tooltip>#('The result minus the taxes of the period.'@en, 'Das Ergebnis abzüglich der Steuern des Zeitraums.'@de)</tooltip>
-										<value>finGainResultAfterTaxes($row, $year)</value>
-										<annotations>
-											<format>
-												<decimal pattern="#,##0.00"/>
-											</format>
-										</annotations>
-									</computed-column>
-									<computed-column name="statedDifference"
-										cell-role="if($value == null || $value == 0, null, 'warning')"
-										hide-when-compact="true"
-										inputs="year"
-										type="tl.core:Double"
-									>
-										<label>
-											<en>Difference to the gain stated by the bank</en>
-											<de>Abweichung zum Gewinn laut Bank</de>
-										</label>
-										<tooltip>#('Realized gain minus the gain the settlements of the sales state. Empty if no settlement states one. Not 0: an earlier buy is missing in the books or the cost of an opening balance is wrong.'@en, 'Realisierter Gewinn minus dem Gewinn, den die Verkaufsabrechnungen nennen. Leer, wenn keine Abrechnung einen nennt. Nicht 0: ein früherer Kauf fehlt in den Büchern oder der Einstand eines Anfangsbestands stimmt nicht.'@de)</tooltip>
-										<value>finGainStatedDifference($row, $year)</value>
-										<annotations>
-											<format>
-												<decimal pattern="#,##0.00"/>
-											</format>
-										</annotations>
-									</computed-column>
-									<computed-column name="uncovered"
-										cell-role="if($value == null, null, 'warning')"
-										exists-if="$hasUncovered"
-										hide-when-compact="true"
-										inputs="hasUncovered"
-										type="tl.core:Double"
-									>
-										<label>
-											<en>Sold without holding</en>
-											<de>Verkauft ohne Bestand</de>
-										</label>
-										<tooltip>#('Shares that were sold or transferred out although the books did not hold them: a buy, an opening balance or a transfer in is missing. Their cost is counted as zero.'@en, 'Stücke, die verkauft oder ausgebucht wurden, obwohl die Bücher sie nicht im Bestand hatten: ein Kauf, ein Anfangsbestand oder ein Depotübertrag fehlt. Ihr Einstand zählt als null.'@de)</tooltip>
-										<value>finGainUncovered($row)</value>
-										<annotations>
-											<format>
-												<decimal pattern="#,##0.#####"/>
-											</format>
-										</annotations>
-									</computed-column>
-								</columns>
-								<rows>if($selectedDepot == null, [], finLedgerPositions($selectedDepot, $showAll == true))</rows>
-								<on-activate class="com.top_logic.layout.view.command.GenericViewCommand"
-									image="css:bi bi-box-arrow-up-right"
-								>
-									<label>
-										<en>Show ledger of the position</en>
-										<de>Kontoblatt der Position anzeigen</de>
-									</label>
-									<show-view view="finanzen/accounts.view.xml">
-										<bind channel="selectedAccount"/>
-									</show-view>
-								</on-activate>
-							</table>
-						</panel>
-					</tab>
-					<tab id="lots"
-						route="none"
-					>
-						<label>
-							<en>Lots</en>
-							<de>Lose</de>
-						</label>
-						<panel id="lots-panel">
-							<title>
-								<en>Lots of the selected position</en>
-								<de>Kauf-Lose der gewählten Position</de>
-							</title>
-							<fields
-								max-columns="1"
-								with-inset="true"
-							>
-								<value-input
-									readonly="true"
-									type="finanzen:Account"
-									value="selectedPosition"
-								>
-									<label>
-										<en>Position (select it in the tab Positions)</en>
-										<de>Position (Auswahl im Reiter Positionen)</de>
-									</label>
-								</value-input>
-							</fields>
-							<table id="lots-table"
-								inputs="selectedPosition"
-								observed-types="finanzen:Posting, finanzen:Transaction, finanzen:Account"
-							>
-								<columns>
-									<computed-column name="day"
-										sort="ASC"
-										type="tl.core:Date"
-									>
-										<label>
-											<en>Date</en>
-											<de>Datum</de>
-										</label>
-										<value>$row['day']</value>
-									</computed-column>
-									<computed-column name="quantity"
-										hide-when-compact="true"
-										type="tl.core:Double"
-									>
-										<label>
-											<en>Bought</en>
-											<de>Gekauft</de>
-										</label>
-										<tooltip>#('Quantity the lot was opened with (buy, opening balance, transfer in), in the units of today: a later split is applied.'@en, 'Stückzahl, mit der das Los eröffnet wurde (Kauf, Anfangsbestand, Depotübertrag), in heutigen Stücken: ein späterer Split ist eingerechnet.'@de)</tooltip>
-										<value>$row['quantity']</value>
-										<annotations>
-											<format>
-												<decimal pattern="#,##0.#####"/>
-											</format>
-										</annotations>
-									</computed-column>
-									<computed-column name="remaining"
-										type="tl.core:Double"
-									>
-										<label>
-											<en>Remaining</en>
-											<de>Rest</de>
-										</label>
-										<tooltip>#('What is not sold yet. Sales take the oldest lots first.'@en, 'Was noch nicht verkauft ist. Verkäufe nehmen die ältesten Lose zuerst.'@de)</tooltip>
-										<value>$row['remaining']</value>
-										<annotations>
-											<format>
-												<decimal pattern="#,##0.#####"/>
-											</format>
-										</annotations>
-									</computed-column>
-									<computed-column name="cost"
-										hide-when-compact="true"
-										type="tl.core:Double"
-									>
-										<label>
-											<en>Cost</en>
-											<de>Einstand</de>
-										</label>
-										<tooltip>#('Cost of the quantity bought, including the costs of the purchase.'@en, 'Einstand der gekauften Stückzahl einschließlich der Kaufkosten.'@de)</tooltip>
-										<value>$row['cost']</value>
-										<annotations>
-											<format>
-												<decimal pattern="#,##0.00"/>
-											</format>
-										</annotations>
-									</computed-column>
-									<computed-column name="remainingCost"
-										type="tl.core:Double"
-									>
-										<label>
-											<en>Cost of the rest</en>
-											<de>Einstand Rest</de>
-										</label>
-										<value>$row['remainingCost']</value>
-										<annotations>
-											<format>
-												<decimal pattern="#,##0.00"/>
-											</format>
-										</annotations>
-									</computed-column>
-									<computed-column name="unitCost"
-										hide-when-compact="true"
-										type="tl.core:Double"
-									>
-										<label>
-											<en>Cost per unit</en>
-											<de>Einstand je Stück</de>
-										</label>
-										<value>$row['unitCost']</value>
-										<annotations>
-											<format>
-												<decimal pattern="#,##0.00##"/>
-											</format>
-										</annotations>
-									</computed-column>
-								</columns>
-								<rows>finGainLots($selectedPosition)</rows>
-							</table>
-						</panel>
-					</tab>
-					<tab id="sales"
-						route="none"
-					>
-						<label>
-							<en>Sales</en>
-							<de>Verkäufe</de>
-						</label>
-						<panel id="sales-panel">
-							<title>
-								<en>Sales of the selected position in the period</en>
-								<de>Verkäufe der gewählten Position im Zeitraum</de>
-							</title>
-							<fields
-								max-columns="1"
-								with-inset="true"
-							>
-								<value-input
-									readonly="true"
-									type="finanzen:Account"
-									value="selectedPosition"
-								>
-									<label>
-										<en>Position (select it in the tab Positions)</en>
-										<de>Position (Auswahl im Reiter Positionen)</de>
-									</label>
-								</value-input>
-							</fields>
-							<table id="sales-table"
-								inputs="selectedPosition, year"
-								observed-types="finanzen:Posting, finanzen:Transaction, finanzen:Account"
-							>
-								<columns>
-									<computed-column name="day"
-										sort="ASC"
-										type="tl.core:Date"
-									>
-										<label>
-											<en>Date</en>
-											<de>Datum</de>
-										</label>
-										<value>$row['day']</value>
-									</computed-column>
-									<computed-column name="quantity"
-										type="tl.core:Double"
-									>
-										<label>
-											<en>Quantity</en>
-											<de>Stück</de>
-										</label>
-										<value>$row['quantity']</value>
-										<annotations>
-											<format>
-												<decimal pattern="#,##0.#####"/>
-											</format>
-										</annotations>
-									</computed-column>
-									<computed-column name="proceeds"
-										hide-when-compact="true"
-										type="tl.core:Double"
-									>
-										<label>
-											<en>Proceeds</en>
-											<de>Erlös</de>
-										</label>
-										<tooltip>#('What the sale brought after its own costs; for a transfer out the cost of what left.'@en, 'Erlös des Verkaufs nach seinen Kosten; bei einem Depotübertrag der Einstand des Abgangs.'@de)</tooltip>
-										<value>$row['proceeds']</value>
-										<annotations>
-											<format>
-												<decimal pattern="#,##0.00"/>
-											</format>
-										</annotations>
-									</computed-column>
-									<computed-column name="cost"
-										hide-when-compact="true"
-										type="tl.core:Double"
-									>
-										<label>
-											<en>Cost</en>
-											<de>Einstand</de>
-										</label>
-										<tooltip>#('Cost of the lots the sale consumed, the oldest first.'@en, 'Einstand der Lose, die der Verkauf verbraucht hat, die ältesten zuerst.'@de)</tooltip>
-										<value>$row['cost']</value>
-										<annotations>
-											<format>
-												<decimal pattern="#,##0.00"/>
-											</format>
-										</annotations>
-									</computed-column>
-									<computed-column name="gain"
-										cell-role="if($value == null || $value == 0, null, if($value &lt; 0, 'error', 'success'))"
-										type="tl.core:Double"
-									>
-										<label>
-											<en>Gain</en>
-											<de>Gewinn</de>
-										</label>
-										<value>$row['gain']</value>
-										<annotations>
-											<format>
-												<decimal pattern="#,##0.00"/>
-											</format>
-										</annotations>
-									</computed-column>
-									<computed-column name="transfer"
-										hide-when-compact="true"
-										type="tl.core:Boolean"
-									>
-										<label>
-											<en>Transfer out</en>
-											<de>Depotübertrag</de>
-										</label>
-										<tooltip>#('The shares were transferred out, not sold: they leave at their cost, without a gain.'@en, 'Die Stücke wurden übertragen, nicht verkauft: sie gehen zum Einstand ab, ohne Gewinn.'@de)</tooltip>
-										<value>$row['transfer']</value>
-									</computed-column>
-									<computed-column name="statedGain"
-										hide-when-compact="true"
-										type="tl.core:Double"
-									>
-										<label>
-											<en>Gain stated by the bank</en>
-											<de>Gewinn laut Bank</de>
-										</label>
-										<value>$row['statedGain']</value>
-										<annotations>
-											<format>
-												<decimal pattern="#,##0.00"/>
-											</format>
-										</annotations>
-									</computed-column>
-									<computed-column name="statedDifference"
-										cell-role="if($value == null || $value == 0, null, 'warning')"
-										hide-when-compact="true"
-										type="tl.core:Double"
-									>
-										<label>
-											<en>Difference</en>
-											<de>Abweichung</de>
-										</label>
-										<tooltip>#('Gain minus the gain stated by the bank.'@en, 'Gewinn minus Gewinn laut Bank.'@de)</tooltip>
-										<value>$row['statedDifference']</value>
-										<annotations>
-											<format>
-												<decimal pattern="#,##0.00"/>
-											</format>
-										</annotations>
-									</computed-column>
-									<computed-column name="uncovered"
-										cell-role="if($value == null, null, 'warning')"
-										hide-when-compact="true"
-										type="tl.core:Double"
-									>
-										<label>
-											<en>Sold without holding</en>
-											<de>Ohne Bestand</de>
-										</label>
-										<tooltip>#('Part of the quantity the books did not hold; its cost is counted as zero.'@en, 'Teil der Stückzahl, den die Bücher nicht im Bestand hatten; sein Einstand zählt als null.'@de)</tooltip>
-										<value>$row['uncovered']</value>
-										<annotations>
-											<format>
-												<decimal pattern="#,##0.#####"/>
-											</format>
-										</annotations>
-									</computed-column>
-								</columns>
-								<rows>finGainSales($selectedPosition, $year)</rows>
-							</table>
-						</panel>
-					</tab>
-					<tab id="documents"
-						route="none"
-					>
-						<label>
-							<en>Documents</en>
-							<de>Dokumente</de>
-						</label>
-						<view-ref view="finanzen/account-documents.view.xml">
-							<bind
-								channel="account"
-								to="selectedDepot"
-							/>
-						</view-ref>
-					</tab>
-				</tabs>
-			</tab-bar>
+								</view-ref>
+							</tab>
+						</tabs>
+					</tab-bar>
+				</case>
+				<default>
+					<inset>
+						<text tone="secondary">
+							<label>
+								<en>Select a depot.</en>
+								<de>Wählen Sie ein Depot aus.</de>
+							</label>
+						</text>
+					</inset>
+				</default>
+			</switch>
 		</detail>
 	</adaptive-detail>
 </view>

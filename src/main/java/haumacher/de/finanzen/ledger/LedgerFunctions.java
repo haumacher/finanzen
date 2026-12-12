@@ -178,6 +178,17 @@ public class LedgerFunctions extends TLScriptFunctions {
 	}
 
 	/**
+	 * The sum of the values booked on an account and on all accounts below it, in EUR.
+	 *
+	 * @param account
+	 *        The <code>finanzen:Account</code>.
+	 */
+	@SideEffectFree
+	public static double totalValue(@Mandatory TLObject account) {
+		return Gains.cents(Positions.totalValue(account));
+	}
+
+	/**
 	 * The sum of the booked values of all positions of a depot.
 	 *
 	 * @param depot

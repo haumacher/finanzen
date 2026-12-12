@@ -59,6 +59,8 @@ Everything is declarative configuration under `src/main/webapp/WEB-INF/`:
 ## Conventions and pitfalls
 
 - **English identifiers, localized labels**: types, attributes, and enum classifiers in the model are English. All display text goes into the message bundles. When you add or rename anything in the model, update both `messages_en` and `messages_de`.
+- After a change of the model bundles run `mvn tl:normalize` (sorted, no comments); the build reports "Not normalized" otherwise.
+- **A new top-level type with a page needs a target** in `autoconf/com.top_logic.layout.view.navigation.DisplayTargetService.config.xml`: references to its objects are links then. `views/dev-menu.view.xml` keeps the development menu for administrators.
 - All `.properties` bundles are **UTF-8** (TopLogic 8 reads and writes them as UTF-8). Write umlauts directly, not as Latin-1 bytes or `\uXXXX` escapes.
 - **Enum-typed attributes must be `<reference>`, not `<property>`**. TopLogic classifiers are TLObjects, so `<property type="finanzen:SomeEnum">` causes a `ClassCastException` in `DynamicModelService` at startup.
 - `Document.documentType` is deliberately a free-form string (e.g. `"ING:Wertpapierabrechnung"`), not an enum. This lets new bank/document types be added without model changes.

@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8" ?>
+
+<!--
+	Where an object is shown: a reference displayed read-only (in a table cell, in a form) is a link to
+	the page of the object, with the object selected there.
+-->
+<application xmlns:config="http://www.top-logic.com/ns/config/6.0">
+	<services>
+		<config service-class="com.top_logic.layout.view.navigation.DisplayTargetService">
+			<instance>
+				<targets>
+					<target type="finanzen:Account">
+						<show view="finanzen/accounts.view.xml">
+							<bind channel="selectedAccount"/>
+						</show>
+					</target>
+					<target type="finanzen:Transaction">
+						<show view="finanzen/transactions.view.xml">
+							<bind channel="selectedTransaction"/>
+						</show>
+					</target>
+					<target type="finanzen:Document">
+						<show view="finanzen/documents.view.xml">
+							<bind channel="selectedDocument"/>
+						</show>
+					</target>
+					<target type="finanzen:Instrument">
+						<show view="finanzen/instruments.view.xml">
+							<bind channel="selectedInstrument"/>
+						</show>
+					</target>
+					<target type="finanzen:Institution">
+						<show view="finanzen/institutions.view.xml">
+							<bind channel="selectedInstitution"/>
+						</show>
+					</target>
+					<target type="finanzen:Snapshot">
+						<show view="finanzen/snapshots.view.xml">
+							<bind channel="selectedSnapshot"/>
+						</show>
+					</target>
+					<target type="finanzen:BookingRule">
+						<show view="finanzen/rules.view.xml">
+							<bind channel="selectedRule"/>
+						</show>
+					</target>
+					<target type="finanzen:ParserScript">
+						<show view="finanzen/parsers.view.xml">
+							<bind channel="selectedParser"/>
+						</show>
+					</target>
+					<target type="finanzen:Posting">
+						<show view="finanzen/transactions.view.xml">
+							<bind
+								channel="selectedTransaction"
+								expr="$object.container()"
+							/>
+						</show>
+					</target>
+				</targets>
+			</instance>
+		</config>
+	</services>
+</application>

@@ -724,6 +724,14 @@ public class TestGains extends AbstractFinanzenTest {
 		assertEquals(1000, Gains.lotsAt(share, LocalDate.of(2031, 3, 15)).costBasis(), 0.001);
 	}
 
+	/** The balance in the tree of the accounts contains the accounts below. */
+	public void testTotalValue() {
+		buy(position(_depot, _share), LocalDate.of(2031, 1, 10), 10, 100);
+		buy(position(_depot, _bond), LocalDate.of(2031, 1, 11), 1, 50);
+		assertEquals(1050, Positions.totalValue(_depot), 0.001);
+		assertEquals(-1050, Positions.totalValue(_cash), 0.001);
+	}
+
 	public static Test suite() {
 		return suite(TestGains.class);
 	}

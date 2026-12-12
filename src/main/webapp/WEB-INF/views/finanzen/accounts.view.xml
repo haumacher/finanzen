@@ -155,7 +155,7 @@
 				<tree-table id="tree"
 					children="if($node.instanceOf(`finanzen:Account`), $node.referers(`finanzen:Account#parent`), all(`finanzen:Account`).filter(a -> $a.get(`finanzen:Account#parent`) == null)).sort(comparator(a -> $a.get(`finanzen:Account#name`)))"
 					initial-expansion-depth="2"
-					observed-types="finanzen:Account, finanzen:Institution"
+					observed-types="finanzen:Account, finanzen:Institution, finanzen:Posting"
 					parents="if($node.instanceOf(`finanzen:Account`), if($node.get(`finanzen:Account#parent`) == null, 'accounts', $node.get(`finanzen:Account#parent`)), null)"
 					root="'accounts'"
 					personalization-key="finanzen-accounts"
@@ -175,7 +175,26 @@
 						</preset>
 					</presets>
 					<columns>
-						<column attribute="name"/>
+						<column
+							attribute="name"
+							width="240"
+						/>
+						<computed-column name="totalValue"
+							type="tl.core:Double"
+							width="120"
+						>
+							<label>
+								<en>Balance (EUR)</en>
+								<de>Saldo (EUR)</de>
+							</label>
+							<tooltip>#('The values booked on the account and on the accounts below it. For securities this is what was booked, not the market value.'@en, 'Die auf dem Konto und den Konten darunter gebuchten Werte. Bei Wertpapieren ist das der gebuchte Wert, nicht der Kurswert.'@de)</tooltip>
+							<value>$row.instanceOf(`finanzen:Account`) ? finLedgerTotalValue($row) : null</value>
+							<annotations>
+								<format>
+									<decimal pattern="#,##0.00"/>
+								</format>
+							</annotations>
+						</computed-column>
 						<column attribute="effectiveInstitution"/>
 						<column
 							attribute="effectiveHolders"
@@ -198,338 +217,352 @@
 			</panel>
 		</selector>
 		<detail size="60">
-			<tab-bar id="detail-tabs"
-				active-tab="ledger"
-			>
-				<tabs>
-					<tab id="ledger"
-						route="none"
+			<switch input="selectedAccount">
+				<case test="$selectedAccount != null">
+					<tab-bar id="detail-tabs"
+						active-tab="ledger"
 					>
-						<label>
-							<en>Ledger</en>
-							<de>Kontoblatt</de>
-						</label>
-						<panel id="ledger-panel">
-							<title>
-								<en>Ledger</en>
-								<de>Kontoblatt</de>
-							</title>
-							<fields
-								max-columns="3"
-								with-inset="true"
+						<tabs>
+							<tab id="ledger"
+								route="none"
 							>
-								<value-input
-									inputs="selectedAccount"
-									mandatory="true"
-									observed-types="finanzen:Posting, finanzen:Transaction"
-									options="finLedgerPeriods($selectedAccount)"
-									value="period"
-								>
-									<label>
-										<en>Period</en>
-										<de>Zeitraum</de>
-									</label>
-									<input-control class="com.top_logic.layout.view.form.SelectControlProvider">
-										<option-labels class="com.top_logic.model.search.providers.LabelProviderByExpression"
-											label="key -> switch ($key) { 'last12': #('Last 12 months'@en, 'Letzte 12 Monate'@de); 'all': #('All'@en, 'Alle'@de); default: $key; }"
-										/>
-									</input-control>
-								</value-input>
-								<value-input
-									readonly="true"
-									type="tl.core:Double"
-									value="carryAmount"
-								>
-									<label>
-										<en>Carried forward (amount)</en>
-										<de>Übertrag (Betrag)</de>
-									</label>
-								</value-input>
-								<value-input
-									readonly="true"
-									type="tl.core:Double"
-									value="closingAmount"
-								>
-									<label>
-										<en>Closing balance of the period (amount)</en>
-										<de>Endsaldo des Zeitraums (Betrag)</de>
-									</label>
-								</value-input>
-								<value-input
-									readonly="true"
-									type="tl.core:Double"
-									value="ledgerAmount"
-								>
-									<label>
-										<en>Balance (amount)</en>
-										<de>Saldo (Betrag)</de>
-									</label>
-								</value-input>
-								<value-input
-									readonly="true"
-									type="tl.core:Double"
-									value="ledgerValue"
-								>
-									<label>
-										<en>Balance (value in EUR)</en>
-										<de>Saldo (Wert in EUR)</de>
-									</label>
-								</value-input>
-							</fields>
-							<table id="ledger-table"
-								inputs="ledger"
-								observed-types="finanzen:Posting, finanzen:Transaction"
-								types="finanzen:Posting"
-							>
-								<columns>
-									<embedded-columns name="transaction"
-										label="model.finanzen.Transaction"
-										type="finanzen:Transaction"
+								<label>
+									<en>Ledger</en>
+									<de>Kontoblatt</de>
+								</label>
+								<panel id="ledger-panel">
+									<title>
+										<en>Ledger</en>
+										<de>Kontoblatt</de>
+									</title>
+									<fields
+										max-columns="3"
+										with-inset="true"
 									>
-										<object>$row.container()</object>
+										<value-input
+											inputs="selectedAccount"
+											mandatory="true"
+											observed-types="finanzen:Posting, finanzen:Transaction"
+											options="finLedgerPeriods($selectedAccount)"
+											value="period"
+										>
+											<label>
+												<en>Period</en>
+												<de>Zeitraum</de>
+											</label>
+											<input-control class="com.top_logic.layout.view.form.SelectControlProvider">
+												<option-labels class="com.top_logic.model.search.providers.LabelProviderByExpression"
+													label="key -> switch ($key) { 'last12': #('Last 12 months'@en, 'Letzte 12 Monate'@de); 'all': #('All'@en, 'Alle'@de); default: $key; }"
+												/>
+											</input-control>
+										</value-input>
+										<value-input
+											readonly="true"
+											type="tl.core:Double"
+											value="carryAmount"
+										>
+											<label>
+												<en>Carried forward (amount)</en>
+												<de>Übertrag (Betrag)</de>
+											</label>
+										</value-input>
+										<value-input
+											readonly="true"
+											type="tl.core:Double"
+											value="closingAmount"
+										>
+											<label>
+												<en>Closing balance of the period (amount)</en>
+												<de>Endsaldo des Zeitraums (Betrag)</de>
+											</label>
+										</value-input>
+										<value-input
+											readonly="true"
+											type="tl.core:Double"
+											value="ledgerAmount"
+										>
+											<label>
+												<en>Balance (amount)</en>
+												<de>Saldo (Betrag)</de>
+											</label>
+										</value-input>
+										<value-input
+											readonly="true"
+											type="tl.core:Double"
+											value="ledgerValue"
+										>
+											<label>
+												<en>Balance (value in EUR)</en>
+												<de>Saldo (Wert in EUR)</de>
+											</label>
+										</value-input>
+									</fields>
+									<table id="ledger-table"
+										inputs="ledger"
+										observed-types="finanzen:Posting, finanzen:Transaction"
+										types="finanzen:Posting"
+									>
 										<columns>
-											<column attribute="executedAt"/>
+											<embedded-columns name="transaction"
+												label="model.finanzen.Transaction"
+												type="finanzen:Transaction"
+											>
+												<object>$row.container()</object>
+												<columns>
+													<column attribute="executedAt"/>
+													<column
+														attribute="description"
+														visible="false"
+													/>
+													<column
+														attribute="kind"
+														visible="false"
+													/>
+													<column
+														attribute="balanceStatus"
+														visible="false"
+													/>
+												</columns>
+											</embedded-columns>
+											<!--
+												The title of the booking: a position of a depot has no counterparty or
+												purpose. A column of its own, because a column embedded from the transaction
+												is not left out on a phone.
+											-->
+											<computed-column name="description"
+												hide-when-compact="true"
+												type="tl.core:String"
+											>
+												<label>
+													<en>Description</en>
+													<de>Beschreibung</de>
+												</label>
+												<value>$row.container().get(`finanzen:Transaction#description`)</value>
+											</computed-column>
 											<column
-												attribute="description"
+												attribute="bookingDate"
+												hide-when-compact="true"
+											/>
+											<column attribute="counterparty"/>
+											<column
+												attribute="purpose"
+												hide-when-compact="true"
+											/>
+											<column attribute="amount"/>
+											<column
+												attribute="value"
+												hide-when-compact="true"
+											/>
+											<!--
+												The balance after the line: the carry-forward plus the lines of the period
+												up to this one, in the order of the ledger whatever the table is sorted by.
+											-->
+											<computed-column name="balance"
+												hide-when-compact="true"
+												inputs="sheet"
+												type="tl.core:Double"
+											>
+												<label>
+													<en>Balance</en>
+													<de>Saldo</de>
+												</label>
+												<tooltip>#('The balance of the account after this line, in the unit of its amounts: the balance carried forward into the period plus the lines up to this one.'@en, 'Der Saldo des Kontos nach dieser Zeile in der Einheit seiner Beträge: der Übertrag in den Zeitraum plus die Zeilen bis zu dieser.'@de)</tooltip>
+												<value>$sheet['runningAmount'][$row]</value>
+												<annotations>
+													<format>
+														<decimal pattern="#,##0.00###"/>
+													</format>
+												</annotations>
+											</computed-column>
+											<computed-column name="balanceValue"
+												inputs="sheet"
+												type="tl.core:Double"
+												visible="false"
+											>
+												<label>
+													<en>Balance (value in EUR)</en>
+													<de>Saldo (Wert in EUR)</de>
+												</label>
+												<value>$sheet['runningValue'][$row]</value>
+												<annotations>
+													<format>
+														<decimal pattern="#,##0.00"/>
+													</format>
+												</annotations>
+											</computed-column>
+											<column
+												attribute="memo"
 												visible="false"
 											/>
 											<column
-												attribute="kind"
+												attribute="assignedBy"
 												visible="false"
 											/>
 											<column
-												attribute="balanceStatus"
+												attribute="valueDate"
+												visible="false"
+											/>
+											<column
+												attribute="bookingText"
+												visible="false"
+											/>
+											<column
+												attribute="reference"
+												visible="false"
+											/>
+											<column
+												attribute="statedBalance"
+												visible="false"
+											/>
+											<column
+												attribute="counterpartyAccount"
+												visible="false"
+											/>
+											<column
+												attribute="counterpartyBic"
+												visible="false"
+											/>
+											<column
+												attribute="counterpartyEmail"
+												visible="false"
+											/>
+											<column
+												attribute="relatedReference"
+												visible="false"
+											/>
+											<column
+												attribute="invoiceNumber"
+												visible="false"
+											/>
+											<column
+												attribute="endToEndReference"
+												visible="false"
+											/>
+											<column
+												attribute="mandateReference"
+												visible="false"
+											/>
+											<column
+												attribute="creditorId"
+												visible="false"
+											/>
+											<column
+												attribute="originalAmount"
+												visible="false"
+											/>
+											<column
+												attribute="originalCurrency"
+												visible="false"
+											/>
+											<column
+												attribute="exchangeRate"
+												visible="false"
+											/>
+											<column
+												attribute="price"
+												visible="false"
+											/>
+											<column
+												attribute="tradingVenue"
+												visible="false"
+											/>
+											<column
+												attribute="executionTime"
+												visible="false"
+											/>
+											<column
+												attribute="sourceDocuments"
 												visible="false"
 											/>
 										</columns>
-									</embedded-columns>
-									<!--
-										The title of the booking: a position of a depot has no counterparty or
-										purpose. A column of its own, because a column embedded from the transaction
-										is not left out on a phone.
-									-->
-									<computed-column name="description"
-										hide-when-compact="true"
-										type="tl.core:String"
-									>
-										<label>
-											<en>Description</en>
-											<de>Beschreibung</de>
-										</label>
-										<value>$row.container().get(`finanzen:Transaction#description`)</value>
-									</computed-column>
-									<column
-										attribute="bookingDate"
-										hide-when-compact="true"
-									/>
-									<column attribute="counterparty"/>
-									<column
-										attribute="purpose"
-										hide-when-compact="true"
-									/>
-									<column attribute="amount"/>
-									<column
-										attribute="value"
-										hide-when-compact="true"
-									/>
-									<!--
-										The balance after the line: the carry-forward plus the lines of the period
-										up to this one, in the order of the ledger whatever the table is sorted by.
-									-->
-									<computed-column name="balance"
-										hide-when-compact="true"
-										inputs="sheet"
-										type="tl.core:Double"
-									>
-										<label>
-											<en>Balance</en>
-											<de>Saldo</de>
-										</label>
-										<tooltip>#('The balance of the account after this line, in the unit of its amounts: the balance carried forward into the period plus the lines up to this one.'@en, 'Der Saldo des Kontos nach dieser Zeile in der Einheit seiner Beträge: der Übertrag in den Zeitraum plus die Zeilen bis zu dieser.'@de)</tooltip>
-										<value>$sheet['runningAmount'][$row]</value>
-										<annotations>
-											<format>
-												<decimal pattern="#,##0.00###"/>
-											</format>
-										</annotations>
-									</computed-column>
-									<computed-column name="balanceValue"
-										inputs="sheet"
-										type="tl.core:Double"
-										visible="false"
-									>
-										<label>
-											<en>Balance (value in EUR)</en>
-											<de>Saldo (Wert in EUR)</de>
-										</label>
-										<value>$sheet['runningValue'][$row]</value>
-										<annotations>
-											<format>
-												<decimal pattern="#,##0.00"/>
-											</format>
-										</annotations>
-									</computed-column>
-									<column
-										attribute="memo"
-										visible="false"
-									/>
-									<column
-										attribute="assignedBy"
-										visible="false"
-									/>
-									<column
-										attribute="valueDate"
-										visible="false"
-									/>
-									<column
-										attribute="bookingText"
-										visible="false"
-									/>
-									<column
-										attribute="reference"
-										visible="false"
-									/>
-									<column
-										attribute="statedBalance"
-										visible="false"
-									/>
-									<column
-										attribute="counterpartyAccount"
-										visible="false"
-									/>
-									<column
-										attribute="counterpartyBic"
-										visible="false"
-									/>
-									<column
-										attribute="counterpartyEmail"
-										visible="false"
-									/>
-									<column
-										attribute="relatedReference"
-										visible="false"
-									/>
-									<column
-										attribute="invoiceNumber"
-										visible="false"
-									/>
-									<column
-										attribute="endToEndReference"
-										visible="false"
-									/>
-									<column
-										attribute="mandateReference"
-										visible="false"
-									/>
-									<column
-										attribute="creditorId"
-										visible="false"
-									/>
-									<column
-										attribute="originalAmount"
-										visible="false"
-									/>
-									<column
-										attribute="originalCurrency"
-										visible="false"
-									/>
-									<column
-										attribute="exchangeRate"
-										visible="false"
-									/>
-									<column
-										attribute="price"
-										visible="false"
-									/>
-									<column
-										attribute="tradingVenue"
-										visible="false"
-									/>
-									<column
-										attribute="executionTime"
-										visible="false"
-									/>
-									<column
-										attribute="sourceDocuments"
-										visible="false"
-									/>
-								</columns>
-								<rows>$ledger</rows>
-								<on-activate class="com.top_logic.layout.view.command.GenericViewCommand"
-									image="css:bi bi-box-arrow-up-right"
-								>
-									<label>
-										<en>Show transaction</en>
-										<de>Buchung anzeigen</de>
-									</label>
-									<!-- The line carrying the balance forward is no posting of a transaction. -->
-									<if test="$row.container() != null">
-										<then>
-											<show-view view="finanzen/transactions.view.xml">
-												<bind
-													channel="selectedTransaction"
-													expr="$row.container()"
-												/>
-											</show-view>
-										</then>
-									</if>
-								</on-activate>
-							</table>
-						</panel>
-					</tab>
-					<tab id="documents"
-						route="none"
-					>
-						<label>
-							<en>Documents</en>
-							<de>Dokumente</de>
-						</label>
-						<view-ref view="finanzen/account-documents.view.xml">
-							<bind
-								channel="account"
-								to="selectedAccount"
-							/>
-						</view-ref>
-					</tab>
-					<tab id="details"
-						route="none"
-					>
-						<label>
-							<en>Master data</en>
-							<de>Stammdaten</de>
-						</label>
-						<panel id="detail-panel">
-							<title>
-								<en>Account</en>
-								<de>Konto</de>
-							</title>
-							<form id="form"
-								input="selectedAccount"
-								with-inset="true"
+										<rows>$ledger</rows>
+										<on-activate class="com.top_logic.layout.view.command.GenericViewCommand"
+											image="css:bi bi-box-arrow-up-right"
+										>
+											<label>
+												<en>Show transaction</en>
+												<de>Buchung anzeigen</de>
+											</label>
+											<!-- The line carrying the balance forward is no posting of a transaction. -->
+											<if test="$row.container() != null">
+												<then>
+													<show-view view="finanzen/transactions.view.xml">
+														<bind
+															channel="selectedTransaction"
+															expr="$row.container()"
+														/>
+													</show-view>
+												</then>
+											</if>
+										</on-activate>
+									</table>
+								</panel>
+							</tab>
+							<tab id="documents"
+								route="none"
 							>
-								<field attribute="name"/>
-								<field attribute="accountType"/>
-								<field attribute="parent"/>
-								<field attribute="institution"/>
-								<field attribute="instrument"/>
-								<field attribute="openedAt"/>
-								<field attribute="closedAt"/>
-								<field attribute="holders"/>
-								<composition-table attribute="identifiers">
-									<columns>
-										<column attribute="kind"/>
-										<!-- The name of a kind the user defines ("Own identifier"), e.g. a licence plate. -->
-										<column attribute="kindName"/>
-										<column attribute="value"/>
-										<column attribute="validFrom"/>
-										<column attribute="validUntil"/>
-									</columns>
-								</composition-table>
-							</form>
-						</panel>
-					</tab>
-				</tabs>
-			</tab-bar>
+								<label>
+									<en>Documents</en>
+									<de>Dokumente</de>
+								</label>
+								<view-ref view="finanzen/account-documents.view.xml">
+									<bind
+										channel="account"
+										to="selectedAccount"
+									/>
+								</view-ref>
+							</tab>
+							<tab id="details"
+								route="none"
+							>
+								<label>
+									<en>Master data</en>
+									<de>Stammdaten</de>
+								</label>
+								<panel id="detail-panel">
+									<title>
+										<en>Account</en>
+										<de>Konto</de>
+									</title>
+									<form id="form"
+										input="selectedAccount"
+										with-inset="true"
+									>
+										<field attribute="name"/>
+										<field attribute="accountType"/>
+										<field attribute="parent"/>
+										<field attribute="institution"/>
+										<field attribute="instrument"/>
+										<field attribute="openedAt"/>
+										<field attribute="closedAt"/>
+										<field attribute="holders"/>
+										<composition-table attribute="identifiers">
+											<columns>
+												<column attribute="kind"/>
+												<!-- The name of a kind the user defines ("Own identifier"), e.g. a licence plate. -->
+												<column attribute="kindName"/>
+												<column attribute="value"/>
+												<column attribute="validFrom"/>
+												<column attribute="validUntil"/>
+											</columns>
+										</composition-table>
+									</form>
+								</panel>
+							</tab>
+						</tabs>
+					</tab-bar>
+				</case>
+				<default>
+					<inset>
+						<text tone="secondary">
+							<label>
+								<en>Select an account.</en>
+								<de>Wählen Sie ein Konto aus.</de>
+							</label>
+						</text>
+					</inset>
+				</default>
+			</switch>
 		</detail>
 	</adaptive-detail>
 </view>
