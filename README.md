@@ -930,7 +930,7 @@ Drei Designentscheidungen, die das Verhalten prägen:
   externe Agenten (OAuth-Anmeldung oder persönliches Zugriffstoken; Werkzeuge zum
   Lesen des Modells, Abfragen und Ändern von Daten). Die Daten, die Albert liest,
   gehen an den Anbieter. Verbinden: `claude mcp add -t http finanzen http://<host>/finanzen/mcp`.
-- **Engine-Version**: TopLogic 8.0.0-rc1 auf Java 21 (Releases aus dem
+- **Engine-Version**: TopLogic 8.1.0-alpha2 auf Java 21 (Releases aus dem
   TopLogic-Nexus, im `pom.xml` als Repository eingetragen). Hochgezogen von
   7.10.2 entlang der Migrationsguides
   `https://dev.top-logic.com/tl/content/releases/TL_<neu>/migration-<alt>-to-<neu>.md`
@@ -945,12 +945,19 @@ Drei Designentscheidungen, die das Verhalten prägen:
   an ihren Container (#30641); das H2-Passwort der Entwicklungs-DB kommt aus dem
   Secret `h2_passwd` (#30335). Keine eigene Datenmigration; die Engine-Migrationen
   liefen auf der alpha13-Entwicklungs-DB fehlerfrei.
+  Schritt rc1→8.1.0-alpha1→8.1.0-alpha2 (2026-12-12): Für beide Releases war kein
+  Migrationsguide veröffentlicht; maßgeblich waren die Migrationsabschnitte der Tickets
+  (#30680, #30084, #30513, #30514, #30522, #30551, #30711, #30717). Keiner verlangte eine
+  Änderung an der App und keine eigene Datenmigration. Die Engine-Migrationen (Module
+  `tl-element` und `tl-model-wysiwyg`) liefen auf einer Kopie der rc1-Entwicklungs-DB
+  fehlerfrei. `LabelProviderByExpression` (Labels im Modell, Auswahl in `accounts.view.xml`)
+  ist seitdem veraltet, funktioniert aber weiter (#30084).
 
 ## Status
 
 | Bereich | Stand |
 |---|---|
-| TopLogic-App | startet mit Datenmodell, Login-Seite und React-Views (TopLogic 8.0.0-rc1) |
+| TopLogic-App | startet mit Datenmodell, Login-Seite und React-Views (TopLogic 8.1.0-alpha2) |
 | Zugriffsrechte | Gruppe `user` (Rolle `SecurityStructure.user` am Security-Root) darf alle `finanzen`-Typen lesen/ändern/anlegen/löschen; Konfiguration in `conf/finanzen.conf.config.xml` |
 | Datenmodell | erste Iteration als `finanzen.model.xml` (Account-Hierarchie, Transaction+Posting, Snapshot) |
 | I18N | Labels und Tooltips für jeden Type/Attribut/Classifier in `messages_en` und `messages_de` |

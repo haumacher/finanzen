@@ -14,7 +14,7 @@ The product is the **TopLogic application** in the repository root (`pom.xml`, `
 
 ## Build & Run
 
-Maven project with parent `com.top-logic:tl-parent-app:8.0.0-rc1` (Java 21, generated from `tl-archetype-app`). TopLogic 8 releases come from the TopLogic Nexus, declared as repository in `pom.xml`. Maven 3.8.9 or newer is required.
+Maven project with parent `com.top-logic:tl-parent-app:8.1.0-alpha2` (Java 21, generated from `tl-archetype-app`). TopLogic 8 releases come from the TopLogic Nexus, declared as repository in `pom.xml`. Maven 3.8.9 or newer is required.
 
 ```bash
 mvn install -DskipTests=false               # build + tests, produces target/finanzen-1.0-SNAPSHOT-app.war
