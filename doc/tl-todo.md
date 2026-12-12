@@ -18,3 +18,14 @@ shipped. After an engine upgrade, go through the entries and drop the ones that 
 - **Status:** fixed in the engine on 2026-12-09 (ticket closed), but after 8.1.0-alpha2 was built: still
   open with the version this app uses.
 - **When fixed** (first release that contains the ticket): remove that paragraph from `doc/debian.md` and this entry.
+
+## TL #30842: a PDF attachment is sent as it is, also to a model server that takes only text and images
+
+- **Found:** 2026-12-12, TopLogic 8.1.0-alpha2, with a self-hosted model.
+- **Effect:** the request is refused (`INVALID_REQUEST`), although the model reads images. In this app a
+  receipt could not be read; a PDF in the chat of the assistant probably fails, too (not tried).
+- **Workaround** (asked for by the user): `ReceiptContent` converts a receipt page by page to text and
+  image before the call. The chat has none.
+- **When fixed:** let the engine convert, remove `ReceiptContent` with its setting `pdf-input`, its
+  messages (`finanzen.receipt.tooLong`, `.unreadable`) and `TestReceiptContent`, and adapt the README
+  section "Belege über den Assistenten" and `CLAUDE.md`. Compare the results on scans first.
