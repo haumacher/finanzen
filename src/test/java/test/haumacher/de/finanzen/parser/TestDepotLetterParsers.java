@@ -194,6 +194,25 @@ public class TestDepotLetterParsers extends BasicTestCase {
 		}
 	}
 
+	/** The newer printing has other column headers, a second header line and the kind of custody. */
+	public void testNewerStatement() throws DocumentParseException {
+		ParseResult result = parse(STATEMENT, newerStatement("14.005,55 EUR"));
+		assertEquals(List.of(), result.failedChecks());
+		assertEquals(LocalDate.of(2031, 6, 30), result.snapshots().get(0).snapshotDate());
+		List<ProposedSnapshotPosition> positions = result.snapshots().get(0).positions();
+		assertEquals(2, positions.size());
+		assertEquals("Artificial Tech Fund Inhaber-Anteile", positions.get(0).name());
+		assertNumber("10", positions.get(0).quantity());
+		assertNumber("1100.555", positions.get(0).price());
+		assertNumber("11005.55", positions.get(0).value());
+		assertEquals("Artificial World ETF Inhaber-Anteile", positions.get(1).name());
+		assertEquals(OTHER, positions.get(1).isin());
+		assertNumber("1200", positions.get(1).quantity());
+		assertNumber("3000", positions.get(1).value());
+
+		assertFailed(parse(STATEMENT, newerStatement("14.105,55 EUR")), "sum of position values = total value");
+	}
+
 	public void testOlderDividend() throws DocumentParseException {
 		String iban = ParserFunctions.germanIban("12345678", "1234567890");
 		for (String label : List.of("BLZ:", "Bankleitzahl")) {

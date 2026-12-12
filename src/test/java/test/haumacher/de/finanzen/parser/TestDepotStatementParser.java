@@ -181,7 +181,8 @@ public class TestDepotStatementParser extends BasicTestCase {
 		byte[] titleOnly = new ArtificialPdf().text(330f, 168.6f, "Depotinhaber:")
 			.text(66.6f, 283.2f, "Jahresdepotauszug").toPdf();
 		ex = assertFails(Reason.EVALUATION_FAILED, STATEMENT, titleOnly, null);
-		assertTrue(ex.getMessage(), ex.getMessage().endsWith("Anchor not found: 'Depotbestand' below 'Jahresdepotauszug'"));
+		assertTrue(ex.getMessage(), ex.getMessage().endsWith(
+			"Not found: the header row of the table ('Depotbestand' / 'Stücke/Nominale')"));
 	}
 
 	public void testDeterministic() throws DocumentParseException {
