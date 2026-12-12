@@ -271,8 +271,9 @@ zu dem kein Skript passt, geht als Beleg an den Assistenten (Abschnitt
   ein Ergebnis liefert — unabhängig vom Ausgang seiner Checks. Genau eines
   muss passen. Passt **keines**, geht das Dokument als Beleg an den
   Assistenten (siehe „Belege über den Assistenten“); liest auch der es nicht,
-  ist es `Failed` mit „No parser fits …“, der Ablehnung jedes Skripts und dem
-  Grund des Assistenten. Passen **mehrere**, ist es `Failed` mit „Ambiguous
+  ist es `Failed` mit zwei kurzen Sätzen in der Sprache des Benutzers (Art des
+  Dokuments unbekannt; warum der Assistent es nicht lesen konnte). Die Ablehnung
+  jedes Skripts und die Antwort des KI-Dienstes stehen nur im Log. Passen **mehrere**, ist es `Failed` mit „Ambiguous
   document type …“, und der Nutzer setzt den Typ im Formular von Hand. Ein
   gesetzter Typ wird nicht neu erkannt (und geht nie an den Assistenten); zum
   Neu-Erkennen das Feld leeren. Der Typ `Receipt:Assistant` eines vom

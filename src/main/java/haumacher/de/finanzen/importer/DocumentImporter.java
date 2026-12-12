@@ -20,10 +20,12 @@ import java.util.stream.Stream;
 import com.top_logic.basic.Logger;
 import com.top_logic.basic.io.binary.BinaryData;
 import com.top_logic.basic.io.binary.BinaryDataFactory;
+import com.top_logic.basic.util.ResKey;
 import com.top_logic.knowledge.service.PersistencyLayer;
 import com.top_logic.knowledge.service.Transaction;
 import com.top_logic.model.TLClassifier;
 import com.top_logic.model.TLObject;
+import com.top_logic.util.Resources;
 
 import haumacher.de.finanzen.parser.DocumentParseException;
 import haumacher.de.finanzen.parser.DocumentParseException.Reason;
@@ -537,7 +539,7 @@ public class DocumentImporter {
 		try {
 			return callParser(documentType, document, content);
 		} catch (DocumentParseException ex) {
-			throw new ImportStop(ex.getReason() + ": " + ex.getMessage());
+			throw new ImportStop(ex.getMessage());
 		}
 	}
 
@@ -583,18 +585,25 @@ public class DocumentImporter {
 			}
 		}
 		if (fitting.isEmpty()) {
-			throw new NoParserFits("No parser fits the document. Set the document type by hand if a parser exists for it."
-				+ (refusals.isEmpty() ? "\nThe application has no parser scripts."
-					: "\n" + String.join("\n", refusals)));
+			// Why each script refused the document is for whoever writes scripts, not for the user.
+			Logger.info("No parser fits the document '" + document.tValueByName("fileName") + "':\n"
+				+ String.join("\n", refusals), DocumentImporter.class);
+			throw new NoParserFits(noParserFits());
 		}
 		if (fitting.size() > 1) {
 			throw new ImportStop("Ambiguous document type: the parsers " + String.join(", ", fitting)
 				+ " all fit the document. Set the document type by hand and run the import again.");
 		}
 		if (malformed != null) {
-			throw new ImportStop(malformed.getReason() + ": " + malformed.getMessage());
+			throw new ImportStop(malformed.getMessage());
 		}
 		return result;
+	}
+
+	/** What a document no parser script fits says to the user, in the language of the session. */
+	public static String noParserFits() {
+		return Resources.getInstance().getString(ResKey.fallback(ResKey.legacy("finanzen.import.noParser"),
+			ResKey.text("The application does not know this kind of document yet. Nothing was booked.")));
 	}
 
 	private static byte[] content(TLObject document) throws ImportStop {

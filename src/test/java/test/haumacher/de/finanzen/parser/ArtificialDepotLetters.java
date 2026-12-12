@@ -155,8 +155,13 @@ public final class ArtificialDepotLetters {
 	 * before the total.
 	 */
 	public static byte[] olderStatement(String foreignRate) {
+		return statement("Jahresdepotauszug", foreignRate);
+	}
+
+	/** The statement with another title, e.g. of a shorter period. */
+	public static byte[] statement(String title, String foreignRate) {
 		ArtificialPdf pdf = header(new ArtificialPdf(), "1 von 1");
-		pdf.text(66.6f, 283.2f, "Jahresdepotauszug");
+		pdf.text(66.6f, 283.2f, title);
 		pdf.words(66.6f, 306.3f, "Wir überreichen Ihnen hiermit die zum 31.12.2030 abgeschlossene Aufstellung.");
 		pdf.text(66.6f, 358.5f, "Depotbestand").text(180f, 358.5f, "Wertpapier-Informationen");
 		pdf.text(370.8f, 358.5f, "Kurs/Dev.kurs").right(548f, 358.5f, "Kurswert in EUR");

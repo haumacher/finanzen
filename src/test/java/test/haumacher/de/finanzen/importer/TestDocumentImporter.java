@@ -444,8 +444,9 @@ public class TestDocumentImporter extends AbstractFinanzenTest {
 		TLObject document = upload("letter.pdf", letter);
 
 		assertEquals("Failed", parseStatus(document));
-		assertTrue(error(document), error(document).startsWith("No parser fits the document."));
-		assertTrue(error(document), error(document).contains(BUY + ": EVALUATION_FAILED: "));
+		assertTrue(error(document), error(document).startsWith(DocumentImporter.noParserFits()));
+		assertFalse("Nothing technical.", error(document).contains("EVALUATION_FAILED"));
+		assertTrue(error(document), error(document).split("\n").length <= 2);
 		assertNull(document.tValueByName("documentType"));
 		assertNull(document.tValueByName("extractedJson"));
 		assertEquals(0, all("Transaction").size());
@@ -458,9 +459,9 @@ public class TestDocumentImporter extends AbstractFinanzenTest {
 		assertEquals("Failed", parseStatus(document));
 		// A file that is no PDF reaches the scripts as text: no script for a PDF accepts it, and
 		// the script for the account statement misses its table.
-		assertTrue(error(document), error(document).startsWith("No parser fits the document."));
-		assertTrue(error(document), error(document).contains(BUY + ": EVALUATION_FAILED: "));
-		assertTrue(error(document), error(document).contains("ING:Umsatzanzeige: EVALUATION_FAILED: "));
+		assertTrue(error(document), error(document).startsWith(DocumentImporter.noParserFits()));
+		assertFalse("Nothing technical.", error(document).contains("EVALUATION_FAILED"));
+		assertTrue(error(document), error(document).split("\n").length <= 2);
 		assertEquals(0, all("Transaction").size());
 	}
 
@@ -475,7 +476,7 @@ public class TestDocumentImporter extends AbstractFinanzenTest {
 		_importer.importDocument(document);
 
 		assertEquals("Failed", parseStatus(document));
-		assertEquals("UNKNOWN_DOCUMENT_TYPE: There is no parser for the document type 'ING:NoSuchType'."
+		assertEquals("There is no parser for the document type 'ING:NoSuchType'."
 			+ "", error(document).split("\n")[0]);
 		assertEquals("What was booked before stays.", 1, all("Transaction").size());
 

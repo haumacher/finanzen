@@ -184,6 +184,16 @@ public class TestDepotLetterParsers extends BasicTestCase {
 		assertFailed(parse(STATEMENT, olderStatement("1,50")), "quantity * price = value");
 	}
 
+	/** A statement of a shorter period has another title; a date in the title is the one of the statement. */
+	public void testStatementTitles() throws DocumentParseException {
+		for (String title : List.of("Depotauszug", "Quartalsdepotauszug", "Depotauszug per 31.12.2030")) {
+			ParseResult result = parse(STATEMENT, statement(title, "1,25"));
+			assertEquals(title, List.of(), result.failedChecks());
+			assertEquals(title, LocalDate.of(2030, 12, 31), result.snapshots().get(0).snapshotDate());
+			assertEquals(title, 2, result.snapshots().get(0).positions().size());
+		}
+	}
+
 	public void testOlderDividend() throws DocumentParseException {
 		String iban = ParserFunctions.germanIban("12345678", "1234567890");
 		for (String label : List.of("BLZ:", "Bankleitzahl")) {

@@ -23,6 +23,8 @@ import test.haumacher.de.finanzen.parser.ArtificialPdf;
 import com.top_logic.basic.config.ConfigurationException;
 import com.top_logic.basic.io.binary.BinaryData;
 import com.top_logic.basic.io.binary.BinaryDataFactory;
+import com.top_logic.basic.util.ResKey;
+import com.top_logic.util.Resources;
 import com.top_logic.knowledge.service.PersistencyLayer;
 import com.top_logic.knowledge.service.Transaction;
 import com.top_logic.model.TLModel;
@@ -609,9 +611,10 @@ public class TestReceipts extends AbstractFinanzenTest {
 		TLObject document = uploadInvoice();
 
 		assertEquals("Failed", parseStatus(document));
-		assertTrue(error(document), error(document).startsWith("No parser fits the document."));
+		assertTrue(error(document), error(document).startsWith(DocumentImporter.noParserFits()));
 		assertTrue(error(document), error(document).endsWith(
-			"The assistant did not read the document, nothing is proposed: The AI request failed (AUTHENTICATION): no API key is configured."));
+			Resources.getInstance().getString(ResKey.legacy("finanzen.receipt.ai.authentication"))));
+		assertFalse(error(document), error(document).contains("AUTHENTICATION"));
 		assertNull(document.tValueByName("documentType"));
 		assertNull(document.tValueByName("proposedPayment"));
 		assertEquals(List.of(document), query(INBOX_DOCUMENTS));
@@ -636,7 +639,7 @@ public class TestReceipts extends AbstractFinanzenTest {
 
 		assertEquals("Failed", parseStatus(document));
 		assertTrue(error(document), error(document)
-			.endsWith("The assistant did not read the document, nothing is proposed: The file is a letter, not a receipt."));
+			.endsWith("The file is a letter, not a receipt."));
 		assertEquals(0, Fin.all("Transaction").size());
 		assertEquals(List.of(document), query(INBOX_DOCUMENTS));
 	}
@@ -657,7 +660,7 @@ public class TestReceipts extends AbstractFinanzenTest {
 
 		assertEquals("Failed", parseStatus(document));
 		assertTrue(error(document), error(document).endsWith(
-			"The assistant did not read the document, nothing is proposed: The AI services of the application are not running."));
+			"The AI services of the application are not running."));
 		assertEquals(0, Fin.all("Transaction").size());
 	}
 

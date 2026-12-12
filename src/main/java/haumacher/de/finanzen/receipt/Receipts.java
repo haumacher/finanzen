@@ -12,6 +12,8 @@ import java.util.Date;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import com.top_logic.basic.Logger;
 import com.top_logic.basic.io.binary.BinaryData;
@@ -102,7 +104,8 @@ public final class Receipts {
 
 	private static final String PREFIX = "finanzen.receipt.";
 
-	private static final String NOT_READ = "The assistant did not read the document, nothing is proposed: ";
+	/** How the engine reports a refused request, with the kind of the refusal. */
+	private static final Pattern AI_FAILURE = Pattern.compile("AI request failed \\((\\w+)\\)");
 
 	private final ReceiptReader _reader;
 
@@ -171,11 +174,11 @@ public final class Receipts {
 				throw new ReceiptReadException(facts.problem());
 			}
 		} catch (ReceiptReadException ex) {
-			fail(document, lead + NOT_READ + ex.getMessage());
+			fail(document, lead + notRead(ex.getMessage()));
 			return;
 		} catch (RuntimeException ex) {
 			Logger.error("Reading the receipt '" + document.tValueByName("fileName") + "' failed.", ex, Receipts.class);
-			fail(document, lead + NOT_READ + "internal error (" + ex.getClass().getSimpleName() + "), see the log.");
+			fail(document, lead + notRead(text("ai.internal", "An internal error occurred, see the log of the application.")));
 			return;
 		}
 
@@ -198,6 +201,25 @@ public final class Receipts {
 			document.tUpdateByName("importNote", proposal.notes().isEmpty() ? null : String.join("\n", proposal.notes()));
 			tx.commit();
 		}
+	}
+
+	/**
+	 * Why the assistant did not read a document, as the user reads it: a technical answer of the AI
+	 * provider is replaced by what it means (the answer itself is in the log), any other reason is
+	 * shown as it is.
+	 */
+	static String notRead(String reason) {
+		Matcher failure = AI_FAILURE.matcher(reason);
+		String cause = reason;
+		if (failure.find()) {
+			cause = switch (failure.group(1)) {
+				case "INVALID_REQUEST" -> text("ai.refused",
+					"The AI service did not take the file; the configured model probably reads no PDF files or pictures.");
+				case "AUTHENTICATION" -> text("ai.authentication", "The access to the AI service is not set up.");
+				default -> text("ai.failed", "The AI service did not answer. Try again later.");
+			};
+		}
+		return text("notRead", "The assistant could not read it either: {0}").replace("{0}", cause);
 	}
 
 	/** What is proposed for a receipt. */

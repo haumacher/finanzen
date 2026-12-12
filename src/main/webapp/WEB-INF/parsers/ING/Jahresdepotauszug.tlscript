@@ -37,7 +37,10 @@ doc -> {
 	first = $doc.finPage(0);
 
 	// The depot header, the title and the statement date on the first page.
-	title = $labelOn($first, "Jahresdepotauszug", null);
+	// The annual statement, or one of a shorter period.
+	otherTitle = $first.finRegion().finFindLabel(["Jahresdepotauszug", "Quartalsdepotauszug", "Halbjahresdepotauszug",
+		"Depotauszug"]);
+	title = $otherTitle != null ? $otherTitle : $first.finAnchor("Jahresdepotauszug");
 	holder = $labelOn($first, "Depotinhaber:", null);
 	firstTable = $labelOn($first, "Depotbestand", $title);
 	header = $first
@@ -47,9 +50,9 @@ doc -> {
 			"Seite:", "Seite"], ["Depotinhaber:", "Depotinhaber"]);
 	depot = finRequire($fieldOf($header, ["Direkt-Depot Nr.:", "Direkt-Depot Nr."]),
 		"the number of the depot (label 'Direkt-Depot Nr.')");
-	// The only date of the paragraph between the title and the table.
+	// The first date of the title and the paragraph between it and the table.
 	statementDate = $first
-		.finRegion(top: $title.finBottom() + 5, bottom: $firstTable.finTop() - 5)
+		.finRegion(top: $title.finTop() - 3, bottom: $firstTable.finTop() - 5)
 		.finText()
 		.finDate();
 
