@@ -14,7 +14,7 @@
 	configuration, rolled at 1 MB with five old files kept. The package creates /var/log/finanzen and
 	lets Tomcat write it (packaging/debian, doc/debian.md).
 
-	The directory is the alias %LOG_PATH% (WEB-INF/conf/finanzen-debian.xml of this aspect), the one
+	The directory is the alias %LOG_PATH% (tl_log_dir of the package's /etc/finanzen/context.xml), the one
 	the engine's log viewer lists: the log written and the logs shown are one definition.
 -->
 <Configuration

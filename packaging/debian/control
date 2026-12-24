@@ -13,6 +13,6 @@ Description: double-entry bookkeeping fed by parsed bank documents
  against reference balances.
  .
  The application runs in Tomcat 10 at http://<host>:8080/finanzen/view/ and
- keeps its H2 database and data in /var/lib/finanzen. Settings are in
- /etc/finanzen/finanzen.env, the generated passwords (the initial one of root)
- in /etc/finanzen/secrets.env, the log in /var/log/finanzen.
+ keeps its H2 database, secrets and data in /var/lib/finanzen. Settings are in
+ /etc/finanzen/context.xml, the log (with the generated initial password of
+ root) in /var/log/finanzen.

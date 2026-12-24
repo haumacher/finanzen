@@ -14,8 +14,8 @@
 	logs to the console.
 
 	log4j reads this file before TopLogic's aliases exist, so the directory is written literally here:
-	it must be the value of %LOG_PATH% in WEB-INF/conf/finanzen-debian.xml of this aspect (checked by
-	bin/build-deb.sh).
+	it must be the value of tl_log_dir in the package's /etc/finanzen/context.xml
+	(packaging/debian/context.xml, checked by bin/build-deb.sh).
 -->
 <Configuration>
 	<Properties>

@@ -11,13 +11,13 @@ sudo curl -fsSLo /usr/share/keyrings/finanzen-archive-keyring.gpg https://haumac
 echo "deb [signed-by=/usr/share/keyrings/finanzen-archive-keyring.gpg] https://haumacher.github.io/finanzen stable main" \
   | sudo tee /etc/apt/sources.list.d/finanzen.list
 sudo apt update && sudo apt install finanzen
-sudo grep tl_initial_password /etc/finanzen/secrets.env
+sudo grep 'Initial password' /var/log/finanzen/finanzen.log   # nach dem ersten Start (etwa eine Minute)
 ```
 
 Die App läuft danach im Tomcat auf `localhost:8080` unter `/finanzen/view/`; das Paket startet den
-Tomcat nie neu. Anmeldung als `root` mit dem bei der Installation erzeugten Passwort aus
-`/etc/finanzen/secrets.env` (danach in der App ändern). Einstellungen stehen in
-`/etc/finanzen/finanzen.env`, die Daten (H2-Datenbank, Dokumente) in `/var/lib/finanzen`, die Logs in
+Tomcat nie neu. Anmeldung als `root` mit dem Passwort, das der erste Start erzeugt und ins Log
+schreibt (danach in der App ändern). Einstellungen stehen in `/etc/finanzen/context.xml` (Speichern
+genügt), die Daten (H2-Datenbank, Dokumente, Geheimnisse) in `/var/lib/finanzen`, die Logs in
 `/var/log/finanzen`. Upgrade, Entfernen, Reverse-Proxy, lokaler Paketbau und der Release-Ablauf
 (Tag `vX.Y.Z`) sind in [`doc/debian.md`](doc/debian.md) beschrieben.
 

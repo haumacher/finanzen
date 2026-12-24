@@ -16,22 +16,21 @@ sudo curl -fsSLo /usr/share/keyrings/finanzen-archive-keyring.gpg https://haumac
 echo "deb [signed-by=/usr/share/keyrings/finanzen-archive-keyring.gpg] https://haumacher.github.io/finanzen stable main" \
   | sudo tee /etc/apt/sources.list.d/finanzen.list
 sudo apt update && sudo apt install finanzen
-sudo grep tl_initial_password /etc/finanzen/secrets.env
+sudo grep 'Initial password' /var/log/finanzen/finanzen.log   # after the first start, about a minute
 ```
 
 A downloaded package (a release asset, or the artifact `finanzen-deb` of a workflow run) installs
 with `sudo apt install ./finanzen_<version>_all.deb`.
 
-The app is at `http://<host>:8080/finanzen/view/`. Log in as `root` with the password of
-`/etc/finanzen/secrets.env` (`tl_initial_password`): the package generates it at the first
-installation, 16 random characters, and the engine applies it only when the database is created at
-the first start (about 20 seconds). There is no default password. Change it in the application
-afterwards; the line in `secrets.env` then has no meaning any more.
+The app is at `http://<host>:8080/finanzen/view/`. Log in as `root` with the password in the log: the
+engine generates it when the first start creates the database (about a minute) and writes it to
+`/var/log/finanzen/finanzen.log`, once. There is no default password. Change it in the application
+afterwards.
 
 **The package never restarts Tomcat**, neither at the installation nor at an upgrade, a change of the
 settings or the removal: other applications of the same Tomcat keep running. The app is deployed by
-writing its context descriptor into the directory Tomcat watches (`autoDeploy`, Debian's default) and
-undeployed by taking it away. And **nothing of Finanzen reaches the JVM**: its settings are JNDI
+putting its context descriptor, a link to `/etc/finanzen/context.xml`, into the directory Tomcat watches
+(`autoDeploy`, Debian's default) and undeployed by taking the link away. And **nothing of Finanzen reaches the JVM**: its settings are JNDI
 entries of its own context (`java:comp/env/tl/<name>`, which TopLogic reads before system properties
 and environment variables), never environment variables of Tomcat, which every other TopLogic
 application of the same JVM would read as well.
@@ -51,18 +50,19 @@ Java; where that is not Java 21, set `JAVA_HOME` there.
 | Path | What |
 | --- | --- |
 | `/usr/share/finanzen/finanzen.war` | The app. |
-| `/etc/tomcat10/Catalina/localhost/finanzen.xml` | Tomcat's context `/finanzen` with the settings as `<Environment name="tl/...">` entries, written by `postinst` from the template `/usr/share/finanzen/tomcat/finanzen.xml`, `finanzen.env` and `secrets.env` (mode 0640, `root:tomcat`: it holds the passwords). Edits in it are lost at the next `dpkg-reconfigure` or upgrade. Writing it deploys the app in the running Tomcat. |
+| `/etc/finanzen/context.xml` | The settings: Tomcat's context `/finanzen` with one `<Environment name="tl/...">` entry per setting and the valve of the reverse proxy. A conffile of the package (`root:root`, mode 0644), so it holds no secrets. |
+| `/etc/tomcat10/Catalina/localhost/finanzen.xml` | A symbolic link to it, created by `postinst`. The link deploys the app. |
 | `/usr/lib/systemd/system/tomcat10.service.d/finanzen.conf` | Write access to the data and the log from Tomcat's next start (`ReadWritePaths`); nothing else. |
-| `/etc/finanzen/finanzen.env` | The settings (lines `name=value`), a conffile of the package (mode 0640, readable by root only). Active: `tl_storage_path`, `h2_name`; commented: `tl_host` (the public address behind a reverse proxy). Further TopLogic settings go there too; `bin/build-deb.sh` refuses to build when a `${env:tl_...}` variable of the app's configuration has no line. Tomcat never reads this file. |
-| `/etc/finanzen/secrets.env` | The generated passwords, `h2_passwd` (of the database) and `tl_initial_password` (of `root`), written once by `postinst` at the first installation (mode 0640, `root:tomcat`); not a conffile, as they differ per installation. A name set in `finanzen.env` wins. Nothing secret is in the package. |
 | `/var/lib/finanzen` | The data (owner `tomcat`, mode 0750): the database `h2.mv.db`, the uploaded documents (`var/`), the backups of the upgrades (`backup/`). |
-| `/var/lib/finanzen/secrets` | The secrets set on the page *Administration › System › Secrets*: one file per secret, mode 0600, the directory owner `tomcat`, mode 0700. The secret store of the deploy aspect (`WEB-INF/conf/finanzen-debian.config.xml`) asks the environment first (the entries of `finanzen.env` and `secrets.env`), then this directory. |
-| `/var/lib/finanzen/autoconf` | What an administrator saves in the UI: the services changed in the service editor (`*.config.xml`) and the variables of the page *Configuration and environment* (`variables.properties`), owner `tomcat`, mode 0750. Fixed as `tl_autoconf_dir` in the context descriptor (a line of that name in `finanzen.env` is ignored). Loaded after the configuration of the war, so it survives an upgrade and `dpkg-reconfigure`, and stays at a purge. |
+| `/var/lib/finanzen/secrets` | The secrets, one file per secret named as it (owner `tomcat`, mode 0600, the directory 0700; `tl_secrets_dir`): the generated password of the database `h2_passwd`, and those set on the page *Administration › System › Secrets*, used from the next request on. |
+| `/var/lib/finanzen/autoconf` | What an administrator saves in the UI: the services changed in the service editor (`*.config.xml`) and the variables of the page *Configuration and environment* (`variables.properties`), owner `tomcat`, mode 0750. Set as `tl_autoconf_dir` in `context.xml`. Loaded after the configuration of the war, so it survives an upgrade and `dpkg-reconfigure`, and stays at a purge. |
 | `/var/log/finanzen` | The logs of the app (owner `tomcat`, group `adm`, mode 2750 as Tomcat's own logs), see below. |
 
-After a change of `finanzen.env` (or `secrets.env`): `sudo dpkg-reconfigure finanzen`. It stops the
-app, backs up the database as an upgrade does, and deploys the app again with the new settings;
-Tomcat keeps running.
+To change a setting, edit `/etc/finanzen/context.xml`: every setting is there as a complete entry, most of
+them commented out with the default. Remove the comment marks and set the value. **Saving the file
+deploys the app again**, Tomcat keeps running; no further command is needed. (A file that is not
+well-formed is not deployed; Tomcat's log says why.) A setting there wins over the same one in the UI,
+which then cannot change it. Services and the variables without an entry are set in the UI.
 
 ### Logging
 
@@ -77,35 +77,33 @@ are not in Tomcat's journal (`journalctl -u tomcat10`), which it shares with the
 
 log4j rolls the files itself (no logrotate: log4j keeps the file open, `copytruncate` would lose
 lines). The directory is the engine's log directory, the alias `%LOG_PATH%`, set to
-`/var/log/finanzen` by `WEB-INF/conf/finanzen-debian.xml` of the deploy aspect `deploy/debian` (the
-engine's default would be `/var/lib/finanzen/logs`): the log viewer of the administration lists and
-downloads the same files. Two files of that aspect write there: `WEB-INF/conf/logging/default.xml`,
+`/var/log/finanzen` by `tl_log_dir` of `context.xml` (the engine's default would be
+`/var/lib/finanzen/logs`): the log viewer of the administration lists and downloads the same files. Two
+files of the deploy aspect `deploy/debian` write there: `WEB-INF/conf/logging/default.xml`,
 which TopLogic loads at startup in place of the engine's file of that name (console and
 `top-logic.*.log`), and `WEB-INF/classes/log4j2.xml` for the first moments before it, with the
 directory written literally, as log4j reads it before the aliases exist. `bin/build-deb.sh` checks
-that the alias, both files and the systemd drop-in name the same directory. An upgrade appends to the
+that `context.xml`, both files and the systemd drop-in name the same directory. An upgrade appends to the
 same file; `apt purge` deletes the directory. Tomcat's own messages about the app (deployment,
 undeployment) stay in Tomcat's log (`/var/log/tomcat10`, the journal).
 
 ### Database and secrets
 
 The war of the package uses the engine's H2 connection pool (`db-h2.xml`): the database file is
-`h2_name` of `finanzen.env`, its password the named secret `h2_passwd`. TopLogic 8 ships no default
+`h2_name` of `context.xml`, its password the named secret `h2_passwd`. TopLogic 8 ships no default
 for it (a development database is created without password); the package generates one, 24 random
-characters, into `secrets.env`, and the first start creates the database with it. The database opens
-only with that password: keep `secrets.env` with a copy of `/var/lib/finanzen`.
+characters, into `/var/lib/finanzen/secrets/h2_passwd`, and the first start creates the database with
+it. The database opens only with that password: a copy of the database needs a copy of that file.
 
 ## Reverse proxy
 
 TLS and a public host name belong to a reverse proxy in front of Tomcat on the same host:
 `/usr/share/doc/finanzen/nginx-finanzen.conf` is an example for nginx (`X-Forwarded-*`, no buffering
-for the event stream of the UI, upload size). The context `finanzen.xml` has Tomcat's
+for the event stream of the UI, upload size). The context `/etc/finanzen/context.xml` has Tomcat's
 `RemoteIpValve`, which takes the client's address, scheme and host from the `X-Forwarded-For`,
 `X-Forwarded-Proto` and `X-Forwarded-Host` headers of a proxy connecting from the loopback interface
 only; from any other address the headers are ignored. A proxy on another host needs its address in
-the valve's `internalProxies` of the template `packaging/debian/finanzen.xml` (the context is
-rewritten by every upgrade and every `dpkg-reconfigure`). Set `tl_host` in `finanzen.env` to the
-public address (`dpkg-reconfigure finanzen`). External agents send files to one-time addresses below
+the valve's `internalProxies`. Set `tl_host` there to the public address. External agents send files to one-time addresses below
 `/finanzen/mcp-upload/`, built from that address; the example does not log them, because the address
 contains its secret (valid for 15 minutes and one file). Tomcat listens on all interfaces at port 8080 unless
 its `server.xml` says otherwise; that is Tomcat's configuration, not the package's.
@@ -117,13 +115,13 @@ Tomcat, and backs up the database first; the settings and the data stay, and the
 the database at its start:
 
 1. `preinst` takes the context descriptor `/etc/tomcat10/Catalina/localhost/finanzen.xml` away
-   (parked in `/var/lib/finanzen/.upgrade/`). Tomcat undeploys the app, which closes the database;
+   (a link, parked in `/var/lib/finanzen/.upgrade/`). Tomcat undeploys the app, which closes the database;
    the script waits until no process holds `/var/lib/finanzen/h2.mv.db` open (at most 5 minutes) and
    until Tomcat has removed its unpacked copy of the old war.
 2. It copies the database, gzip-compressed, to
    `/var/lib/finanzen/backup/h2-<old version>-<YYYYmmdd-HHMMSS>.mv.db.gz` (owner `tomcat`, mode 0640)
    and keeps the newest five backups.
-3. dpkg unpacks the new war; `postinst` writes the descriptor again, and the running Tomcat deploys
+3. dpkg unpacks the new war; `postinst` creates the link again, and the running Tomcat deploys
    the new version.
 
 The first upgrade from a package that kept the settings saved in the UI in the unpacked copy moves
@@ -140,9 +138,34 @@ well). Stopping Tomcat (`systemctl stop tomcat10`) and repeating the upgrade the
 database without waiting. Only the database is backed up, not the documents in
 `/var/lib/finanzen/var`.
 
-`finanzen.env` is a conffile: an upgrade whose package changes it and finds it changed by the
+`context.xml` is a conffile: an upgrade whose package changes it and finds it changed by the
 administrator asks as dpkg does for every conffile; `apt-get -o Dpkg::Options::=--force-confold`
-keeps it without asking. The passwords are not in it, so neither choice touches them.
+keeps it without asking.
+
+### From a package with `finanzen.env`
+
+Older packages kept the settings in `/etc/finanzen/finanzen.env` and the generated passwords in
+`secrets.env`. The password of the database moves to `/var/lib/finanzen/secrets/h2_passwd` by itself, and
+a `finanzen.env` that was never changed is deleted: nothing is left to do.
+
+A changed `finanzen.env` stays as `finanzen.env.dpkg-bak`, and **the app is installed but not deployed**
+until it is gone, so that it never runs without a setting the administrator had made. The upgrade names
+the settings to transfer (never their values):
+
+1. Settings: in `/etc/finanzen/context.xml`, uncomment the entry of the name and set the value; copy an
+   entry for a name the file does not have.
+2. Secrets (passwords, keys): write each into a file of its name in `/var/lib/finanzen/secrets` (owner
+   `tomcat`, mode 0600), replacing an existing one.
+3. Delete the old file, then `sudo dpkg-reconfigure finanzen`.
+
+The same applies to `secrets.env` when something was added to it; it then keeps only that.
+
+To go back to such an older package, give it the password of the database first; it would otherwise
+generate one that does not fit:
+
+```bash
+sudo sh -c 'umask 077; echo "h2_passwd=$(cat /var/lib/finanzen/secrets/h2_passwd)" > /etc/finanzen/secrets.env'
+```
 
 To go back to a backup: take the app away
 (`mv /etc/tomcat10/Catalina/localhost/finanzen.xml /root/`), wait until it is undeployed, restore the
@@ -156,17 +179,16 @@ as the repository still holds it) or a newer one.
   5 minutes) until the app has closed the database and Tomcat has removed its unpacked copy, before
   the war is deleted. The settings, the passwords, the data and the logs stay; installing the package
   again continues with them.
-- `sudo apt purge finanzen` also deletes the settings (`/etc/finanzen`), the secrets set in the
-  application (`/var/lib/finanzen/secrets`) and the logs (`/var/log/finanzen`).
-- **The data in `/var/lib/finanzen` are never deleted by the package**: the database, its backups
-  and the documents are the bookkeeping. A purge keeps the password of the database beside it
-  (`/var/lib/finanzen/h2_passwd.purged`, readable by root only), and a later installation takes it
-  from there and uses the database again; the accounts keep their passwords, the new
-  `tl_initial_password` is not applied. Delete the directory by hand to remove the data.
+- `sudo apt purge finanzen` also deletes the settings (`/etc/finanzen`), the logs
+  (`/var/log/finanzen`) and all secrets but the password of the database.
+- **The data in `/var/lib/finanzen` are never deleted by the package**: the database with its password
+  (`secrets/h2_passwd`), its backups, the documents and the settings of the UI (`autoconf`). A later
+  installation uses the database again; the accounts keep their passwords. Delete the directory by hand
+  to remove the data.
 
 ## Building locally
 
-In the repository root (Maven 3.8.9 or newer, Java 21, `dpkg-deb`):
+In the repository root (Maven 3.8.9 or newer, Java 21, `dpkg-deb`, `python3`):
 
 ```bash
 mvn package -Pdebian -DskipTests=false   # the tested app; target/finanzen-<version>-app.war of the profile debian
@@ -177,13 +199,14 @@ The profile `debian` of `pom.xml` builds a war of its own: the deploy aspect `de
 the H2 connection pool (`db-h2.xml`) instead of the container's JNDI data source that the engine adds
 to every war (`tl.app.metaConfAddons.db`), leaves out the development settings of `deploy/local`
 (the database in `./tmp`, the developer's secrets folder, the debug switches, the dump of missing
-resources), brings the logging and the secret store described above, and puts the H2 driver into
+resources), brings the logging described above, and puts the H2 driver into
 `WEB-INF/lib`. `mvn package` does not write to `~/.m2`.
 
 `bin/build-deb.sh` refuses a war that is not the one of the profile (no H2 driver, another
-`metaConf.txt`, another log directory or secret store) and a war containing personal data
+`metaConf.txt`, another log directory), a `context.xml` that is not well-formed, lacks a path or a
+variable of the app's configuration or holds a secret, and a war containing personal data
 (`fixtures/`, `tmp/`, `tmp.bak-*`, an H2 database file, a CSV file, a PDF outside the engine's own
-folders). The package contains the war, the context template, the systemd drop-in, the settings and
+folders). The package contains the war, the systemd drop-in, the settings and
 the files of `/usr/share/doc/finanzen`, nothing else: check with `dpkg-deb --contents`.
 
 Without a tag on `HEAD` the package version names the commit with its time in UTC:
@@ -265,5 +288,15 @@ saved in the UI. A configuration variable and two services changed with the pack
 the war stay in effect, the MCP server (with one) is kept as `.old`, no unchanged file is copied.
 Changed again, all three stay in effect through `dpkg-reconfigure` and another upgrade. A fresh
 installation creates the folder and the UI saves into it.
+
+In three such containers with Tomcat's ROOT as second application (2026-12-24), the move of the settings
+to `/etc/finanzen/context.xml`: an upgrade with an unchanged `finanzen.env` without any manual step
+(database, secrets and settings of the UI in effect, both old files gone); with a changed one (a host, a
+secret, a variable the package does not know) the app is not deployed, not after a second
+`dpkg-reconfigure` either, and runs with all three after the steps of the message; an upgrade failing
+at the backup leaves the old version running; saving `context.xml` deploys the app; a changed
+`context.xml` survives the next upgrade; a fresh installation with the password from the log, the
+removal, the purge and an installation on the kept data; going back to an older package and forward
+again. Tomcat kept its process and its ROOT application throughout.
 
 Not verified: the run of the workflow on GitHub with the real signing key.

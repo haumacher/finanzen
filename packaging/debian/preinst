@@ -6,8 +6,8 @@ set -e
 # The app is stopped by taking its context descriptor away: Tomcat (autoDeploy) undeploys the app,
 # which closes the H2 database. The script waits until no process holds the database file open any
 # more, so that the backup is a consistent copy and the new war is unpacked while nothing runs. The
-# descriptor is parked in $UPGRADE; postinst puts the descriptor of the new version in place, which
-# deploys the new app in the running Tomcat. A failure here leaves the old app deployed again and the
+# descriptor (a link to /etc/finanzen/context.xml; a file in old packages) is parked in $UPGRADE; postinst
+# puts the link in place again, which deploys the new app in the running Tomcat. A failure here leaves the old app deployed again and the
 # upgrade aborted (postrm abort-upgrade restores it as well).
 
 DATA_DIR=/var/lib/finanzen
@@ -41,7 +41,7 @@ tomcat_running() {
 
 # Deploys the old app again after a failed attempt.
 restore() {
-	if [ -e "$UPGRADE/finanzen.xml" ] && [ ! -e "$CONTEXT" ]; then
+	if { [ -e "$UPGRADE/finanzen.xml" ] || [ -L "$UPGRADE/finanzen.xml" ]; } && [ ! -e "$CONTEXT" ]; then
 		mv "$UPGRADE/finanzen.xml" "$CONTEXT"
 	fi
 }
@@ -85,7 +85,7 @@ case "$1" in
 		save_ui_settings
 		install -d -m 0700 "$UPGRADE"
 
-		if [ -e "$CONTEXT" ]; then
+		if [ -e "$CONTEXT" ] || [ -L "$CONTEXT" ]; then
 			echo "Finanzen: stopping the app (Tomcat keeps running) ..." >&2
 			mv "$CONTEXT" "$UPGRADE/finanzen.xml"
 		fi
@@ -131,5 +131,9 @@ case "$1" in
 		fi
 		;;
 esac
+
+# The settings of the packages before /etc/finanzen/context.xml: deleted if the administrator never changed
+# them, otherwise kept as finanzen.env.dpkg-bak (postinst). Last, as nothing may fail after it.
+dpkg-maintscript-helper rm_conffile /etc/finanzen/finanzen.env -- "$@"
 
 exit 0

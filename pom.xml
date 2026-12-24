@@ -111,7 +111,7 @@
 			connection pool (deploy aspect deploy/debian) instead of the container's JNDI data source of the
 			engine's default war (tl.app.metaConfAddons.db), and without the development settings of
 			deploy/local. The location of the data and the database password come from
-			/etc/finanzen/finanzen.env and /etc/finanzen/secrets.env (tl_storage_path, h2_name, h2_passwd).
+			/etc/finanzen/context.xml (tl_storage_path, h2_name) and /var/lib/finanzen/secrets/h2_passwd.
 			Build: mvn package -Pdebian
 		-->
 		<profile>

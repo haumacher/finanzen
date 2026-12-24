@@ -29,7 +29,7 @@ tomcat_running() {
 }
 
 if [ "$1" = "remove" ]; then
-	if [ -e "$CONTEXT" ]; then
+	if [ -e "$CONTEXT" ] || [ -L "$CONTEXT" ]; then
 		echo "Finanzen: stopping the app (Tomcat keeps running) ..." >&2
 		rm -f "$CONTEXT"
 	fi
