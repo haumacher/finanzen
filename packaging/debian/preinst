@@ -13,6 +13,10 @@ set -e
 DATA_DIR=/var/lib/finanzen
 DB=$DATA_DIR/h2.mv.db
 CONTEXT=/etc/tomcat10/Catalina/localhost/finanzen.xml
+WAR=/usr/share/finanzen/finanzen.war
+# Tomcat's unpacked copy of the war.
+UNPACKED=/var/lib/tomcat10/webapps/finanzen
+AUTOCONF=$DATA_DIR/autoconf
 UPGRADE=$DATA_DIR/.upgrade
 BACKUPS=$DATA_DIR/backup
 # How many backups stay; older ones are deleted after a successful backup.
@@ -42,8 +46,43 @@ restore() {
 	fi
 }
 
+# Saves what an administrator changed in the UI of a version that kept it in the unpacked copy, which
+# the upgrade deletes: a version whose descriptor does not name $AUTOCONF yet. Asked of the descriptor,
+# not of the folder: after an aborted upgrade the old version writes to its copy again.
+#
+# A file the app wrote is newer than the war. That alone is not enough: Tomcat gives an unpacked file
+# the time it has in the war, which is without time zone, so west of the build machine it can be newer,
+# too. But it was not changed at that time (ctime), a file the app wrote was.
+#
+# A service configuration the war ships itself cannot be taken over: the app wrote its change into that
+# file, so the file repeats what the war has, and loaded after the war's own it keeps the app from
+# starting ("Multiple entries with key"). It is kept beside the others as .old, which the engine does
+# not load, and the administrator is told. (A file name stands uncompressed in the war.)
+save_ui_settings() {
+	[ -e "$CONTEXT" ] && [ -d "$UNPACKED/WEB-INF/autoconf" ] || return 0
+	if grep -q 'name="tl/tl_autoconf_dir"' "$CONTEXT"; then
+		return 0
+	fi
+	find "$UNPACKED/WEB-INF/autoconf" -maxdepth 1 -type f -newer "$WAR" \
+			\( -name '*.config.xml' -o -name variables.properties \) -printf '%T@ %C@ %f\n' \
+		| awk '{ d = $2 - $1; if (d > -60 && d < 60) { sub(/^[^ ]+ [^ ]+ /, ""); print } }' \
+		| while IFS= read -r name; do
+			install -d -o tomcat -g tomcat -m 0750 "$AUTOCONF"
+			target=$AUTOCONF/$name
+			if grep -aqF "WEB-INF/autoconf/$name" "$WAR"; then
+				target=$target.old
+				echo "Finanzen: a service changed in the UI has to be changed there again after the upgrade:" >&2
+				echo "Finanzen: ${name%.config.xml}. The old settings are in $target" >&2
+			else
+				echo "Finanzen: settings saved in the UI are kept: $target" >&2
+			fi
+			install -p -o tomcat -g tomcat -m 0640 "$UNPACKED/WEB-INF/autoconf/$name" "$target"
+		done
+}
+
 case "$1" in
 	upgrade)
+		save_ui_settings
 		install -d -m 0700 "$UPGRADE"
 
 		if [ -e "$CONTEXT" ]; then
@@ -66,11 +105,11 @@ case "$1" in
 		# Tomcat deletes them itself after the app stopped; what is left after a minute (Tomcat not
 		# running, or autoDeploy off) is deleted here, never at the same time as Tomcat does it.
 		waited=0
-		while [ -d /var/lib/tomcat10/webapps/finanzen ] && [ "$waited" -lt 60 ] && tomcat_running; do
+		while [ -d "$UNPACKED" ] && [ "$waited" -lt 60 ] && tomcat_running; do
 			sleep 1
 			waited=$((waited + 1))
 		done
-		rm -rf /var/lib/tomcat10/webapps/finanzen /var/cache/tomcat10/Catalina/localhost/finanzen
+		rm -rf "$UNPACKED" /var/cache/tomcat10/Catalina/localhost/finanzen
 
 		if [ -e "$DB" ]; then
 			install -d -o tomcat -g tomcat -m 0750 "$BACKUPS"

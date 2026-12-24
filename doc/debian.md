@@ -57,6 +57,7 @@ Java; where that is not Java 21, set `JAVA_HOME` there.
 | `/etc/finanzen/secrets.env` | The generated passwords, `h2_passwd` (of the database) and `tl_initial_password` (of `root`), written once by `postinst` at the first installation (mode 0640, `root:tomcat`); not a conffile, as they differ per installation. A name set in `finanzen.env` wins. Nothing secret is in the package. |
 | `/var/lib/finanzen` | The data (owner `tomcat`, mode 0750): the database `h2.mv.db`, the uploaded documents (`var/`), the backups of the upgrades (`backup/`). |
 | `/var/lib/finanzen/secrets` | The secrets set on the page *Administration › System › Secrets*: one file per secret, mode 0600, the directory owner `tomcat`, mode 0700. The secret store of the deploy aspect (`WEB-INF/conf/finanzen-debian.config.xml`) asks the environment first (the entries of `finanzen.env` and `secrets.env`), then this directory. |
+| `/var/lib/finanzen/autoconf` | What an administrator saves in the UI: the services changed in the service editor (`*.config.xml`) and the variables of the page *Configuration and environment* (`variables.properties`), owner `tomcat`, mode 0750. Fixed as `tl_autoconf_dir` in the context descriptor (a line of that name in `finanzen.env` is ignored). Loaded after the configuration of the war, so it survives an upgrade and `dpkg-reconfigure`, and stays at a purge. |
 | `/var/log/finanzen` | The logs of the app (owner `tomcat`, group `adm`, mode 2750 as Tomcat's own logs), see below. |
 
 After a change of `finanzen.env` (or `secrets.env`): `sudo dpkg-reconfigure finanzen`. It stops the
@@ -124,6 +125,14 @@ the database at its start:
    and keeps the newest five backups.
 3. dpkg unpacks the new war; `postinst` writes the descriptor again, and the running Tomcat deploys
    the new version.
+
+The first upgrade from a package that kept the settings saved in the UI in the unpacked copy moves
+them to `/var/lib/finanzen/autoconf` and names each file. A changed service whose configuration the war
+ships itself (`WEB-INF/autoconf`, e.g. the MCP server) is not taken over but kept as
+`<service>.config.xml.old`: the old file repeats the war's configuration and would keep the app from
+starting. Make that change again in the service editor. If the app does not start after an upgrade and
+the log names a file of `/var/lib/finanzen/autoconf`, move that file away and run
+`dpkg-reconfigure finanzen`.
 
 If the app does not stop in time, or the backup fails (disk full), the upgrade is aborted with the
 reason and the old version is deployed again (`postrm abort-upgrade` restores the descriptor as
@@ -249,6 +258,12 @@ console, an upgrade (the backup, the same database), `dpkg-reconfigure` with a c
 removal and a second installation, the purge and an installation on the kept data. Tomcat kept its
 process and its ROOT application throughout.
 
-Not verified with this package: the installation under systemd (the drop-in, `systemctl bind` into a
-running Tomcat), which is the logic of E-Home's package unchanged and was verified there; the run of
-the workflow on GitHub with the real signing key.
+In a Debian 13 container with systemd and a running `tomcat10`, time zone west of the build machine
+(2026-12-24): the installation into the running Tomcat (`systemctl bind`, no restart), and the settings
+saved in the UI. A configuration variable and two services changed with the package before
+`/var/lib/finanzen/autoconf`, then the upgrade: the variable and the service without a configuration in
+the war stay in effect, the MCP server (with one) is kept as `.old`, no unchanged file is copied.
+Changed again, all three stay in effect through `dpkg-reconfigure` and another upgrade. A fresh
+installation creates the folder and the UI saves into it.
+
+Not verified: the run of the workflow on GitHub with the real signing key.

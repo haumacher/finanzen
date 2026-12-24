@@ -31,6 +31,7 @@ KEPT_DB_PASSWORD=$DATA_DIR/h2_passwd.purged
 
 # The <Environment> entries for the lines NAME=VALUE of $ENV_FILE and $SECRETS (comments and other
 # lines are skipped). A name of $ENV_FILE wins over $SECRETS; in one file the last line of a name wins.
+# tl_autoconf_dir is an entry of the template: a second one of that name would conflict.
 environment_entries() {
 	files=
 	for file in "$ENV_FILE" "$SECRETS"; do
@@ -42,6 +43,7 @@ environment_entries() {
 		!/^[A-Za-z_][A-Za-z0-9_]*=/ { next }
 		{
 			name = substr($0, 1, index($0, "=") - 1)
+			if (name == "tl_autoconf_dir") next
 			if (FILENAME != env && (name in fromEnv)) next
 			if (FILENAME == env) fromEnv[name] = 1
 			if (!(name in value)) order[++count] = name
@@ -99,6 +101,13 @@ if [ "$1" = "configure" ]; then
 	# The secrets set on the page Administration > System > Secrets, one file of mode
 	# 0600 each; the secret store of the deploy aspect debian (finanzen-debian.config.xml) writes there.
 	install -d -o tomcat -g tomcat -m 0700 "$DATA_DIR/secrets"
+	# What an administrator saves in the UI: the services and configuration variables changed there
+	# (tl_autoconf_dir of the context template). The engine loads it after WEB-INF/autoconf of the war.
+	install -d -o tomcat -g tomcat -m 0750 "$DATA_DIR/autoconf"
+	if grep -qs '^tl_autoconf_dir=' "$ENV_FILE" "$SECRETS"; then
+		echo "Finanzen: tl_autoconf_dir in /etc/finanzen is ignored, the package uses $DATA_DIR/autoconf:" >&2
+		echo "Finanzen: move the files of your folder there, then dpkg-reconfigure finanzen." >&2
+	fi
 	# As Tomcat's own logs: readable by the group adm, the rolled files keep the group.
 	install -d -o tomcat -g adm -m 2750 "$LOG_DIR"
 

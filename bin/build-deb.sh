@@ -75,6 +75,13 @@ if [ "$STORES" != '<env-store/><directory-storedirectory="/var/lib/finanzen/secr
 	exit 1
 fi
 
+# The settings saved in the UI go to the data directory, not to Tomcat's unpacked copy of the war, which
+# every deployment deletes.
+if ! grep -q '<Environment name="tl/tl_autoconf_dir" value="/var/lib/finanzen/autoconf" ' "$SRC/finanzen.xml"; then
+	echo "$SRC/finanzen.xml does not set tl/tl_autoconf_dir to /var/lib/finanzen/autoconf: settings saved in the UI would be lost at an upgrade" >&2
+	exit 1
+fi
+
 VERSION="$1"
 if [ -z "$VERSION" ]; then
 	TAG=$(git -C "$ROOT" describe --tags --exact-match --match 'v[0-9]*' 2>/dev/null || true)
