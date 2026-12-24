@@ -291,10 +291,20 @@
 					</property>
 					<!-- The identifiers the last import found no account for; empty after a successful import. -->
 					<reference name="missingIdentifiers" type="MissingIdentifier"
-						composite="true" kind="forwards" multiple="true" ordered="true"/>
+						composite="true" kind="forwards" multiple="true" ordered="true">
+						<annotations>
+							<!-- Comes from a document: a copy would state the same line twice. -->
+							<row-object copyable="false"/>
+						</annotations>
+					</reference>
 					<!-- The lines the last import did not book, because they may be booked already. -->
 					<reference name="possibleDuplicates" type="PossibleDuplicate"
-						composite="true" kind="forwards" multiple="true" ordered="true"/>
+						composite="true" kind="forwards" multiple="true" ordered="true">
+						<annotations>
+							<!-- Comes from a document: a copy would state the same line twice. -->
+							<row-object copyable="false"/>
+						</annotations>
+					</reference>
 
 					<!--
 						The proposal for a receipt no parser script fits (haumacher.de.finanzen.receipt):
@@ -394,6 +404,8 @@
 					<reference name="postings" type="Posting"
 						composite="true" kind="forwards" multiple="true" ordered="true">
 						<annotations>
+							<!-- What the bank states and the sources belong to one posting only: no copy. -->
+							<row-object copyable="false"/>
 							<change-handlers>
 								<handler class="haumacher.de.finanzen.ledger.BalanceStatusRule"/>
 							</change-handlers>
@@ -509,7 +521,12 @@
 						has none.
 					-->
 					<reference name="sources" type="PostingSource"
-						composite="true" kind="forwards" multiple="true" ordered="true"/>
+						composite="true" kind="forwards" multiple="true" ordered="true">
+						<annotations>
+							<!-- Comes from a document: a copy would state the same line twice. -->
+							<row-object copyable="false"/>
+						</annotations>
+					</reference>
 					<!-- Computed: the documents of the sources. -->
 					<reference name="sourceDocuments" type="Document" multiple="true" ordered="true">
 						<annotations>
@@ -630,7 +647,12 @@
 					<property name="snapshotDate" type="tl.core:Date" mandatory="true"/>
 					<property name="totalValue" type="tl.core:Double"/>
 					<reference name="positions" type="SnapshotPosition"
-						composite="true" kind="forwards" multiple="true" ordered="true"/>
+						composite="true" kind="forwards" multiple="true" ordered="true">
+						<annotations>
+							<!-- Comes from a document: a copy would state the same line twice. -->
+							<row-object copyable="false"/>
+						</annotations>
+					</reference>
 					<reference name="sourceDocument" type="Document" mandatory="true"/>
 				</attributes>
 			</class>

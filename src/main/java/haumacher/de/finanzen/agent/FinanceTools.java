@@ -3,7 +3,8 @@
  */
 package haumacher.de.finanzen.agent;
 
-import java.time.Instant;
+import java.io.IOException;
+import java.io.InputStream;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -19,12 +20,11 @@ import com.top_logic.ai.tool.api.ToolGroups;
 import com.top_logic.ai.tool.api.ToolMethod;
 import com.top_logic.ai.tool.api.ToolMode;
 import com.top_logic.ai.tool.api.ToolResult;
+import com.top_logic.basic.io.binary.BinaryData;
 import com.top_logic.basic.json.JSON;
-import com.top_logic.knowledge.wrap.person.Person;
 import com.top_logic.model.TLClass;
 import com.top_logic.model.TLObject;
 import com.top_logic.model.util.TLModelUtil;
-import com.top_logic.util.TLContext;
 import com.top_logic.util.error.TopLogicException;
 
 import haumacher.de.finanzen.assign.Assignments;
@@ -210,23 +210,18 @@ public class FinanceTools {
 
 	// Importing.
 
-	/** An address for a file. */
-	@ToolMethod(description = "Prepares the upload of ONE file from the user's computer: a bank statement or settlement"
-		+ " (PDF), an export (CSV), or a receipt (PDF, image). Answers an address that takes the file once within 15"
-		+ " minutes; send the file as request body, e.g. with the command in 'command'. The application imports it at"
-		+ " once and answers the document and its status in the response. A file it already knows is not imported"
-		+ " twice. The address is a secret: do not repeat it to anybody.",
+	/** Imports a file the client uploaded. */
+	@ToolMethod(description = "Imports ONE file from the user's computer: a bank statement or settlement (PDF), an"
+		+ " export (CSV), or a receipt (PDF, image). First send the file to the application: prepare_upload gives the"
+		+ " address and the id of the file. A file the application already knows is not imported twice"
+		+ " ('alreadyKnown')." + OUTCOME,
 		mode = ToolMode.EXTERNAL, group = ToolGroups.DATA_WRITE)
-	public ToolResult prepareUpload(ToolContext context,
-			@P("The name of the file with its extension, without folder.") String fileName,
+	public ToolResult importDocument(ToolContext context,
+			@P("The uploaded file.") BinaryData file,
 			@P(value = "The account the document belongs to. Leave it out if the document names its account (IBAN, depot"
 				+ " number).", required = false) TLObject account,
 			@P(value = "True for an invoice or voucher: it is read by the language model of the application, and its"
 				+ " content is a proposal to accept. Default false.", required = false) Boolean receipt) {
-		Person person = TLContext.currentUser();
-		if (person == null) {
-			return failure("This call runs without a user account. Nothing was prepared.");
-		}
 		TLClass type = (TLClass) TLModelUtil.findType(Fin.MODULE, "Document");
 		if (!context.modelSecurity().canCreate(type, null)) {
 			return failure("Permission denied: your account may not create documents.");
@@ -234,21 +229,24 @@ public class FinanceTools {
 		if (account != null && !isA(account, "Account")) {
 			return wrongType(account, "Account");
 		}
-		String name = fileName == null ? "" : fileName.replaceAll(".*[/\\\\]", "").trim();
-		if (name.isEmpty()) {
-			return failure("The file needs a name with its extension, such as 'statement.pdf'.");
+		byte[] content;
+		try (InputStream in = file.getStream()) {
+			content = in.readAllBytes();
+		} catch (IOException ex) {
+			return failure("The file cannot be read: " + ex.getMessage() + ". Nothing was imported.");
 		}
-		String secret = UploadTickets.INSTANCE.issue(person, name, account, Boolean.TRUE.equals(receipt), Instant.now());
-		String url = AgentAddressFilter.address().url(UploadServlet.PATH + "/" + secret);
-		Map<String, Object> result = new LinkedHashMap<>();
-		result.put("url", url);
-		result.put("method", "PUT");
-		result.put("command", "curl -sS -T <path of the file> '" + url + "'");
-		result.put("validMinutes", Long.valueOf(UploadTickets.VALIDITY.toMinutes()));
-		if (!url.startsWith("http")) {
-			result.put("hint", "The address is a path on the host and port of this MCP server.");
+		if (content.length == 0) {
+			return failure("The file is empty. Nothing was imported.");
 		}
-		return answer(result);
+		return refusable(() -> {
+			boolean known = importer().findByContent(content) != null;
+			TLObject document = importer().upload(file.getName(), file.getContentType(), content, account,
+				Boolean.TRUE.equals(receipt));
+			Map<String, Object> result = new LinkedHashMap<>();
+			result.put("alreadyKnown", Boolean.valueOf(known));
+			result.put("document", Answers.document(document));
+			return answer(result);
+		});
 	}
 
 	/** Imports again. */

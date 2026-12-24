@@ -9,8 +9,8 @@
  * {@link haumacher.de.finanzen.agent.FinanceTools} offers what the pages of the application do -
  * the inbox, the import, categorizing, receipts - with the same rules: it calls the same code as
  * the commands of the views and decides nothing itself. A file does not travel through the model:
- * {@link haumacher.de.finanzen.agent.UploadTickets} gives out an address that takes one file, and
- * {@link haumacher.de.finanzen.agent.UploadServlet} imports what is sent there.
+ * the engine's tool <code>prepareUpload</code> gives out an address that takes one file, and
+ * <code>importDocument</code> imports it by the identifier the upload has.
  * </p>
  */
 package haumacher.de.finanzen.agent;

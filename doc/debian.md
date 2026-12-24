@@ -104,7 +104,9 @@ for the event stream of the UI, upload size). The context `finanzen.xml` has Tom
 only; from any other address the headers are ignored. A proxy on another host needs its address in
 the valve's `internalProxies` of the template `packaging/debian/finanzen.xml` (the context is
 rewritten by every upgrade and every `dpkg-reconfigure`). Set `tl_host` in `finanzen.env` to the
-public address (`dpkg-reconfigure finanzen`). Tomcat listens on all interfaces at port 8080 unless
+public address (`dpkg-reconfigure finanzen`). External agents send files to one-time addresses below
+`/finanzen/mcp-upload/`, built from that address; the example does not log them, because the address
+contains its secret (valid for 15 minutes and one file). Tomcat listens on all interfaces at port 8080 unless
 its `server.xml` says otherwise; that is Tomcat's configuration, not the package's.
 
 ## Upgrading
@@ -138,10 +140,6 @@ To go back to a backup: take the app away
 file (`gunzip -c <backup> > /var/lib/finanzen/h2.mv.db`, owner `tomcat`), and put the descriptor
 back. A backup is opened by the version named in its name (`apt install finanzen=<version>`, as long
 as the repository still holds it) or a newer one.
-
-Every deployment of the app in the same Tomcat process (upgrade, `dpkg-reconfigure`) leaves the
-classes of the stopped one behind until Tomcat's next start (Tomcat logs the engine's thread-locals
-as possible leaks at the undeployment); after many of them, restart Tomcat when it suits.
 
 ## Removing
 

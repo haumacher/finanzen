@@ -7,15 +7,15 @@
 	properties and variables. Then the writable directory /var/lib/finanzen/secrets, which the package
 	creates for Tomcat (packaging/debian/postinst): the engine's page Administration > System > Secrets
 	writes a secret there as a file of mode 0600, used from the next request on without a restart. A
-	name set in finanzen.env wins; the page then cannot set it. The only configuration of
-	SecretStoreService of the aspect: a second one with a ChainSecretStore would append its stores to
-	this chain. Checked by bin/build-deb.sh.
+	name set in finanzen.env wins; the page then cannot set it. The chain replaces the engine's default
+	(environment and the directory tl_secrets_dir). The only configuration of SecretStoreService of the
+	aspect: a second one with a ChainSecretStore would append its stores to this chain. Checked by bin/build-deb.sh.
 -->
 <application xmlns:config="http://www.top-logic.com/ns/config/6.0">
 	<services>
 		<config service-class="com.top_logic.basic.credential.SecretStoreService">
 			<instance class="com.top_logic.basic.credential.SecretStoreService">
-				<store class="com.top_logic.basic.credential.ChainSecretStore">
+				<store class="com.top_logic.basic.credential.ChainSecretStore" config:override="true">
 					<stores>
 						<env-store/>
 						<directory-store directory="/var/lib/finanzen/secrets"/>

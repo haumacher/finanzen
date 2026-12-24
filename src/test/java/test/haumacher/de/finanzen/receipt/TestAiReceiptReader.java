@@ -19,8 +19,8 @@ import com.top_logic.ai.core.agent.AgentApplicationService;
 import com.top_logic.ai.core.agent.AgentPolicyService;
 import com.top_logic.ai.core.agent.AgentRuntimeService;
 import com.top_logic.ai.core.execution.AgentExecutionStore;
+import com.top_logic.ai.core.message.AssistantMessage;
 import com.top_logic.ai.core.message.ContentPart;
-import com.top_logic.ai.core.message.ImageContent;
 import com.top_logic.ai.core.message.Message;
 import com.top_logic.ai.core.message.PdfContent;
 import com.top_logic.ai.core.message.TextContent;
@@ -43,11 +43,12 @@ import com.top_logic.model.search.expr.config.SearchBuilder;
 import com.top_logic.util.TLContext;
 import com.top_logic.util.model.ModelService;
 
+import haumacher.de.finanzen.drafting.DraftException;
+import haumacher.de.finanzen.drafting.ParserDrafts;
 import haumacher.de.finanzen.importer.DocumentImporter;
 import haumacher.de.finanzen.importer.Fin;
 import haumacher.de.finanzen.ledger.PostingSources;
 import haumacher.de.finanzen.receipt.AiReceiptReader;
-import haumacher.de.finanzen.receipt.ReceiptContent.PdfInput;
 import haumacher.de.finanzen.receipt.ReceiptFacts;
 import haumacher.de.finanzen.receipt.ReceiptReadException;
 import haumacher.de.finanzen.receipt.ReceiptReader.Identifier;
@@ -97,24 +98,10 @@ public class TestAiReceiptReader extends AbstractFinanzenTest {
 		return BinaryDataFactory.createBinaryData(pdf, BinaryData.CONTENT_TYPE_OCTET_STREAM, "rechnung.pdf");
 	}
 
-	/** The default: every model that reads images can read the receipt. */
-	public void testAPdfIsSentAsTextAndImage() throws ReceiptReadException {
-		ScriptedProvider.install(Script.of(Reply.text(ANSWER)));
-
-		new AiReceiptReader().read(invoice(), ACCOUNTS);
-
-		List<ContentPart> content =
-			((UserMessage) single(single(ScriptedProvider.requests()).messages())).content();
-		assertTrue(content.toString(), content.stream().noneMatch(PdfContent.class::isInstance));
-		assertTrue(content.stream().anyMatch(part -> part instanceof TextContent text
-			&& text.text().startsWith("Page 1 of 1, its text:") && text.text().contains("Rechnungsbetrag 432,10 EUR")));
-		assertEquals(1, content.stream().filter(ImageContent.class::isInstance).count());
-	}
-
 	public void testTheReceiptGoesToTheModelAsDocumentWithTheSchema() throws ReceiptReadException {
 		ScriptedProvider.install(Script.of(Reply.text(ANSWER)));
 
-		Reading reading = new AiReceiptReader(PdfInput.file).read(invoice(), ACCOUNTS);
+		Reading reading = new AiReceiptReader().read(invoice(), ACCOUNTS);
 
 		assertEquals(ANSWER, reading.answer());
 		assertTrue(reading.reader(), reading.reader().startsWith(AiReceiptReader.READER_PREFIX));
@@ -149,6 +136,25 @@ public class TestAiReceiptReader extends AbstractFinanzenTest {
 			fail("Read.");
 		} catch (ReceiptReadException ex) {
 			assertTrue(ex.getMessage(), ex.getMessage().contains("This model does not support document input."));
+		}
+	}
+
+	/** A draft of a parser cut off at the output limit is a round without answer, not the end of the drafting. */
+	public void testACutOffDraftIsAskedAgain() {
+		DocumentImporter importer = new DocumentImporter(new Receipts((file, accounts) -> {
+			throw new ReceiptReadException("No assistant in this step.");
+		}));
+		TLObject document = importer.upload("unbekannt.pdf", "application/pdf",
+			new ArtificialPdf().text(70, 100, "Mitteilung der Bank Beispiel").text(70, 130, "Betrag 12,34 EUR").toPdf());
+		ScriptedProvider.install((request, turn) -> new Reply(List.of(), AssistantMessage.FINISH_MAX_TOKENS,
+			Reply.text("").usage()));
+		int[] rounds = { 0 };
+
+		try {
+			new ParserDrafts().create(document, (round, problem) -> rounds[0] = Math.max(rounds[0], round));
+			fail("Drafted.");
+		} catch (DraftException ex) {
+			assertEquals(ex.getMessage(), 8, rounds[0]);
 		}
 	}
 

@@ -73,7 +73,7 @@ public class TestDocumentImporter extends AbstractFinanzenTest {
 	 * <code>views/finanzen/documents.view.xml</code>: the transactions with a posting from it.
 	 */
 	private static final String DOCUMENT_TRANSACTIONS =
-		"finLedgerTransactionsOf($selectedDocument)";
+		"if($selectedDocument == null, [], finLedgerTransactionsOf($selectedDocument))";
 
 	/** One file: a generated PDF carries its creation time, so every generation has other bytes. */
 	private static final byte[] SINGLE_ORDER = ArtificialBuySettlement.SINGLE_ORDER.toPdf();
@@ -862,6 +862,11 @@ public class TestDocumentImporter extends AbstractFinanzenTest {
 		assertTrue(view.contains("<rows>" + INBOX_DOCUMENTS + "</rows>"));
 		assertTrue(script("/WEB-INF/views/finanzen/documents.view.xml")
 			.contains("<rows>" + DOCUMENT_TRANSACTIONS + "</rows>"));
+	}
+
+	/** The tab can be opened while no document or more than one is selected. */
+	public void testTransactionsWithoutSelectedDocument() {
+		assertTrue(transactionsOf(null).isEmpty());
 	}
 
 	public static Test suite() {

@@ -30,7 +30,7 @@
 				attribute="fileName"
 				readonly="true"
 			/>
-			<composition-table attribute="missingIdentifiers">
+			<attribute-table attribute="missingIdentifiers">
 				<columns>
 					<column
 						attribute="kind"
@@ -52,7 +52,7 @@
 						visible="false"
 					/>
 				</columns>
-			</composition-table>
+			</attribute-table>
 			<commands>
 				<generic-command name="create-accounts"
 					image="css:bi bi-check-lg"

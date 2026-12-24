@@ -307,7 +307,7 @@ Die Gegenbuchung, die die Zuordnung angelegt hat, wird entfernt, und die Buchung
 							<de>Summe der Posting-Werte (EUR)</de>
 						</label>
 					</value-input>
-					<composition-table attribute="postings">
+					<attribute-table attribute="postings">
 						<!--
 							What the bank states about a posting is written by the import only: read-only
 							here. A selection is displayed; the column selection of the table offers the rest.
@@ -350,6 +350,11 @@ Die Gegenbuchung, die die Zuordnung angelegt hat, wird entfernt, und die Buchung
 							/>
 							<column
 								attribute="statedBalance"
+								readonly="true"
+								visible="false"
+							/>
+							<column
+								attribute="statedGain"
 								readonly="true"
 								visible="false"
 							/>
@@ -434,7 +439,7 @@ Die Gegenbuchung, die die Zuordnung angelegt hat, wird entfernt, und die Buchung
 								visible="false"
 							/>
 						</columns>
-					</composition-table>
+					</attribute-table>
 					<group>
 						<label>
 							<en>Documents and notes</en>

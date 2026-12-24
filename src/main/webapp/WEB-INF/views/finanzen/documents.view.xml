@@ -767,7 +767,7 @@
 										hide-when-compact="true"
 									/>
 								</columns>
-								<rows>finLedgerTransactionsOf($selectedDocument)</rows>
+								<rows>if($selectedDocument == null, [], finLedgerTransactionsOf($selectedDocument))</rows>
 								<on-activate class="com.top_logic.layout.view.command.GenericViewCommand"
 									image="css:bi bi-box-arrow-up-right"
 								>

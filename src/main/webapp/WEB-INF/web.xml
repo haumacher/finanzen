@@ -104,31 +104,9 @@
     </servlet>
  -->
 
-    <!-- The address of the request for the tools of the MCP endpoint. -->
-    <filter>
-        <filter-name>AgentAddress</filter-name>
-        <filter-class>haumacher.de.finanzen.agent.AgentAddressFilter</filter-class>
-        <async-supported>true</async-supported>
-    </filter>
-    <filter-mapping>
-        <filter-name>AgentAddress</filter-name>
-        <url-pattern>/mcp/*</url-pattern>
-    </filter-mapping>
-
-    <!-- Takes the one file an address of the MCP tool "prepare_upload" admits. -->
-    <servlet>
-        <servlet-name>AgentUpload</servlet-name>
-        <servlet-class>haumacher.de.finanzen.agent.UploadServlet</servlet-class>
-    </servlet>
-
 <!-- ======================================================================= -->
 <!--  Custom servlet mappings                                                -->
 <!-- ======================================================================= -->
-
-    <servlet-mapping>
-        <servlet-name>AgentUpload</servlet-name>
-        <url-pattern>/agent-upload/*</url-pattern>
-    </servlet-mapping>
 
 <!-- Optional login through basic auth -->
 <!-- 

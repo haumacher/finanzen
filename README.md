@@ -584,17 +584,13 @@ Implementiert in `haumacher.de.finanzen.receipt` (`Receipts`,
   dessen Limits. Gesendet werden der Inhalt des Belegs sowie Name, Art und
   eigene Kennungen der Einkommens-/Aufwandskonten und der Konten mit eigener
   Kennung - keine IBANs, Konto- oder Depotnummern, keine Buchungen. 
-- **Ein PDF wird seitenweise als Text und Bild gesendet** (`ReceiptContent`;
-  ersetzt „kein Umweg über Textextraktion“): Kein Modell liest das
-  PDF-Format selbst; wer es annimmt, wandelt es genauso um, aber nicht jeder
-  Server tut das. Der Text behält seine Spalten (Beträge stehen
-  untereinander) und liefert die exakten Zeichen, das Bild (110 dpi) Layout
-  und Logos. Eine Seite ohne nennenswerten Text gilt als Scan: Bild mit
-  170 dpi. Text aller Seiten, Bilder der ersten fünf und der letzten Seite
-  sowie aller Scans; mehr als 20 Seiten werden abgelehnt, nie gekürzt.
-  Vorausgesetzt wird damit ein Modell, das Bilder liest. Mit
-  `pdf-input="file"` (`ReceiptContent.Config`) geht die Datei unverändert an
-  einen Dienst, der PDFs selbst umwandelt.
+- **Wie ein PDF gesendet wird, entscheidet der Anbieter** (Einstellung `pdf-input` am
+  Eintrag des `LLMProviderService`, bei den mitgelieferten Anbietern die Variable
+  `tl_<anbieter>_pdf_input`): `file` sendet die Datei selbst (Vorgabe für Anthropic),
+  `convert` je Seite Text und Bild. Ein selbst betriebener Server, der nur Text und
+  Bilder annimmt, braucht `convert`. Vorausgesetzt wird ein Modell, das Bilder liest.
+  Umgewandelt werden höchstens `pdf-max-pages` Seiten (Vorgabe 20); das Modell erfährt,
+  dass Seiten fehlen, und meldet dann ein Problem, statt einen Gesamtbetrag zu raten.
 - **Stop-the-Line**: antwortet das Modell nicht (kein Anbieter, kein
   Schlüssel, das Modell lehnt die Datei ab, Limit erreicht, unbrauchbare
   Antwort, „kein Beleg“), ist das Dokument `Failed` mit den Gründen der
@@ -1018,12 +1014,13 @@ Drei Designentscheidungen, die das Verhalten prägen:
   mögliche Dubletten entscheiden, Anfangsbestände übernehmen, Belege annehmen oder ablehnen,
   offene Zeilen zuordnen, Vorschläge übernehmen und Zuordnungen zurücknehmen; daneben die
   allgemeinen Werkzeuge zum Lesen des Modells, Abfragen und Ändern von Daten. Eine Datei geht
-  nicht durch das Sprachmodell: `prepare_upload` nennt eine Adresse (`/finanzen/agent-upload/…`),
-  die 15 Minuten lang genau eine Datei annimmt. Die Daten, die Albert liest,
+  nicht durch das Sprachmodell: `prepare_upload` (Werkzeug der Engine) nennt eine Adresse
+  (`/finanzen/mcp-upload/…`), die 15 Minuten lang genau eine Datei annimmt, und die Kennung der
+  Datei; `import_document` importiert sie. Die Daten, die Albert liest,
   gehen an den Anbieter. Verbinden: `claude mcp add -t http finanzen http://<host>/finanzen/mcp`;
   zum Arbeiten braucht die Anmeldung „Daten lesen“ und „Daten ändern“, für `change_data` auch
   „TL-Script ausführen“.
-- **Engine-Version**: TopLogic 8.1.0-alpha2 auf Java 21 (Releases aus dem
+- **Engine-Version**: TopLogic 8.1.0-alpha5 auf Java 21 (Releases aus dem
   TopLogic-Nexus, im `pom.xml` als Repository eingetragen). Hochgezogen von
   7.10.2 entlang der Migrationsguides
   `https://dev.top-logic.com/tl/content/releases/TL_<neu>/migration-<alt>-to-<neu>.md`
@@ -1045,12 +1042,21 @@ Drei Designentscheidungen, die das Verhalten prägen:
   `tl-element` und `tl-model-wysiwyg`) liefen auf einer Kopie der rc1-Entwicklungs-DB
   fehlerfrei. `LabelProviderByExpression` (Labels im Modell, Auswahl in `accounts.view.xml`)
   ist seitdem veraltet, funktioniert aber weiter (#30084).
+  Schritt 8.1.0-alpha2→alpha3→alpha4→alpha5 (2026-12-24), nach den Guides
+  `https://dev.top-logic.com/tl/content/releases/preview-8.1.0/TL_<neu>/migration-<alt>-to-<neu>.md`:
+  `<composition-table>` heißt `<attribute-table>` (#30937), `scope-prefix` am persönlichen
+  Zugriffstoken des MCP-Endpunkts (#30944), die Secret-Kette des Debian-Pakets ersetzt die
+  Vorgabe der Engine (`config:override`, #30859), `aiChat` mit dem Ausgabelimit des Modells
+  (#30941). Eigene Umgehungen entfallen: PDF-Umwandlung für Belege (#30842), Upload für
+  Agenten (#30843). Keine eigene Datenmigration; die Engine-Migrationen liefen auf einer
+  Kopie der alpha2-Entwicklungs-DB fehlerfrei. Sie löschen beim ersten Start die
+  aufgezeichneten Sitzungen der KI-Agenten (#30801); Buchungsdaten sind nicht betroffen.
 
 ## Status
 
 | Bereich | Stand |
 |---|---|
-| TopLogic-App | startet mit Datenmodell, Login-Seite und React-Views (TopLogic 8.1.0-alpha2) |
+| TopLogic-App | startet mit Datenmodell, Login-Seite und React-Views (TopLogic 8.1.0-alpha5) |
 | Zugriffsrechte | Gruppe `user` (Rolle `SecurityStructure.user` am Security-Root) darf alle `finanzen`-Typen lesen/ändern/anlegen/löschen; Konfiguration in `conf/finanzen.conf.config.xml` |
 | Datenmodell | erste Iteration als `finanzen.model.xml` (Account-Hierarchie, Transaction+Posting, Snapshot) |
 | I18N | Labels und Tooltips für jeden Type/Attribut/Classifier in `messages_en` und `messages_de` |

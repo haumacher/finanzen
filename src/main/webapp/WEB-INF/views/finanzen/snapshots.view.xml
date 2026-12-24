@@ -95,7 +95,7 @@
 								<field attribute="snapshotDate"/>
 								<field attribute="totalValue"/>
 								<field attribute="sourceDocument"/>
-								<composition-table attribute="positions">
+								<attribute-table attribute="positions">
 									<columns>
 										<column attribute="instrument"/>
 										<column attribute="quantity"/>
@@ -103,7 +103,7 @@
 										<column attribute="value"/>
 										<column attribute="costValue"/>
 									</columns>
-								</composition-table>
+								</attribute-table>
 							</form>
 						</panel>
 					</tab>

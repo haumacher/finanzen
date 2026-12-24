@@ -536,7 +536,7 @@
 										<field attribute="openedAt"/>
 										<field attribute="closedAt"/>
 										<field attribute="holders"/>
-										<composition-table attribute="identifiers">
+										<attribute-table attribute="identifiers">
 											<columns>
 												<column attribute="kind"/>
 												<!-- The name of a kind the user defines ("Own identifier"), e.g. a licence plate. -->
@@ -545,7 +545,7 @@
 												<column attribute="validFrom"/>
 												<column attribute="validUntil"/>
 											</columns>
-										</composition-table>
+										</attribute-table>
 									</form>
 								</panel>
 							</tab>

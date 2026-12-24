@@ -3,6 +3,7 @@
  */
 package test.haumacher.de.finanzen.agent;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -21,6 +22,7 @@ import com.top_logic.ai.core.agent.AgentRuntimeService;
 import com.top_logic.ai.core.agent.AgentApplicationService;
 import com.top_logic.ai.core.agent.ToolContext;
 import com.top_logic.ai.core.agent.TopLogicAgentDefinitions;
+import com.top_logic.ai.core.execution.model.AgentFile;
 import com.top_logic.ai.core.security.AiToolAccessService;
 import com.top_logic.ai.core.security.CredentialScope;
 import com.top_logic.ai.tool.api.AnnotatedTools;
@@ -30,6 +32,7 @@ import com.top_logic.ai.tool.api.ToolResult;
 import com.top_logic.base.security.device.TLSecurityDeviceManager;
 import com.top_logic.base.services.InitialGroupManager;
 import com.top_logic.base.services.InitialRolesManager;
+import com.top_logic.basic.io.binary.BinaryDataFactory;
 import com.top_logic.basic.json.JSON;
 import com.top_logic.basic.thread.ThreadContext;
 import com.top_logic.basic.util.ResKey;
@@ -247,7 +250,8 @@ public class TestFinanceTools extends AbstractFinanzenTest {
 		} catch (RuntimeException ex) {
 			// The identifier is not resolved for an account that may not read the object.
 		}
-		assertTrue(refused(_stranger, "prepareUpload", Map.of("fileName", "x.pdf")).contains("Permission denied"));
+		String file = agentFile(_stranger, "export.csv", ArtificialIbanAccountCsv.EXPORT.toBytes());
+		assertTrue(refused(_stranger, "importDocument", Map.of("file", file)).contains("Permission denied"));
 		assertEquals(1, Fin.all("Account").size());
 	}
 
@@ -260,15 +264,49 @@ public class TestFinanceTools extends AbstractFinanzenTest {
 		refused(_user, "applySuggestions", Map.of("transactions", List.of()));
 		refused(_user, "applySuggestions", Map.of("transactions", List.of(id)));
 		refused(_user, "acceptReceipt", Map.of("document", id));
-		refused(_user, "prepareUpload", Map.of("fileName", "folder/"));
+		refused(_user, "importDocument", Map.of("file", agentFile(_user, "empty.csv", new byte[0])));
+		assertEquals(1, Fin.all("Document").size());
 	}
 
-	public void testPrepareUpload() {
-		Map<?, ?> first = ok("prepareUpload", Map.of("fileName", "C:\\statements\\export.csv"));
-		Map<?, ?> second = ok("prepareUpload", Map.of("fileName", "export.csv"));
-		assertTrue(((String) first.get("url")).contains("/agent-upload/"));
-		assertFalse(first.get("url").equals(second.get("url")));
-		assertEquals(0, Fin.all("Document").size());
+	/** The file a client uploaded is imported once, into the given account, and belongs to its owner only. */
+	public void testImportDocument() {
+		byte[] content = ArtificialIbanAccountCsv.EXPORT.toBytes();
+		String file = agentFile(_user, "export.csv", content);
+
+		Map<?, ?> first = ok("importDocument", Map.of("file", file));
+		assertEquals(Boolean.FALSE, first.get("alreadyKnown"));
+		Map<?, ?> document = (Map<?, ?>) first.get("document");
+		assertEquals(1, list(document, "missingIdentifiers").size());
+		TLObject stored = Fin.all("Document").iterator().next();
+		assertEquals("export.csv", stored.tValueByName("fileName"));
+		assertEquals("text/csv", stored.tValueByName("mimeType"));
+
+		// The same content under another name is the same document.
+		Map<?, ?> second = ok("importDocument", Map.of("file", agentFile(_user, "copy.csv", content)));
+		assertEquals(Boolean.TRUE, second.get("alreadyKnown"));
+		assertEquals(document.get("id"), id(second.get("document")));
+		assertEquals(1, Fin.all("Document").size());
+
+		// The file of another account does not exist for this one.
+		String foreign = agentFile(_stranger, "other.csv", "a;b".getBytes(StandardCharsets.UTF_8));
+		try {
+			ToolResult result = call(_user, "importDocument", Map.of("file", foreign));
+			assertTrue(result.text(), result.failed());
+		} catch (RuntimeException ex) {
+			// The identifier is not resolved.
+		}
+		assertEquals(1, Fin.all("Document").size());
+	}
+
+	/** A file as the upload address of the endpoint stores it; its identifier. */
+	private String agentFile(Person owner, String name, byte[] content) {
+		String type = name.endsWith(".csv") ? "text/csv" : "application/pdf";
+		try (Transaction tx = begin()) {
+			AgentFile file =
+				AgentFile.create(owner, name, BinaryDataFactory.createBinaryData(content, type, name), null);
+			tx.commit();
+			return file.tId().asString();
+		}
 	}
 
 	public static Test suite() {

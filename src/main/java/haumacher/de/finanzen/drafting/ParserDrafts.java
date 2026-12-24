@@ -16,8 +16,11 @@ import java.util.Set;
 import com.top_logic.ai.core.agent.AgentRuntimeService;
 import com.top_logic.ai.core.provider.LLMProviderService;
 import com.top_logic.ai.core.scripting.AIScriptFunctions;
+import com.top_logic.ai.core.scripting.I18NConstants;
 import com.top_logic.basic.Logger;
+import com.top_logic.basic.exception.I18NFailure;
 import com.top_logic.basic.io.binary.BinaryData;
+import com.top_logic.basic.util.ResKey;
 import com.top_logic.knowledge.service.PersistencyLayer;
 import com.top_logic.knowledge.service.Transaction;
 import com.top_logic.knowledge.wrap.person.Person;
@@ -296,14 +299,26 @@ public class ParserDrafts {
 				throw new DraftException(Texts.text("noAi", "The AI services of the application are not running."));
 			}
 			try {
-				return AIScriptFunctions.chat(new ArrayList<>(messages), null, null, null);
+				return AIScriptFunctions.chat(new ArrayList<>(messages), null, null, null, null);
 			} catch (RuntimeException ex) {
-				if (String.valueOf(ex.getMessage()).contains("NO_ANSWER")) {
+				if (withoutAnswer(ex)) {
 					return "";
 				}
 				Logger.info("The assistant did not draft a parser: " + ex.getMessage(), ParserDrafts.class);
 				throw new DraftException(Texts.text("aiFailed", "The AI service did not answer: {0}", ex.getMessage()));
 			}
+		}
+
+		/** Whether the model answered nothing or was cut off: another round may succeed. */
+		private static boolean withoutAnswer(RuntimeException ex) {
+			if (ex instanceof I18NFailure failure) {
+				ResKey reason = failure.getErrorKey().plain();
+				if (reason.equals(I18NConstants.ERROR_OUTPUT_LIMIT_REACHED__TOKENS.fill(null).plain())
+					|| reason.equals(I18NConstants.ERROR_MODEL_OUTPUT_LIMIT_REACHED.plain())) {
+					return true;
+				}
+			}
+			return String.valueOf(ex.getMessage()).contains("NO_ANSWER");
 		}
 
 		@Override
