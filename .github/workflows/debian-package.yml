@@ -2,12 +2,14 @@
 # profile "debian" and packages it with bin/build-deb.sh. A tag vX.Y.Z (the version of pom.xml at
 # that commit) publishes the package as a release and in the suite "stable" of the apt repository on
 # GitHub Pages (https://haumacher.github.io/finanzen/), the only suite. The repository is signed with
-# the key of the secrets APT_SIGNING_KEY (the armored secret key) and APT_SIGNING_PASSPHRASE. A run
-# started by hand on a branch only leaves the package as an artifact of the run.
+# the key of the secrets APT_SIGNING_KEY (the armored secret key) and APT_SIGNING_PASSPHRASE. A push to
+# master, or a run started by hand on a branch, only leaves the package as an artifact of the run; it
+# also fills the Maven cache a release reads, since a tag cannot read the cache of another tag.
 name: Debian package
 
 on:
   push:
+    branches: [master]
     tags: ['v*']
   workflow_dispatch:
 
@@ -28,7 +30,16 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-          cache: maven
+
+      # Not the cache of setup-java: it is found for the same pom.xml files only, so every release,
+      # which changes their version, would download everything again and fail when Maven Central
+      # limits the requests of the runner (429). Here the latest cache of master serves then.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository
+          key: maven-${{ runner.os }}-${{ hashFiles('**/pom.xml') }}
+          restore-keys: |
+            maven-${{ runner.os }}-
 
       # A release is the commit whose pom.xml has the version of the tag (doc/debian.md "Releasing");
       # checked before the build, bin/build-deb.sh checks it again.
