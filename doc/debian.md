@@ -248,7 +248,8 @@ The tag starts the workflow `.github/workflows/debian-package.yml`:
 
 The workflow also starts by hand (`workflow_dispatch`): on a branch it only builds the package as an
 artifact of the run (`gh run download <run> -n finanzen-deb`), on a tag it does the same as the push
-of the tag. A push to `master` does not start it.
+of the tag. A push to `master` does the same as a run by hand there; it also keeps the Maven cache
+that the build of a release reads.
 
 What the repository must provide:
 
