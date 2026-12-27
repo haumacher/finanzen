@@ -59,7 +59,7 @@ Everything is declarative configuration under `src/main/webapp/WEB-INF/`:
 
 ## Working method
 
-Load the skill `dev-workflow` for feature or bug work, and `finanzen-spec-round` for a specification round. What is particular to this project:
+The method is the personal skills `dev-workflow` and `spec-round` (`~/.claude/skills/`); the repository has no skills of its own. What they take from this project:
 
 - **Queue**: the issues of `haumacher/finanzen`. The roadmap in `README.md` gives the direction; an item of it becomes work when it is an issue.
 - **Gate**: `mvn -B install -DskipTests=false`, with `clean` after a merge or an engine upgrade. Read the `Tests run:` line. After a change of the model, also start the app once on the developer database: the upgrade of the model is part of the proof. There is no CI for ordinary pushes; the local gate is the only one.
