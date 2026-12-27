@@ -8,8 +8,8 @@ description: A specification round for the Finanzen app — the user proposes fe
 A round turns the user's feature ideas into issues an implementing agent can work through without
 coming back. The session **discusses and files; it does not implement**: no code edits, no
 builds, no tests. It does keep the records: an engine gap found on the way gets its TL ticket and
-its `doc/tl-todo.md` entry (`finanzen-workflow` §8), a decided roadmap change is written into
-`README.md`, and both are committed like any record. Read the skill `finanzen-workflow` for the
+its `doc/tl-todo.md` entry (`CLAUDE.md`, "Working method"), a decided roadmap change is written into
+`README.md`, and both are committed like any record. Read `CLAUDE.md` for the
 product context and the doctrines; every proposal is checked against them.
 
 ## 1. The loop per proposal

@@ -57,6 +57,21 @@ Everything is declarative configuration under `src/main/webapp/WEB-INF/`:
 - `kbase/migration/finanzen/`: DB migration scripts (empty so far).
 - `data/*.objects.xml`: initial data that is imported at startup (none yet).
 
+## Working method
+
+Load the skill `dev-workflow` for feature or bug work, and `finanzen-spec-round` for a specification round. What is particular to this project:
+
+- **Queue**: the issues of `haumacher/finanzen`. The roadmap in `README.md` gives the direction; an item of it becomes work when it is an issue.
+- **Gate**: `mvn -B install -DskipTests=false`, with `clean` after a merge or an engine upgrade. Read the `Tests run:` line. After a change of the model, also start the app once on the developer database: the upgrade of the model is part of the proof. There is no CI for ordinary pushes; the local gate is the only one.
+- **One writer**: the model file and the message bundles are touched by almost every feature. Only one agent at a time changes them, in the main tree.
+- **Personal financial data never leaves the machine.** Nothing from a real document (account numbers, names, amounts, positions, an excerpt) goes into a commit, test, issue, engine ticket or anything sent elsewhere. Analyze real documents in the scratchpad only; tests reproduce the layout with invented values.
+- **Local settings are not committed**: `autoconf/com.top_logic.ai.core.provider.LLMProviderService.config.xml` names a private host and would ship with the package. The same holds for every service configuration made in the running app, unless the user says it belongs to the product.
+- **Decide design questions of parsers and imports yourself**: take a sensible default, record it in the issue and the commit, and tell the user in one line. Ask only about loss of data, publication outside, or the direction of the product.
+- **The postings are the truth**: the `value` of the postings of a transaction adds up to 0. Balances and positions are computed from the postings; a stored aggregate (`Snapshot`) is only a value to check against.
+- **Engine gaps** are recorded in `doc/tl-todo.md` with the ticket and what to do when it is fixed. Work around one only if the user asks for it; otherwise it stays visible.
+- **The UI is React**: views below `WEB-INF/views/`, no classic layouts.
+- **Probes worth writing**: the same document twice, a second layout of a document type, a security account (`amount` in shares, `value` in EUR), a snapshot that does not match, labels in both languages, a page as a member of the group `user` (access is denied by default, so an empty view may be a matter of rights).
+
 ## Conventions and pitfalls
 
 - **English identifiers, localized labels**: types, attributes, and enum classifiers in the model are English. All display text goes into the message bundles. When you add or rename anything in the model, update both `messages_en` and `messages_de`.
@@ -73,7 +88,6 @@ Everything is declarative configuration under `src/main/webapp/WEB-INF/`:
 - A view that failed to load stays broken in the running app: after fixing a `*.view.xml` that reported a configuration error, restart the app.
 - `conf/resources/missing.properties` is written by the running dev app and gitignored. Don't edit or commit it.
 - **Commit and push every finished change** without asking. No pull requests: when a job or issue is completed, merge its branch back to `master` and push; small jobs go directly on `master`.
-- Working method: load the `finanzen-workflow` skill for feature or bug work and `finanzen-spec-round` for a specification round.
 - Design principles from the README that constrain implementation:
   - Bank documents (recurring, structured) stay deterministic through parser scripts: a document a script fits never reaches a language model. One-off receipts for which no script fits go to the in-app assistant; its result is always a proposal the user confirms, never a booking (changed 2026-12-07 with #20, replacing "no LLMs in the runtime parsing path").
   - Plausibility failures (parser checks, unbalanced transactions, snapshot mismatch) go to an inbox. They are never silently booked.
